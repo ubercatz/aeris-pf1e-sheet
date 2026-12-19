@@ -1,30 +1,53 @@
 /**
  * @file gear-forge.mjs
- * Procedural 10x Gear Forge with Discrete Category Budgeting, Single-Item Catalysts, and Custom Property Recipe Builder
+ * Procedural 10x Gear Forge (Foundry v14.371 + PF1e v12.0)
  */
 
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, COMPOUND_FUSIONS, LEVEL_LOOT_TIERS, GEMSTONE_DATA, ART_OBJECTS_DATA, ALL_MAGICAL_CATALYSTS, THEMATIC_PRESETS } from "./enchantment-registry.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
+const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
-export class GranularForgeApp extends Application {
+function toArray(val) {
+  if (!val) return [];
+  if (val instanceof Set) return Array.from(val);
+  if (Array.isArray(val)) return val;
+  if (typeof val === "object") {
+    const out = [];
+    if (val.value !== undefined) out.push(...toArray(val.value));
+    if (val.base !== undefined) out.push(...toArray(val.base));
+    if (val.standard !== undefined) out.push(...toArray(val.standard));
+    if (val.custom !== undefined) out.push(...toArray(val.custom));
+    if (out.length > 0) return out;
+    return Object.values(val);
+  }
+  if (typeof val === "string") return val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  return [val];
+}
+
+function getActionsList(actions) {
+  if (!actions) return [];
+  return Array.isArray(actions) ? actions : Object.values(actions);
+}
+
+export class GranularForgeApp extends ApplicationV2 {
   constructor(options = {}) {
     super(options);
-    
+
     const saved = game.settings.get(MODULE_ID, "forgeSettings") || {};
 
-    this.activeTab = saved.activeTab || "weapons"; 
+    this.activeTab = saved.activeTab || "weapons";
     this.compendiumItems = [];
     this.selectedBaseItem = null;
     this.generatedItemData = null;
-    
+
     this.variances = saved.variances || {
       physical: { min: -25, max: 25 },
       durability: { min: -25, max: 25 },
       precision: { min: -25, max: 25 },
       magic: { min: -25, max: 25 }
     };
-    
+
     this.magicLevel = saved.magicLevel || 0;
     this.selectedMaterial = saved.selectedMaterial || "base";
     this.selectedProperties = new Set(saved.selectedProperties || []);
@@ -45,7 +68,7 @@ export class GranularForgeApp extends Application {
       magicMode: "curve",
       customEnhLevel: 1,
       allowCursed: false,
-      
+
       includeGold: true,
       customGoldAmount: 0,
       includeGems: true,
@@ -54,7 +77,7 @@ export class GranularForgeApp extends Application {
       customArtAmount: 0,
       includeCatalysts: true,
       catalystsCount: 2,
-      
+
       quotas: {
         weapons: 2, armor: 1, ammo: 0, wondrous: 1, rings: 0,
         potions: 1, scrolls: 0, wands: 0, staves: 1, rods: 0, uniques: 0
@@ -91,30 +114,19 @@ export class GranularForgeApp extends Application {
     this.batchCoins = { pp: 0, gp: 0, sp: 0, cp: 0 };
   }
 
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      id: "aeris-granular-forge",
+  static DEFAULT_OPTIONS = {
+    id: "aeris-granular-forge",
+    window: {
       title: "10x Procedural Gear & Enchantment Forge",
-      template: "",
+      icon: "fas fa-hammer",
+      resizable: true
+    },
+    position: {
       width: 1100,
-      height: 900,
-      resizable: true,
-      classes: ["aeris-gear-gen-app"]
-    });
-  }
-
-  _getHeaderButtons() {
-    const buttons = super._getHeaderButtons();
-    if (game.user.isGM) {
-      buttons.unshift({
-        label: "Source Packs",
-        class: "forge-gm-packs",
-        icon: "fas fa-cog",
-        onclick: () => this._openGmPackConfigDialog()
-      });
-    }
-    return buttons;
-  }
+      height: 900
+    },
+    classes: ["aeris-gear-gen-app"]
+  };
 
   async _savePersistentSettings() {
     const toSave = {
@@ -165,13 +177,13 @@ export class GranularForgeApp extends Application {
 
   async _loadCompendiumItemsForActiveTab(tab) {
     const savedPacksMap = game.settings.get(MODULE_ID, "forgeCompendiums") || {};
-    let packKeys = savedPacksMap[tab];
+    const packKeys = savedPacksMap[tab];
 
     const allItemPacks = game.packs.filter(p => p.documentName === "Item");
 
     let targetPacks = [];
     if (Array.isArray(packKeys) && packKeys.length > 0) {
-      targetPacks = allItemPacks.filter(p => 
+      targetPacks = allItemPacks.filter(p =>
         packKeys.some(k => k.toLowerCase() === p.collection.toLowerCase() || k.toLowerCase() === p.metadata.id?.toLowerCase())
       );
     }
@@ -202,22 +214,18 @@ export class GranularForgeApp extends Application {
     return items;
   }
 
-  async getData() {
+  async _prepareContext() {
     this.compendiumItems = await this._loadCompendiumItemsForActiveTab(this.activeTab);
 
     const customProps = game.settings.get(MODULE_ID, "customProperties") || {};
-    let availableProperties = {};
-
-    if (this.activeTab === "armor") {
-      availableProperties = { ...ARMOR_ENCHANTMENTS, ...customProps };
-    } else {
-      availableProperties = { ...WEAPON_ENCHANTMENTS, ...customProps };
-    }
+    const availableProperties = this.activeTab === "armor"
+      ? { ...ARMOR_ENCHANTMENTS, ...customProps }
+      : { ...WEAPON_ENCHANTMENTS, ...customProps };
 
     const currentLevelTier = LEVEL_LOOT_TIERS[this.batchConfig.level] || LEVEL_LOOT_TIERS[1];
     const partyMultiplier = Math.max(0.25, (this.batchConfig.partySize || 4) / 4);
     const scaledGoldBudget = Math.round(currentLevelTier.goldBase * partyMultiplier);
-    
+
     const totalSelectedQuota = this.batchConfig.allocationMode === "quota"
       ? Object.values(this.batchConfig.quotas).reduce((a, b) => a + Number(b), 0)
       : this.batchConfig.randomTotalCount;
@@ -248,12 +256,12 @@ export class GranularForgeApp extends Application {
     };
   }
 
-  async _renderInner(data) {
+  async _renderHTML(data) {
     const matOpts = Object.entries(data.materials).map(([k, v]) => `<option value="${k}" ${k === data.material ? "selected" : ""}>${v.name}</option>`).join("");
     const presetOpts = Object.entries(data.thematicPresets).map(([k, v]) => `<option value="${k}" ${k === data.batchConfig.preset ? "selected" : ""}>${v.label}</option>`).join("");
 
     const itemRows = data.items.map(i => `
-      <div class="gear-row ${data.selectedItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection}" style="display:flex;align-items:center;padding:5px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.08);background:${data.selectedItem?._id === i._id ? "rgba(0,150,255,0.15)": "transparent"}">
+      <div class="gear-row ${data.selectedItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection}" style="display:flex;align-items:center;padding:5px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.08);background:${data.selectedItem?._id === i._id ? "rgba(0,150,255,0.15)" : "transparent"}">
         <img src="${i.img || "icons/svg/item-bag.svg"}" width="28" height="28" style="margin-right:6px;border-radius:4px;" />
         <span style="font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${i.name}</span>
         <span style="font-size:0.75em;color:#777;">${i.system?.price || 0} GP</span>
@@ -264,19 +272,19 @@ export class GranularForgeApp extends Application {
     if (data.activeTab === "weapons" && data.selectedItem) {
       const wpn = data.selectedItem.system;
       const isRanged = wpn?.weaponSubtype === "ranged" || wpn?.properties?.thr;
-      const isMelee = wpn?.weaponSubtype !== "ranged" || wpn?.properties?.thr; 
-      
-      filteredProps = filteredProps.filter(([k, v]) => {
+      const isMelee = wpn?.weaponSubtype !== "ranged" || wpn?.properties?.thr;
+
+      filteredProps = filteredProps.filter(([, v]) => {
         if (v.allowed === "melee" && !isMelee) return false;
         if (v.allowed === "ranged" && !isRanged) return false;
         return true;
       });
     } else if (data.activeTab === "ammo") {
-      filteredProps = filteredProps.filter(([k, v]) => v.allowed !== "melee");
+      filteredProps = filteredProps.filter(([, v]) => v.allowed !== "melee");
     }
 
     const propRows = filteredProps.map(([k, v]) => `
-      <label style="display:flex; align-items:center; gap: 6px; font-size: 0.9em; margin-bottom: 4px; padding: 4px; cursor:pointer; border-bottom: 1px solid rgba(0,0,0,0.05); transition: background 0.1s;" onmouseover="this.style.background='rgba(0,0,0,0.05)'" onmouseout="this.style.background='transparent'">
+      <label style="display:flex; align-items:center; gap: 6px; font-size: 0.9em; margin-bottom: 4px; padding: 4px; cursor:pointer; border-bottom: 1px solid rgba(0,0,0,0.05);">
         <input type="checkbox" class="forge-prop-checkbox" value="${k}" ${data.selectedProperties.has(k) ? "checked" : ""}>
         <strong>${v.baseName}</strong> <span style="color:#666;">(+${v.cost})</span>
       </label>
@@ -288,23 +296,25 @@ export class GranularForgeApp extends Application {
     }
     const safeHp = data.selectedItem?.system?.hp?.base ?? data.selectedItem?.system?.hp?.max ?? data.selectedItem?.system?.hp?.value ?? 0;
     const baseWeight = data.selectedItem?.system?.weight?.value ?? 0;
+    const selFirstAction = getActionsList(data.selectedItem?.system?.actions)[0];
+    const genFirstAction = getActionsList(data.generated?.system?.actions)[0];
 
     const previewHtml = data.selectedItem ? `
       <div style="background: rgba(0,0,0,0.03); border: 1px solid var(--color-border-light-1); border-radius: 4px; padding: 6px; margin-bottom: 8px; font-size: 0.8em; line-height: 1.4;">
-          <strong style="font-size: 1.1em; color: var(--color-text-dark-primary);"><i class="fas fa-cube"></i> Base Item: ${data.selectedItem.name}</strong><br/>
-          ${data.selectedItem.system?.actions?.[0]?.damage ? `
-              <strong>Damage:</strong> ${data.selectedItem.system.actions[0].damage.parts?.[0]?.formula || "N/A"} | 
-              <strong>Crit:</strong> ${data.selectedItem.system.actions[0].ability?.critRange ?? data.selectedItem.system.actions[0].critRange ?? 20}-20/x${data.selectedItem.system.actions[0].ability?.critMult ?? data.selectedItem.system.actions[0].critMult ?? 2}<br/>
-          ` : ""}
-          ${(data.selectedItem.system?.armor || data.selectedItem.type === "armor" || data.selectedItem.type === "shield") ? `
-              <strong>AC:</strong> +${data.selectedItem.system?.armor?.value || 0} | 
-              <strong>ACP:</strong> ${data.selectedItem.system?.armor?.acp || 0} | 
-              <strong>Max Dex:</strong> ${data.selectedItem.system?.armor?.dex ?? "∞"} | 
-              <strong>Spell Failure:</strong> ${data.selectedItem.system?.armor?.spellFailure ?? 0}%<br/>
-          ` : ""}
-          <strong>Hardness:</strong> ${safeHardness || 0} | 
-          <strong>Base HP:</strong> ${safeHp} | 
-          <strong>Weight:</strong> ${baseWeight} lbs
+        <strong style="font-size: 1.1em; color: var(--color-text-dark-primary);"><i class="fas fa-cube"></i> Base Item: ${data.selectedItem.name}</strong><br/>
+        ${selFirstAction?.damage ? `
+          <strong>Damage:</strong> ${selFirstAction.damage.parts?.[0]?.formula || "N/A"} |
+          <strong>Crit:</strong> ${selFirstAction.ability?.critRange ?? selFirstAction.critRange ?? 20}-20/x${selFirstAction.ability?.critMult ?? selFirstAction.critMult ?? 2}<br/>
+        ` : ""}
+        ${(data.selectedItem.system?.armor || data.selectedItem.type === "armor" || data.selectedItem.type === "shield") ? `
+          <strong>AC:</strong> +${data.selectedItem.system?.armor?.value || 0} |
+          <strong>ACP:</strong> ${data.selectedItem.system?.armor?.acp || 0} |
+          <strong>Max Dex:</strong> ${data.selectedItem.system?.armor?.dex ?? "∞"} |
+          <strong>Spell Failure:</strong> ${data.selectedItem.system?.armor?.spellFailure ?? 0}%<br/>
+        ` : ""}
+        <strong>Hardness:</strong> ${safeHardness || 0} |
+        <strong>Base HP:</strong> ${safeHp} |
+        <strong>Weight:</strong> ${baseWeight} lbs
       </div>
     ` : `<div style="background: rgba(0,0,0,0.03); border: 1px dashed var(--color-border-light-2); border-radius: 4px; padding: 8px; margin-bottom: 8px; font-size: 0.8em; color: #777; text-align: center;">Select a base item to view stats.</div>`;
 
@@ -312,19 +322,18 @@ export class GranularForgeApp extends Application {
       <div style="margin-bottom: 6px; font-size:0.85em; background:rgba(0,0,0,0.02); padding:6px; border-radius:4px; border:1px solid var(--color-border-light-1);">
         <div style="font-weight:bold; margin-bottom:4px; border-bottom: 1px solid var(--color-border-light-2); padding-bottom: 2px;">${label}</div>
         <div style="display:flex; align-items:center; gap:6px;">
-           <span style="width:25px; text-align:right; color:#555;">Min</span>
-           <input type="range" class="forge-var-slider forge-var-min" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].min}" style="flex:1; height: 12px; cursor:pointer;">
-           <span style="width:40px; text-align:left; font-family:monospace;" id="${cat}-min-disp">${data.variances[cat].min > 0 ? '+' : ''}${data.variances[cat].min}%</span>
+          <span style="width:25px; text-align:right; color:#555;">Min</span>
+          <input type="range" class="forge-var-slider forge-var-min" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].min}" style="flex:1; height: 12px; cursor:pointer;">
+          <span style="width:40px; text-align:left; font-family:monospace;" id="${cat}-min-disp">${data.variances[cat].min > 0 ? "+" : ""}${data.variances[cat].min}%</span>
         </div>
         <div style="display:flex; align-items:center; gap:6px; margin-top:4px;">
-           <span style="width:25px; text-align:right; color:#555;">Max</span>
-           <input type="range" class="forge-var-slider forge-var-max" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].max}" style="flex:1; height: 12px; cursor:pointer;">
-           <span style="width:40px; text-align:left; font-family:monospace;" id="${cat}-max-disp">${data.variances[cat].max > 0 ? '+' : ''}${data.variances[cat].max}%</span>
+          <span style="width:25px; text-align:right; color:#555;">Max</span>
+          <input type="range" class="forge-var-slider forge-var-max" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].max}" style="flex:1; height: 12px; cursor:pointer;">
+          <span style="width:40px; text-align:left; font-family:monospace;" id="${cat}-max-disp">${data.variances[cat].max > 0 ? "+" : ""}${data.variances[cat].max}%</span>
         </div>
       </div>
     `;
 
-    // Quota row showing both Max GP per item and Total Category Budget GP
     const createQuotaRow = (key, label, icon) => `
       <div style="display:flex; align-items:center; justify-content:space-between; padding:3px 0; border-bottom:1px solid rgba(0,0,0,0.04); font-size:0.82em;">
         <span style="display:flex; align-items:center; gap:4px; flex:1;">${icon} ${label}</span>
@@ -347,17 +356,12 @@ export class GranularForgeApp extends Application {
 
     const batchTabHtml = `
       <div style="display:flex; height:100%; gap:12px; overflow:hidden;">
-        
-        <!-- LEFT COLUMN: BUDGET, PRESETS, & ALLOCATIONS -->
         <div style="flex:1.4; display:flex; flex-direction:column; gap:8px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-          
           <div style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
             <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
               <div style="flex:1;">
                 <label style="font-size:0.8em; font-weight:bold;">Thematic Preset</label>
-                <select id="batch-preset" style="width:100%; padding:3px;">
-                  ${presetOpts}
-                </select>
+                <select id="batch-preset" style="width:100%; padding:3px;">${presetOpts}</select>
               </div>
               <div style="flex:0.6;">
                 <label style="font-size:0.8em; font-weight:bold;">Party Size</label>
@@ -369,7 +373,7 @@ export class GranularForgeApp extends Application {
               <div style="flex:1;">
                 <label style="font-size:0.8em; font-weight:bold;">Level (CR)</label>
                 <select id="batch-level" style="width:100%; padding:3px;">
-                  ${Array.from({length: 20}, (_, i) => `<option value="${i+1}" ${data.batchConfig.level === (i+1) ? "selected" : ""}>Level ${i+1}</option>`).join("")}
+                  ${Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}" ${data.batchConfig.level === (i + 1) ? "selected" : ""}>Level ${i + 1}</option>`).join("")}
                 </select>
               </div>
               <div style="flex:1;">
@@ -410,10 +414,8 @@ export class GranularForgeApp extends Application {
             </div>
           </div>
 
-          <!-- DISCRETE TREASURE & CATALYST BUDGETS -->
           <div style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
             <strong style="font-size:0.85em; display:block; margin-bottom:4px; border-bottom:1px solid #ddd;">💰 Discrete Treasure & Catalyst Allocations</strong>
-            
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:6px;">
               <div>
                 <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; cursor:pointer;">
@@ -470,7 +472,6 @@ export class GranularForgeApp extends Application {
             ${createQuotaRow("uniques", "Specific Magic Uniques", "🌟")}
           </div>
 
-          <!-- WONDROUS SLOTS SUB-FILTER -->
           <details style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
             <summary style="font-weight:bold; font-size:0.8em; cursor:pointer;">✨ Wondrous Item Slot Sub-Filters</summary>
             <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:4px; margin-top:4px; font-size:0.75em;">
@@ -480,7 +481,6 @@ export class GranularForgeApp extends Application {
             </div>
           </details>
 
-          <!-- WEAPON FIGHTER GROUPS SUB-FILTER -->
           <details style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
             <summary style="font-weight:bold; font-size:0.8em; cursor:pointer;">⚔️ Weapon Fighter Group Sub-Filters</summary>
             <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:4px; margin-top:4px; font-size:0.75em;">
@@ -502,7 +502,6 @@ export class GranularForgeApp extends Application {
           </button>
         </div>
 
-        <!-- RIGHT COLUMN: GENERATED HOARD OUTPUT -->
         <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; overflow:hidden;">
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--color-border-light-2); padding-bottom:3px;">
             <strong style="font-size:1.0em;">Generated Hoard (${data.batchResults.length} Items)</strong>
@@ -514,20 +513,23 @@ export class GranularForgeApp extends Application {
           </div>
 
           <div style="flex-grow:1; border:2px dashed var(--color-border-dark); border-radius:6px; padding:6px; overflow-y:auto; background:rgba(0,0,0,0.01);">
-            ${data.batchResults.length > 0 ? data.batchResults.map((item, idx) => `
-              <div style="display:flex; align-items:center; gap:8px; padding:5px 8px; margin-bottom:4px; background:#fff; border:1px solid #ced6e0; border-radius:4px;">
-                <img src="${item.img}" width="30" height="30" style="border-radius:3px;" />
-                <div style="flex:1; overflow:hidden;">
-                  <strong style="font-size:0.85em; display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;">
-                    ${item.name} ${!item.system?.identified ? '<span style="color:#e67e22; font-size:0.8em;">(Unidentified)</span>' : ''}
-                  </strong>
-                  <span style="font-size:0.75em; color:#555;">
-                    ${item.type === "container" ? "Treasure Chest" : item.system?.armor ? `AC +${item.system.armor.value}` : item.system?.actions?.[0]?.damage?.parts?.[0]?.formula || (item.system?.slot ? `Slot: ${item.system.slot}` : "Treasure")} | Qty: ${item.system?.quantity ?? 1} | Val: ${item.system?.price || 0} gp | Wt: ${item.system?.weight?.value ?? 0} lbs
-                  </span>
+            ${data.batchResults.length > 0 ? data.batchResults.map((item, idx) => {
+              const firstAct = getActionsList(item.system?.actions)[0];
+              return `
+                <div style="display:flex; align-items:center; gap:8px; padding:5px 8px; margin-bottom:4px; background:#fff; border:1px solid #ced6e0; border-radius:4px;">
+                  <img src="${item.img}" width="30" height="30" style="border-radius:3px;" />
+                  <div style="flex:1; overflow:hidden;">
+                    <strong style="font-size:0.85em; display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;">
+                      ${item.name} ${!item.system?.identified ? '<span style="color:#e67e22; font-size:0.8em;">(Unidentified)</span>' : ""}
+                    </strong>
+                    <span style="font-size:0.75em; color:#555;">
+                      ${item.type === "container" ? "Treasure Chest" : item.system?.armor ? `AC +${item.system.armor.value}` : firstAct?.damage?.parts?.[0]?.formula || (item.system?.slot ? `Slot: ${item.system.slot}` : "Treasure")} | Qty: ${item.system?.quantity ?? 1} | Val: ${item.system?.price || 0} gp | Wt: ${item.system?.weight?.value ?? 0} lbs
+                    </span>
+                  </div>
+                  <div class="forge-drag-card" draggable="true" data-batch-idx="${idx}" style="padding:3px 8px; background:#dfe4ea; border:1px solid #747d8c; border-radius:3px; cursor:grab; font-size:0.75em; font-weight:bold;">📦 Drag</div>
                 </div>
-                <div class="forge-drag-card" draggable="true" data-batch-idx="${idx}" style="padding:3px 8px; background:#dfe4ea; border:1px solid #747d8c; border-radius:3px; cursor:grab; font-size:0.75em; font-weight:bold;">📦 Drag</div>
-              </div>
-            `).join("") : '<p style="text-align:center; color:#777; padding:20px; font-size:0.85em;">Set allocations above and click Generate to produce an authentic encounter treasure hoard.</p>'}
+              `;
+            }).join("") : '<p style="text-align:center; color:#777; padding:20px; font-size:0.85em;">Set allocations above and click Generate to produce an authentic encounter treasure hoard.</p>'}
           </div>
         </div>
       </div>
@@ -538,13 +540,13 @@ export class GranularForgeApp extends Application {
         <div style="flex:1; display:flex; flex-direction:column; border-right:1px solid var(--color-border-light-2); padding-right:6px;">
           <input type="text" id="forge-item-search" value="${data.searchTerm}" placeholder="🔍 Search ${data.activeTab} blueprints..." style="margin-bottom:6px; font-size:0.85em; padding:4px; border:1px solid var(--color-border-light-1); border-radius:3px;">
           <div style="flex-grow:1; overflow-y:auto; border:1px solid var(--color-border-light-1); border-radius:4px; max-height:560px;">
-            ${itemRows || `<p style="padding:8px; color:#777; font-size:0.85em;">No blueprints found. Click ⚙️ Source Packs on the title bar to configure compendiums for this tab.</p>`}
+            ${itemRows || `<p style="padding:8px; color:#777; font-size:0.85em;">No blueprints found. Click ⚙️ Source Packs to configure compendiums for this tab.</p>`}
           </div>
         </div>
 
         <div style="flex:1.2; display:flex; flex-direction:column; gap:8px; border-right:1px solid var(--color-border-light-2); padding-right:6px; height:100%; overflow-y:auto;">
           ${previewHtml}
-          
+
           <details style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
             <summary style="font-weight:bold; font-size:0.9em; cursor:pointer; outline:none; user-select:none;">🎯 Targeted Variances (Min to Max)</summary>
             <div style="display:flex; flex-direction:column; gap:4px; margin-top:8px;">
@@ -559,12 +561,12 @@ export class GranularForgeApp extends Application {
             <div style="flex:1;">
               <label style="font-size:0.8em; font-weight:bold;">Enhancement</label>
               <select id="forge-enh-level" style="width:100%; padding:3px; font-size:0.85em;">
-                <option value="0" ${data.magicLevel===0?"selected":""}>Mundane (+0)</option>
-                <option value="1" ${data.magicLevel===1?"selected":""}>+1 (+10 Scaled)</option>
-                <option value="2" ${data.magicLevel===2?"selected":""}>+2 (+20 Scaled)</option>
-                <option value="3" ${data.magicLevel===3?"selected":""}>+3 (+30 Scaled)</option>
-                <option value="4" ${data.magicLevel===4?"selected":""}>+4 (+40 Scaled)</option>
-                <option value="5" ${data.magicLevel===5?"selected":""}>+5 (+50 Scaled)</option>
+                <option value="0" ${data.magicLevel === 0 ? "selected" : ""}>Mundane (+0)</option>
+                <option value="1" ${data.magicLevel === 1 ? "selected" : ""}>+1 (+10 Scaled)</option>
+                <option value="2" ${data.magicLevel === 2 ? "selected" : ""}>+2 (+20 Scaled)</option>
+                <option value="3" ${data.magicLevel === 3 ? "selected" : ""}>+3 (+30 Scaled)</option>
+                <option value="4" ${data.magicLevel === 4 ? "selected" : ""}>+4 (+40 Scaled)</option>
+                <option value="5" ${data.magicLevel === 5 ? "selected" : ""}>+5 (+50 Scaled)</option>
               </select>
             </div>
             <div style="flex:1;">
@@ -581,15 +583,15 @@ export class GranularForgeApp extends Application {
           ` : ""}
 
           <div style="display:flex; justify-content:space-between; align-items:flex-end;">
-             <strong style="font-size:0.9em; border-bottom:1px solid var(--color-border-light-2); padding-bottom:2px; flex-grow:1;">✨ Magic Properties</strong>
-             <div style="display:flex; gap:4px; margin-left:8px;">
-               <button type="button" id="forge-random-prop" style="font-size:0.75em; padding:2px 6px; line-height:1;">🎲 Random</button>
-               <button type="button" id="forge-new-custom-prop" style="font-size:0.75em; padding:2px 6px; line-height:1;">➕ New Custom</button>
-             </div>
+            <strong style="font-size:0.9em; border-bottom:1px solid var(--color-border-light-2); padding-bottom:2px; flex-grow:1;">✨ Magic Properties</strong>
+            <div style="display:flex; gap:4px; margin-left:8px;">
+              <button type="button" id="forge-random-prop" style="font-size:0.75em; padding:2px 6px; line-height:1;">🎲 Random</button>
+              <button type="button" id="forge-new-custom-prop" style="font-size:0.75em; padding:2px 6px; line-height:1;">➕ New Custom</button>
+            </div>
           </div>
-          
+
           <div style="flex-grow:1; min-height:140px; overflow-y:auto; border:1px solid var(--color-border-light-1); padding:4px; border-radius:4px; background:rgba(0,0,0,0.02); box-shadow:inset 0 1px 3px rgba(0,0,0,0.05);">
-             ${propRows || `<span style="color:#777; font-size:0.8em; padding:8px; display:block;">No properties available for this category.</span>`}
+            ${propRows || `<span style="color:#777; font-size:0.8em; padding:8px; display:block;">No properties available for this category.</span>`}
           </div>
 
           <label style="display:flex; align-items:center; gap:6px; font-size:0.85em; margin-top:2px; cursor:pointer;">
@@ -597,7 +599,7 @@ export class GranularForgeApp extends Application {
             <span>Use Compound Short Names (e.g. <em>Mastercraft Sunstrike</em>)</span>
           </label>
 
-          <button id="forge-gen-btn" style="padding:10px; font-weight:bold; background:#2f3542; color:#fff; border-radius:4px; cursor:pointer; border:1px solid #1e272e; margin-bottom:4px;">
+          <button type="button" id="forge-gen-btn" style="padding:10px; font-weight:bold; background:#2f3542; color:#fff; border-radius:4px; cursor:pointer; border:1px solid #1e272e; margin-bottom:4px;">
             ⚡ Forge Procedural ${data.activeTab === "weapons" ? "Weapon" : data.activeTab === "armor" ? "Armor / Shield" : "Ammunition Stack"}
           </button>
         </div>
@@ -613,14 +615,14 @@ export class GranularForgeApp extends Application {
                   <div><strong>Armor AC:</strong> +${data.generated.system.armor.value} | <strong>ACP:</strong> ${data.generated.system.armor.acp}</div>
                   <div><strong>Max Dex:</strong> +${data.generated.system.armor.dex ?? "∞"} | <strong>Spell Failure:</strong> ${data.generated.system.armor.spellFailure ?? 0}%</div>
                 ` : `
-                  <div><strong>Damage:</strong> ${data.generated.system?.actions?.[0]?.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
-                  <div><strong>Crit Threat:</strong> ${data.generated.system?.actions?.[0]?.critRange}+ (×${data.generated.system?.actions?.[0]?.critMult})</div>
+                  <div><strong>Damage:</strong> ${genFirstAction?.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
+                  <div><strong>Crit Threat:</strong> ${genFirstAction?.critRange}+ (×${genFirstAction?.critMult})</div>
                 `}
                 <div><strong>Hardness:</strong> ${data.generated.system.hardness} | <strong>HP:</strong> ${data.generated.system.hp?.max}</div>
                 <div><strong>Weight:</strong> ${data.generated.system.weight?.value ?? 0} lbs | <strong>Quantity:</strong> ${data.generated.system.quantity ?? 1}</div>
                 <div><strong>Enhancement:</strong> +${data.generated.system.enh || 0}</div>
               </div>
-              
+
               <div style="font-size:0.7em; text-align:left; width:100%; margin-top:6px; background:#f1f2f6; padding:6px; border-radius:4px; border:1px solid #ced6e0;">
                 <strong style="border-bottom:1px solid #ced6e0; display:block; padding-bottom:2px; margin-bottom:4px;">Roll Variance Log</strong>
                 ${data.rollLogHtml}
@@ -630,31 +632,39 @@ export class GranularForgeApp extends Application {
             ` : '<span style="color:#777; font-size:0.8em;">Select base item and configure parameters to forge.</span>'}
           </div>
         </div>
-
       </div>
     `;
 
-    const html = `
-      <div style="display:flex; flex-direction:column; height:100%; gap:8px; padding:6px; font-family:var(--font-primary);">
-        <nav class="forge-category-tabs" style="display:flex; gap:8px; border-bottom:2px solid var(--color-border-light-2); padding-bottom:6px;">
-          <button type="button" class="forge-tab-nav ${data.activeTab === "weapons" ? "active" : ""}" data-tab="weapons" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "weapons" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "weapons" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            ⚔️ Weapons
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText = "display:flex; flex-direction:column; height:100%; gap:8px; padding:6px; font-family:var(--font-primary);";
+    wrapper.innerHTML = `
+      <nav class="forge-category-tabs" style="display:flex; gap:8px; border-bottom:2px solid var(--color-border-light-2); padding-bottom:6px;">
+        <button type="button" class="forge-tab-nav ${data.activeTab === "weapons" ? "active" : ""}" data-tab="weapons" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "weapons" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "weapons" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          ⚔️ Weapons
+        </button>
+        <button type="button" class="forge-tab-nav ${data.activeTab === "armor" ? "active" : ""}" data-tab="armor" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "armor" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "armor" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          🛡️ Armor & Shields
+        </button>
+        <button type="button" class="forge-tab-nav ${data.activeTab === "ammo" ? "active" : ""}" data-tab="ammo" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "ammo" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "ammo" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          🏹 Ammunition
+        </button>
+        <button type="button" class="forge-tab-nav ${data.activeTab === "batch" ? "active" : ""}" data-tab="batch" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "batch" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "batch" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          📦 Batch Loot Hoard
+        </button>
+        ${data.isGM ? `
+          <button type="button" id="forge-gm-packs-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#34495e; color:#fff; border:1px solid #2c3e50; border-radius:4px;" title="Configure Source Compendiums">
+            <i class="fas fa-cog"></i>
           </button>
-          <button type="button" class="forge-tab-nav ${data.activeTab === "armor" ? "active" : ""}" data-tab="armor" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "armor" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "armor" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            🛡️ Armor & Shields
-          </button>
-          <button type="button" class="forge-tab-nav ${data.activeTab === "ammo" ? "active" : ""}" data-tab="ammo" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "ammo" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "ammo" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            🏹 Ammunition
-          </button>
-          <button type="button" class="forge-tab-nav ${data.activeTab === "batch" ? "active" : ""}" data-tab="batch" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "batch" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "batch" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            📦 Batch Loot Hoard
-          </button>
-        </nav>
+        ` : ""}
+      </nav>
 
-        ${data.activeTab === "batch" ? batchTabHtml : standardTabHtml}
-      </div>
+      ${data.activeTab === "batch" ? batchTabHtml : standardTabHtml}
     `;
-    return $(html);
+    return wrapper;
+  }
+
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
   }
 
   _openGmPackConfigDialog() {
@@ -676,20 +686,22 @@ export class GranularForgeApp extends Application {
       </label>
     `).join("");
 
-    new Dialog({
-      title: `⚙️ Source Packs for ${tabLabels[this.activeTab] || this.activeTab}`,
+    new DialogV2({
+      window: { title: `⚙️ Source Packs for ${tabLabels[this.activeTab] || this.activeTab}`, icon: "fas fa-cog", resizable: true },
+      position: { width: 480, height: "auto" },
       content: `
         <form style="max-height:380px; overflow-y:auto; padding:6px;">
           <p style="font-size:0.8em; color:#555;">Select all compendium packs to aggregate blueprints for the <strong>${tabLabels[this.activeTab]}</strong> tab:</p>
           ${checkboxes}
         </form>
       `,
-      buttons: {
-        save: {
+      buttons: [
+        {
+          action: "save",
           label: "Save Packs",
-          callback: async (dHtml) => {
-            const selected = [];
-            dHtml.find('.gm-forge-pack-cb:checked').each((i, el) => selected.push(el.value));
+          default: true,
+          callback: async (event, button, dialog) => {
+            const selected = Array.from(dialog.element.querySelectorAll(".gm-forge-pack-cb:checked")).map(el => el.value);
             savedMap[this.activeTab] = selected;
             await game.settings.set(MODULE_ID, "forgeCompendiums", savedMap);
             ui.notifications.info(`Updated compendium sources for ${tabLabels[this.activeTab]}!`);
@@ -697,187 +709,207 @@ export class GranularForgeApp extends Application {
             this.render();
           }
         }
-      },
-      default: "save"
-    }).render(true);
+      ]
+    }).render({ force: true });
   }
 
-  activateListeners(html) {
-    super.activateListeners(html);
-    
-    html.find('.forge-tab-nav').click(async e => {
-      const targetTab = $(e.currentTarget).data('tab');
-      if (this.activeTab !== targetTab) {
-        this.activeTab = targetTab;
-        this.selectedBaseItem = null;
-        this.selectedProperties.clear();
-        await this._savePersistentSettings();
-        this.render();
-      }
+  _onRender() {
+    const root = this.element;
+    if (!root) return;
+
+    root.querySelector("#forge-gm-packs-btn")?.addEventListener("click", () => {
+      this._openGmPackConfigDialog();
     });
 
-    html.find('.forge-var-slider').on('input', async e => {
-      const cat = e.target.dataset.cat;
-      const isMin = e.target.classList.contains("forge-var-min");
-      let val = parseInt(e.target.value);
-      
-      if (isMin) {
-        if (val > this.variances[cat].max) { val = this.variances[cat].max; e.target.value = val; }
-        this.variances[cat].min = val;
-        html.find(`#${cat}-min-disp`).text(`${val > 0 ? '+' : ''}${val}%`);
-      } else {
-        if (val < this.variances[cat].min) { val = this.variances[cat].min; e.target.value = val; }
-        this.variances[cat].max = val;
-        html.find(`#${cat}-max-disp`).text(`${val > 0 ? '+' : ''}${val}%`);
-      }
-      await this._savePersistentSettings();
-    });
-
-    html.find('#forge-item-search').on('input', e => {
-      this.searchTerm = e.target.value.toLowerCase();
-      html.find('.gear-row').each((i, el) => {
-        $(el).toggle($(el).text().toLowerCase().includes(this.searchTerm));
+    root.querySelectorAll(".forge-tab-nav").forEach(btn => {
+      btn.addEventListener("click", async e => {
+        const targetTab = e.currentTarget.dataset.tab;
+        if (this.activeTab !== targetTab) {
+          this.activeTab = targetTab;
+          this.selectedBaseItem = null;
+          this.selectedProperties.clear();
+          await this._savePersistentSettings();
+          this.render();
+        }
       });
     });
-    
-    if (this.searchTerm) html.find('.gear-row').each((i, el) => $(el).toggle($(el).text().toLowerCase().includes(this.searchTerm)));
 
-    html.find('.gear-row').click(async e => {
-      const id = $(e.currentTarget).data('id');
-      const packKey = $(e.currentTarget).data('pack');
-      const pack = game.packs.get(packKey);
-      if (pack) {
-        this.selectedBaseItem = await pack.getDocument(id);
-        this.selectedProperties.clear();
-        this.render();
-      }
+    root.querySelectorAll(".forge-var-slider").forEach(slider => {
+      slider.addEventListener("input", async e => {
+        const cat = e.target.dataset.cat;
+        const isMin = e.target.classList.contains("forge-var-min");
+        let val = parseInt(e.target.value, 10);
+
+        if (isMin) {
+          if (val > this.variances[cat].max) { val = this.variances[cat].max; e.target.value = val; }
+          this.variances[cat].min = val;
+          const disp = root.querySelector(`#${cat}-min-disp`);
+          if (disp) disp.textContent = `${val > 0 ? "+" : ""}${val}%`;
+        } else {
+          if (val < this.variances[cat].min) { val = this.variances[cat].min; e.target.value = val; }
+          this.variances[cat].max = val;
+          const disp = root.querySelector(`#${cat}-max-disp`);
+          if (disp) disp.textContent = `${val > 0 ? "+" : ""}${val}%`;
+        }
+        await this._savePersistentSettings();
+      });
     });
 
-    html.find('.forge-prop-checkbox').change(async e => {
-      if (e.target.checked) this.selectedProperties.add(e.target.value);
-      else this.selectedProperties.delete(e.target.value);
-      await this._savePersistentSettings();
+    const applySearch = () => {
+      root.querySelectorAll(".gear-row").forEach(el => {
+        el.style.display = el.textContent.toLowerCase().includes(this.searchTerm) ? "flex" : "none";
+      });
+    };
+
+    root.querySelector("#forge-item-search")?.addEventListener("input", e => {
+      this.searchTerm = e.target.value.toLowerCase();
+      applySearch();
+    });
+    if (this.searchTerm) applySearch();
+
+    root.querySelectorAll(".gear-row").forEach(row => {
+      row.addEventListener("click", async e => {
+        const id = e.currentTarget.dataset.id;
+        const packKey = e.currentTarget.dataset.pack;
+        const pack = game.packs.get(packKey);
+        if (pack) {
+          this.selectedBaseItem = await pack.getDocument(id);
+          this.selectedProperties.clear();
+          this.render();
+        }
+      });
     });
 
-    // Discrete Wealth Listeners
-    html.find('#batch-custom-gold').change(async e => {
+    root.querySelectorAll(".forge-prop-checkbox").forEach(cb => {
+      cb.addEventListener("change", async e => {
+        if (e.target.checked) this.selectedProperties.add(e.target.value);
+        else this.selectedProperties.delete(e.target.value);
+        await this._savePersistentSettings();
+      });
+    });
+
+    // Discrete Wealth & Batch Listeners
+    root.querySelector("#batch-custom-gold")?.addEventListener("change", async e => {
       this.batchConfig.customGoldAmount = Math.max(0, parseInt(e.target.value, 10) || 0);
       await this._savePersistentSettings();
     });
-
-    html.find('#batch-custom-gems').change(async e => {
+    root.querySelector("#batch-custom-gems")?.addEventListener("change", async e => {
       this.batchConfig.customGemsAmount = Math.max(0, parseInt(e.target.value, 10) || 0);
       await this._savePersistentSettings();
     });
-
-    html.find('#batch-custom-art').change(async e => {
+    root.querySelector("#batch-custom-art")?.addEventListener("change", async e => {
       this.batchConfig.customArtAmount = Math.max(0, parseInt(e.target.value, 10) || 0);
       await this._savePersistentSettings();
     });
-
-    html.find('#batch-catalysts-count').change(async e => {
+    root.querySelector("#batch-catalysts-count")?.addEventListener("change", async e => {
       this.batchConfig.catalystsCount = Math.max(0, parseInt(e.target.value, 10) || 0);
       await this._savePersistentSettings();
     });
-
-    html.find('#batch-preset').change(async e => {
+    root.querySelector("#batch-custom-total-gp")?.addEventListener("change", async e => {
+      this.batchConfig.customTotalBudget = Math.max(0, parseInt(e.target.value, 10) || 0);
+      await this._savePersistentSettings();
+    });
+    root.querySelector("#batch-custom-max-item-gp")?.addEventListener("change", async e => {
+      this.batchConfig.customMaxItemPrice = Math.max(0, parseInt(e.target.value, 10) || 0);
+      await this._savePersistentSettings();
+    });
+    root.querySelector("#batch-preset")?.addEventListener("change", async e => {
       this.batchConfig.preset = e.target.value;
       await this._savePersistentSettings();
       this.render();
     });
-
-    html.find('#batch-budget-mode').change(async e => {
+    root.querySelector("#batch-budget-mode")?.addEventListener("change", async e => {
       this.batchConfig.budgetMode = e.target.value;
       await this._savePersistentSettings();
       this.render();
     });
-
-    html.find('#batch-alloc-mode').change(async e => {
+    root.querySelector("#batch-alloc-mode")?.addEventListener("change", async e => {
       this.batchConfig.allocationMode = e.target.value;
       await this._savePersistentSettings();
       this.render();
     });
-
-    html.find('#batch-party-size').change(async e => {
+    root.querySelector("#batch-party-size")?.addEventListener("change", async e => {
       this.batchConfig.partySize = Math.max(1, parseInt(e.target.value, 10) || 4);
       await this._savePersistentSettings();
       this.render();
     });
-
-    html.find('#batch-random-count').change(async e => {
+    root.querySelector("#batch-random-count")?.addEventListener("change", async e => {
       this.batchConfig.randomTotalCount = Math.max(1, parseInt(e.target.value, 10) || 5);
       await this._savePersistentSettings();
       this.render();
     });
-
-    html.find('#batch-magic-mode').change(async e => {
-      this.batchConfig.magicMode = e.target.value;
-      await this._savePersistentSettings();
-      this.render();
-    });
-
-    html.find('#batch-level').change(async e => {
+    root.querySelector("#batch-level")?.addEventListener("change", async e => {
       this.batchConfig.level = parseInt(e.target.value, 10);
       await this._savePersistentSettings();
       this.render();
     });
 
-    html.find('.batch-quota-val').change(async e => {
-      const cat = e.target.dataset.cat;
-      this.batchConfig.quotas[cat] = Math.max(0, parseInt(e.target.value, 10) || 0);
-      await this._savePersistentSettings();
-      this.render();
+    root.querySelectorAll(".batch-quota-val").forEach(el => {
+      el.addEventListener("change", async e => {
+        const cat = e.target.dataset.cat;
+        this.batchConfig.quotas[cat] = Math.max(0, parseInt(e.target.value, 10) || 0);
+        await this._savePersistentSettings();
+        this.render();
+      });
     });
 
-    html.find('.batch-quota-enable').change(async e => {
-      const cat = e.target.dataset.cat;
-      this.batchConfig.quotas[cat] = e.target.checked ? 1 : 0;
-      await this._savePersistentSettings();
+    root.querySelectorAll(".batch-quota-enable").forEach(el => {
+      el.addEventListener("change", async e => {
+        const cat = e.target.dataset.cat;
+        this.batchConfig.quotas[cat] = e.target.checked ? 1 : 0;
+        await this._savePersistentSettings();
+      });
     });
 
-    html.find('.batch-cat-gp-val').change(async e => {
-      const cat = e.target.dataset.cat;
-      this.batchConfig.categoryMaxGp[cat] = Math.max(0, parseInt(e.target.value, 10) || 0);
-      await this._savePersistentSettings();
+    root.querySelectorAll(".batch-cat-gp-val").forEach(el => {
+      el.addEventListener("change", async e => {
+        const cat = e.target.dataset.cat;
+        this.batchConfig.categoryMaxGp[cat] = Math.max(0, parseInt(e.target.value, 10) || 0);
+        await this._savePersistentSettings();
+      });
     });
 
-    html.find('.batch-cat-budget-val').change(async e => {
-      const cat = e.target.dataset.cat;
-      this.batchConfig.categoryBudgetGp = this.batchConfig.categoryBudgetGp || {};
-      this.batchConfig.categoryBudgetGp[cat] = Math.max(0, parseInt(e.target.value, 10) || 0);
-      await this._savePersistentSettings();
+    root.querySelectorAll(".batch-cat-budget-val").forEach(el => {
+      el.addEventListener("change", async e => {
+        const cat = e.target.dataset.cat;
+        this.batchConfig.categoryBudgetGp = this.batchConfig.categoryBudgetGp || {};
+        this.batchConfig.categoryBudgetGp[cat] = Math.max(0, parseInt(e.target.value, 10) || 0);
+        await this._savePersistentSettings();
+      });
     });
 
-    html.find('.batch-wondrous-slot-cb').change(async e => {
-      const slot = e.target.dataset.slot;
-      this.batchConfig.wondrousSlots[slot] = e.target.checked;
-      await this._savePersistentSettings();
+    root.querySelectorAll(".batch-wondrous-slot-cb").forEach(el => {
+      el.addEventListener("change", async e => {
+        this.batchConfig.wondrousSlots[e.target.dataset.slot] = e.target.checked;
+        await this._savePersistentSettings();
+      });
     });
 
-    html.find('.batch-wpn-group-cb').change(async e => {
-      const group = e.target.dataset.group;
-      this.batchConfig.weaponGroups[group] = e.target.checked;
-      await this._savePersistentSettings();
+    root.querySelectorAll(".batch-wpn-group-cb").forEach(el => {
+      el.addEventListener("change", async e => {
+        this.batchConfig.weaponGroups[e.target.dataset.group] = e.target.checked;
+        await this._savePersistentSettings();
+      });
     });
 
-    html.find('#forge-random-prop').click(async () => {
+    root.querySelector("#forge-random-prop")?.addEventListener("click", () => {
       const baseProps = this.activeTab === "armor" ? ARMOR_ENCHANTMENTS : WEAPON_ENCHANTMENTS;
       const customProps = game.settings.get(MODULE_ID, "customProperties") || {};
-      
+
       let validProps = Object.entries({ ...baseProps, ...customProps });
       if (this.activeTab === "weapons" && this.selectedBaseItem) {
         const wpn = this.selectedBaseItem.system;
         const isRanged = wpn?.weaponSubtype === "ranged" || wpn?.properties?.thr;
-        const isMelee = wpn?.weaponSubtype !== "ranged" || wpn?.properties?.thr; 
-        validProps = validProps.filter(([k, v]) => {
+        const isMelee = wpn?.weaponSubtype !== "ranged" || wpn?.properties?.thr;
+        validProps = validProps.filter(([, v]) => {
           if (v.allowed === "melee" && !isMelee) return false;
           if (v.allowed === "ranged" && !isRanged) return false;
           return true;
         });
       } else if (this.activeTab === "ammo") {
-        validProps = validProps.filter(([k, v]) => v.allowed !== "melee");
+        validProps = validProps.filter(([, v]) => v.allowed !== "melee");
       }
-      
+
       if (validProps.length === 0) return;
       const randomProp = validProps[Math.floor(Math.random() * validProps.length)];
       this.selectedProperties.clear();
@@ -885,9 +917,10 @@ export class GranularForgeApp extends Application {
       this.render();
     });
 
-    html.find('#forge-new-custom-prop').click(async () => {
-      new Dialog({
-        title: "Deep Magic Property & Recipe Customizer",
+    root.querySelector("#forge-new-custom-prop")?.addEventListener("click", () => {
+      new DialogV2({
+        window: { title: "Deep Magic Property & Recipe Customizer", icon: "fas fa-sparkles", resizable: true },
+        position: { width: 540, height: "auto" },
         content: `
           <form style="font-size:0.85em; max-height:480px; overflow-y:auto; padding:4px;">
             <div style="font-weight:bold; border-bottom:1px solid #ccc; margin-bottom:4px;">Core Identity & Tier</div>
@@ -944,43 +977,47 @@ export class GranularForgeApp extends Application {
             <textarea id="cp-note" rows="2" placeholder="Full descriptive note..."></textarea>
           </form>
         `,
-        buttons: {
-          save: {
+        buttons: [
+          {
+            action: "save",
             label: "Save Custom Property to World",
-            callback: async (dHtml) => {
-              const name = dHtml.find('#cp-name').val().trim();
+            default: true,
+            callback: async (event, button, dialog) => {
+              const el = dialog.element;
+              const val = (sel) => el.querySelector(sel)?.value?.trim() || "";
+              const name = val("#cp-name");
               if (!name) return ui.notifications.error("Property name is required!");
 
-              const catName = dHtml.find('#cp-cat-name').val().trim() || `${name} Catalyst`;
-              const catPatStr = dHtml.find('#cp-cat-pat').val().trim() || name.toLowerCase();
-              
+              const catName = val("#cp-cat-name") || `${name} Catalyst`;
+              const catPatStr = val("#cp-cat-pat") || name.toLowerCase();
+
               const newProp = {
                 baseName: name,
                 title: name,
-                cost: parseInt(dHtml.find('#cp-cost').val()) || 0,
-                allowed: dHtml.find('#cp-allowed').val(),
+                cost: parseInt(val("#cp-cost"), 10) || 0,
+                allowed: val("#cp-allowed") || "both",
                 catalystName: catName,
-                catalystPattern: new RegExp(catPatStr, "i"),
-                isDice: dHtml.find('#cp-isDice').is(':checked'),
-                numDice: parseInt(dHtml.find('#cp-numDice').val()) || 1,
-                type: dHtml.find('#cp-type').val().trim() || "untyped",
-                critRangeShift: parseInt(dHtml.find('#cp-crit-range').val()) || 0,
-                critMultShift: parseInt(dHtml.find('#cp-crit-mult').val()) || 0,
-                weightMult: parseFloat(dHtml.find('#cp-weight-mult').val()) || 1.0,
-                hardnessMod: parseInt(dHtml.find('#cp-hard-mod').val()) || 0,
-                hpMult: parseFloat(dHtml.find('#cp-hp-mult').val()) || 1.0,
-                acMod: parseInt(dHtml.find('#cp-ac-mod').val()) || 0,
-                acpBonus: parseInt(dHtml.find('#cp-acp-bonus').val()) || 0,
-                dexBonus: parseInt(dHtml.find('#cp-dex-bonus').val()) || 0,
-                asfBonus: parseInt(dHtml.find('#cp-asf-bonus').val()) || 0,
-                changeTarget: dHtml.find('#cp-change-target').val().trim(),
-                changeFormula: dHtml.find('#cp-change-formula').val().trim(),
-                changeType: dHtml.find('#cp-change-type').val(),
-                note: dHtml.find('#cp-note').val().trim()
+                catalystPattern: catPatStr,
+                isDice: Boolean(el.querySelector("#cp-isDice")?.checked),
+                numDice: parseInt(val("#cp-numDice"), 10) || 1,
+                type: val("#cp-type") || "untyped",
+                critRangeShift: parseInt(val("#cp-crit-range"), 10) || 0,
+                critMultShift: parseInt(val("#cp-crit-mult"), 10) || 0,
+                weightMult: parseFloat(val("#cp-weight-mult")) || 1.0,
+                hardnessMod: parseInt(val("#cp-hard-mod"), 10) || 0,
+                hpMult: parseFloat(val("#cp-hp-mult")) || 1.0,
+                acMod: parseInt(val("#cp-ac-mod"), 10) || 0,
+                acpBonus: parseInt(val("#cp-acp-bonus"), 10) || 0,
+                dexBonus: parseInt(val("#cp-dex-bonus"), 10) || 0,
+                asfBonus: parseInt(val("#cp-asf-bonus"), 10) || 0,
+                changeTarget: val("#cp-change-target"),
+                changeFormula: val("#cp-change-formula"),
+                changeType: val("#cp-change-type") || "competence",
+                note: val("#cp-note")
               };
 
-              const safeId = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
-              let currentSettings = game.settings.get(MODULE_ID, "customProperties") || {};
+              const safeId = name.toLowerCase().replace(/[^a-z0-9]/g, "_");
+              const currentSettings = game.settings.get(MODULE_ID, "customProperties") || {};
               currentSettings[safeId] = newProp;
               await game.settings.set(MODULE_ID, "customProperties", currentSettings);
               ui.notifications.info(`Custom Property '${name}' saved and ready to roll!`);
@@ -988,21 +1025,20 @@ export class GranularForgeApp extends Application {
               this.render();
             }
           }
-        },
-        default: "save"
-      }).render(true);
+        ]
+      }).render({ force: true });
     });
 
-    html.find('#batch-export-actor-btn').click(async () => {
+    root.querySelector("#batch-export-actor-btn")?.addEventListener("click", () => {
       if (this.batchResults.length === 0) return ui.notifications.warn("No hoard generated yet!");
-      
+
       const actors = game.actors.contents.filter(a => a.isOwner);
       if (actors.length === 0) return ui.notifications.error("No valid destination actor found.");
 
       const options = actors.map(a => `<option value="${a.id}">${a.name}</option>`).join("");
-      
-      new Dialog({
-        title: "Deposit Hoard into Actor",
+
+      new DialogV2({
+        window: { title: "Deposit Hoard into Actor", icon: "fas fa-box-open" },
         content: `
           <form>
             <div class="form-group">
@@ -1011,11 +1047,13 @@ export class GranularForgeApp extends Application {
             </div>
           </form>
         `,
-        buttons: {
-          export: {
+        buttons: [
+          {
+            action: "export",
             label: "Deposit All (Packed in Chest)",
-            callback: async (dHtml) => {
-              const actorId = dHtml.find('#export-actor-id').val();
+            default: true,
+            callback: async (event, button, dialog) => {
+              const actorId = dialog.element.querySelector("#export-actor-id")?.value;
               const targetActor = game.actors.get(actorId);
               if (!targetActor) return;
 
@@ -1024,7 +1062,6 @@ export class GranularForgeApp extends Application {
 
               if (containerData) {
                 const [createdChest] = await targetActor.createEmbeddedDocuments("Item", [containerData]);
-                
                 if (createdChest && nonContainerItems.length > 0) {
                   if (typeof createdChest.createContainerContent === "function") {
                     await createdChest.createContainerContent(nonContainerItems);
@@ -1044,24 +1081,20 @@ export class GranularForgeApp extends Application {
               ui.notifications.info(`Successfully deposited treasure chest with ${nonContainerItems.length} items into ${targetActor.name}!`);
             }
           }
-        },
-        default: "export"
-      }).render(true);
+        ]
+      }).render({ force: true });
     });
 
-    /* -------------------------------------------- */
-    /* Batch Hoard Generator Execution              */
-    /* -------------------------------------------- */
-    html.find('#forge-batch-btn').click(async () => {
-      this.batchConfig.level = parseInt(html.find('#batch-level').val(), 10) || 1;
-      this.batchConfig.partySize = Math.max(1, parseInt(html.find('#batch-party-size').val(), 10) || 4);
-      this.batchConfig.budgetMode = html.find('#batch-budget-mode').val();
-      this.batchConfig.magicMode = html.find('#batch-magic-mode').val();
-      this.batchConfig.includeGold = html.find('#batch-inc-gold').is(':checked');
-      this.batchConfig.includeGems = html.find('#batch-inc-gems').is(':checked');
-      this.batchConfig.includeArt = html.find('#batch-inc-art').is(':checked');
-      this.batchConfig.includeCatalysts = html.find('#batch-inc-catalysts').is(':checked');
-      this.batchConfig.allowCursed = html.find('#batch-allow-cursed').is(':checked');
+    // ─── BATCH HOARD GENERATOR ───
+    root.querySelector("#forge-batch-btn")?.addEventListener("click", async () => {
+      this.batchConfig.level = parseInt(root.querySelector("#batch-level")?.value, 10) || 1;
+      this.batchConfig.partySize = Math.max(1, parseInt(root.querySelector("#batch-party-size")?.value, 10) || 4);
+      this.batchConfig.budgetMode = root.querySelector("#batch-budget-mode")?.value || "curve";
+      this.batchConfig.includeGold = Boolean(root.querySelector("#batch-inc-gold")?.checked);
+      this.batchConfig.includeGems = Boolean(root.querySelector("#batch-inc-gems")?.checked);
+      this.batchConfig.includeArt = Boolean(root.querySelector("#batch-inc-art")?.checked);
+      this.batchConfig.includeCatalysts = Boolean(root.querySelector("#batch-inc-catalysts")?.checked);
+      this.batchConfig.allowCursed = Boolean(root.querySelector("#batch-allow-cursed")?.checked);
 
       await this._savePersistentSettings();
 
@@ -1075,12 +1108,9 @@ export class GranularForgeApp extends Application {
       this.batchCoins = { pp: 0, gp: 0, sp: 0, cp: 0 };
       ui.notifications.info(`Generating Calibrated Hoard (${activePreset.label}, CR ${this.batchConfig.level})...`);
 
-      let calculatedChestGold = 0;
-
-      // 1. Generate Coins Container with True Valuation
-      let coinBudget = this.batchConfig.customGoldAmount > 0 ? this.batchConfig.customGoldAmount : Math.round(totalHoardBudget * 0.4);
+      const coinBudget = this.batchConfig.customGoldAmount > 0 ? this.batchConfig.customGoldAmount : Math.round(totalHoardBudget * 0.4);
       if (this.batchConfig.includeGold) {
-        calculatedChestGold = Math.round(coinBudget * (0.85 + Math.random() * 0.3));
+        const calculatedChestGold = Math.round(coinBudget * (0.85 + Math.random() * 0.3));
         const pp = Math.floor((calculatedChestGold * 0.1) / 10);
         const gp = Math.floor(calculatedChestGold * 0.7);
         const sp = Math.floor((calculatedChestGold * 0.15) * 10);
@@ -1088,7 +1118,7 @@ export class GranularForgeApp extends Application {
 
         this.batchCoins = { pp, gp, sp, cp };
 
-        const coinContainer = {
+        this.batchResults.push({
           name: `Hoard Treasure Chest (CR ${this.batchConfig.level})`,
           type: "container",
           img: "icons/containers/chest/chest-worn-oak-tan.webp",
@@ -1101,17 +1131,15 @@ export class GranularForgeApp extends Application {
             unidentified: { name: "Heavy Wooden Chest", price: 5 }
           },
           flags: { [MODULE_ID]: { is10xScaled: true, disable10xSheet: true, disable10xCard: true } }
-        };
-        this.batchResults.push(coinContainer);
+        });
       }
 
-      // 2. Generate Discrete Single-Item Gems & Art Objects
-      let gemBudget = this.batchConfig.customGemsAmount > 0 ? this.batchConfig.customGemsAmount : Math.round(totalHoardBudget * 0.2);
+      const gemBudget = this.batchConfig.customGemsAmount > 0 ? this.batchConfig.customGemsAmount : Math.round(totalHoardBudget * 0.2);
       if (this.batchConfig.includeGems && gemBudget > 10) {
         const gemCount = Math.max(1, Math.floor(gemBudget / 100));
         for (let g = 0; g < gemCount; g++) {
           let pool = GEMSTONE_DATA.filter(gm => gm.basePrice <= globalMaxPrice);
-          if (activePreset.gemBias && activePreset.gemBias.length > 0) {
+          if (activePreset.gemBias?.length > 0) {
             const biased = pool.filter(gm => activePreset.gemBias.includes(gm.name));
             if (biased.length > 0 && Math.random() < 0.6) pool = biased;
           }
@@ -1136,12 +1164,12 @@ export class GranularForgeApp extends Application {
         }
       }
 
-      let artBudget = this.batchConfig.customArtAmount > 0 ? this.batchConfig.customArtAmount : Math.round(totalHoardBudget * 0.2);
+      const artBudget = this.batchConfig.customArtAmount > 0 ? this.batchConfig.customArtAmount : Math.round(totalHoardBudget * 0.2);
       if (this.batchConfig.includeArt && artBudget > 20) {
         const artCount = Math.max(1, Math.floor(artBudget / 250));
         for (let a = 0; a < artCount; a++) {
           let pool = ART_OBJECTS_DATA.filter(ao => ao.basePrice <= globalMaxPrice);
-          if (activePreset.artBias && activePreset.artBias.length > 0) {
+          if (activePreset.artBias?.length > 0) {
             const biased = pool.filter(ao => activePreset.artBias.includes(ao.name));
             if (biased.length > 0 && Math.random() < 0.6) pool = biased;
           }
@@ -1166,7 +1194,6 @@ export class GranularForgeApp extends Application {
         }
       }
 
-      // 3. Generate Discrete Single-Item Magical Catalysts
       if (this.batchConfig.includeCatalysts && this.batchConfig.catalystsCount > 0) {
         for (let c = 0; c < this.batchConfig.catalystsCount; c++) {
           const chosenCatalyst = ALL_MAGICAL_CATALYSTS[Math.floor(Math.random() * ALL_MAGICAL_CATALYSTS.length)];
@@ -1188,13 +1215,8 @@ export class GranularForgeApp extends Application {
       }
 
       let fullIndexedPool = await this._loadCompendiumItemsForActiveTab("batch");
-
       if (!this.batchConfig.allowCursed) {
-        fullIndexedPool = fullIndexedPool.filter(i => {
-          if (i.system?.cursed === true) return false;
-          if (i.name.toLowerCase().includes("cursed")) return false;
-          return true;
-        });
+        fullIndexedPool = fullIndexedPool.filter(i => i.system?.cursed !== true && !i.name.toLowerCase().includes("cursed"));
       }
 
       const matchItemCategory = (item, catKey) => {
@@ -1202,12 +1224,12 @@ export class GranularForgeApp extends Application {
         const subType = (item.system?.subType || item.system?.weaponSubtype || "").toLowerCase();
         const eqType = (item.system?.equipmentType || "").toLowerCase();
         const slot = (item.system?.slot || "").toLowerCase();
-        const wpnGroup = item.system?.weaponGroups || [];
-        const baseTypes = item.system?.baseTypes || [];
+        const wpnGroup = toArray(item.system?.weaponGroups).map(g => String(g));
+        const baseTypes = toArray(item.system?.baseTypes).map(b => String(b));
 
         const isUnique = baseTypes.length > 0 && !baseTypes.includes(item.name);
         if (catKey === "uniques") return isUnique && (type === "weapon" || type === "armor" || type === "equipment");
-        if (isUnique) return false; 
+        if (isUnique) return false;
 
         if (catKey === "weapons") {
           if (type !== "weapon" || subType === "ammo") return false;
@@ -1246,15 +1268,14 @@ export class GranularForgeApp extends Application {
         if (catKey === "wondrous") {
           const isExplicitWondrous = subType === "wondrous" || eqType === "wondrous" || ["head", "headband", "eyes", "shoulders", "neck", "chest", "body", "belt", "wrists", "hands", "feet", "slotless"].includes(slot);
           if (!isExplicitWondrous) return false;
-          const s = this.batchConfig.wondrousSlots;
           const activeSlot = slot || "slotless";
-          return s[activeSlot] === true;
+          return this.batchConfig.wondrousSlots[activeSlot] === true;
         }
 
         return false;
       };
 
-      let itemsToRoll = [];
+      const itemsToRoll = [];
       if (this.batchConfig.allocationMode === "quota") {
         for (const [catKey, count] of Object.entries(this.batchConfig.quotas)) {
           for (let c = 0; c < count; c++) itemsToRoll.push(catKey);
@@ -1279,7 +1300,6 @@ export class GranularForgeApp extends Application {
           const price = item.system?.price || 0;
           return price <= catPriceCap;
         });
-
         if (categoryPool.length === 0) continue;
 
         const pickedIndexItem = categoryPool[Math.floor(Math.random() * categoryPool.length)];
@@ -1315,16 +1335,12 @@ export class GranularForgeApp extends Application {
         let enhLevel = 0;
         if (this.batchConfig.magicMode === "mundane") enhLevel = 0;
         else if (this.batchConfig.magicMode === "custom") enhLevel = this.batchConfig.customEnhLevel;
-        else {
-          if (Math.random() < tierConfig.propChance) enhLevel = Math.max(1, Math.floor(Math.random() * (tierConfig.maxEnh + 1)));
-        }
+        else if (Math.random() < tierConfig.propChance) enhLevel = Math.max(1, Math.floor(Math.random() * (tierConfig.maxEnh + 1)));
 
         let chosenMat = "base";
         if (Math.random() < tierConfig.matChance) {
           let matChoices = isProceduralArmor ? ["mithral", "adamantine", "darkwood", "dragonhide"] : ["adamantine", "coldiron", "silversheen", "mithral"];
-          if (activePreset.materialBias && activePreset.materialBias.length > 0) {
-            matChoices = activePreset.materialBias;
-          }
+          if (activePreset.materialBias?.length > 0) matChoices = activePreset.materialBias;
           chosenMat = matChoices[Math.floor(Math.random() * matChoices.length)];
         }
         const mat = SPECIAL_MATERIALS[chosenMat] || SPECIAL_MATERIALS.base;
@@ -1333,7 +1349,7 @@ export class GranularForgeApp extends Application {
         const pickedProps = new Set();
         if (enhLevel > 0 && Math.random() < tierConfig.propChance) {
           let propKeys = Object.keys(propPool);
-          if (activePreset.propertyBias && activePreset.propertyBias.length > 0) {
+          if (activePreset.propertyBias?.length > 0) {
             const biasedKeys = propKeys.filter(pk => activePreset.propertyBias.includes(pk));
             if (biasedKeys.length > 0 && Math.random() < 0.6) propKeys = biasedKeys;
           }
@@ -1341,10 +1357,12 @@ export class GranularForgeApp extends Application {
         }
 
         newItemData.flags = newItemData.flags || {};
-        newItemData.flags[MODULE_ID] = newItemData.flags[MODULE_ID] || {};
-        newItemData.flags[MODULE_ID].disable10xCard = true;
-        newItemData.flags[MODULE_ID].disable10xSheet = true; 
-        newItemData.flags[MODULE_ID].is10xScaled = true; 
+        newItemData.flags[MODULE_ID] = {
+          ...(newItemData.flags[MODULE_ID] || {}),
+          disable10xCard: true,
+          disable10xSheet: true,
+          is10xScaled: true
+        };
         if (enhLevel > 0 || pickedProps.size > 0 || mat.name !== "Base") newItemData.system.masterwork = true;
         if (isAmmo) newItemData.system.quantity = 20 + (Math.floor(Math.random() * 4) * 10);
 
@@ -1352,7 +1370,7 @@ export class GranularForgeApp extends Application {
           const min = this.variances[category].min / 100;
           const max = this.variances[category].max / 100;
           const rollMult = 1.0 + (min + Math.random() * (max - min));
-          const varianceRatio = (rollMult - 1.0) / 0.25; 
+          const varianceRatio = (rollMult - 1.0) / 0.25;
           let tier = Math.ceil(varianceRatio * 4);
           if (tier === 0) tier = varianceRatio >= 0 ? 1 : -1;
           tier = Math.max(-4, Math.min(4, tier));
@@ -1369,18 +1387,16 @@ export class GranularForgeApp extends Application {
         const apparentMat = mat.name !== "Base" && mat.name !== "Steel" ? `${mat.name} ` : "";
         newItemData.system.unidentified.name = `${apparentMat}${baseDoc.name}`.trim();
 
-        // Weight
         const weightRoll = rollStat("Weight", "physical");
         const rawWeight = newItemData.system?.weight?.value ?? 0;
         const weightFactor = Math.max(0.1, 2.0 - weightRoll.mult);
-        let calculatedWeight = Math.round((rawWeight * (mat.weightMult || 1.0) * weightFactor) * 100) / 100;
+        const calculatedWeight = Math.round((rawWeight * (mat.weightMult || 1.0) * weightFactor) * 100) / 100;
         if (newItemData.system?.weight) newItemData.system.weight.value = rawWeight === 0 ? 0 : calculatedWeight;
 
-        // Hardness & HP
         const hardRoll = rollStat("Hardness", "durability");
         const hpRoll = rollStat("Hit Points", "durability");
-        let bHard = (typeof newItemData.system.hardness === "object" ? newItemData.system.hardness.value : newItemData.system.hardness) || 0;
-        let bHp = (newItemData.system.hp?.base ?? newItemData.system.hp?.max ?? 0);
+        const bHard = (typeof newItemData.system.hardness === "object" ? newItemData.system.hardness.value : newItemData.system.hardness) || 0;
+        const bHp = (newItemData.system.hp?.base ?? newItemData.system.hp?.max ?? 0);
         newItemData.system.hardness = Math.max(0, Math.round((bHard * 10 + mat.hardnessMod) * hardRoll.mult));
         const fHp = Math.max(1, Math.round((bHp * 10 * mat.hpMult) * hpRoll.mult));
         newItemData.system.hp = { base: fHp, max: fHp, value: fHp };
@@ -1389,16 +1405,15 @@ export class GranularForgeApp extends Application {
           identifiedTraits.push(`<strong>Material (${mat.name}):</strong> Hardness ${newItemData.system.hardness}, HP ${newItemData.system.hp.max}. ${mat.desc || ""}`);
         }
 
-        // Armor Profile
         if (isProceduralArmor && (newItemData.system?.armor || newItemData.type === "armor" || newItemData.type === "shield")) {
           newItemData.system.armor = newItemData.system.armor || { value: 0, acp: 0, dex: null, spellFailure: 0 };
           const acRoll = rollStat("Armor AC", "physical");
           const acpRoll = rollStat("ACP", "physical");
           const asfRoll = rollStat("Spell Failure", "magic");
 
-          let bAc = (newItemData.system.armor.value || 0) * 10;
-          let bAcp = (newItemData.system.armor.acp || 0) * 10;
-          let bAsf = newItemData.system.armor.spellFailure ?? 0;
+          const bAc = (newItemData.system.armor.value || 0) * 10;
+          const bAcp = (newItemData.system.armor.acp || 0) * 10;
+          const bAsf = newItemData.system.armor.spellFailure ?? 0;
 
           newItemData.system.armor.value = Math.round(bAc * acRoll.mult);
           let adjAcp = Math.round(bAcp * (2.0 - acpRoll.mult));
@@ -1411,24 +1426,25 @@ export class GranularForgeApp extends Application {
           identifiedTraits.push(`<strong>Armor Profile:</strong> AC +${newItemData.system.armor.value}, ACP ${newItemData.system.armor.acp}, Spell Failure ${adjAsf}%.`);
         }
 
-        let propPrefixes = [];
-        let propSuffixes = [];
+        const propPrefixes = [];
+        const propSuffixes = [];
+        const batchActions = getActionsList(newItemData.system?.actions);
 
-        if (isProceduralWeapon && newItemData.system?.actions) {
+        if (isProceduralWeapon && batchActions.length > 0) {
           const critRangeRoll = rollStat("Crit Threat", "precision");
           const critMultRoll = rollStat("Crit Mult", "precision");
           let isFirstAction = true;
 
-          newItemData.system.actions.forEach(action => {
+          batchActions.forEach(action => {
             action.ability = action.ability || {};
             action.extraAttacks = [{ type: "custom", name: "10x Iteratives", countFormula: "max(0, floor((@attributes.bab.total - 10) / 50))", modifierFormula: "-50 * (@idx + 1)" }];
-            
+
             let cBase = action.ability.critRange ?? action.critRange ?? 191;
             if (cBase <= 20) cBase = (cBase * 10) - 9;
             action.critRange = Math.min(199, Math.max(100, Math.round(cBase - ((critRangeRoll.mult - 1.0) * 40))));
             action.ability.critRange = action.critRange;
 
-            let fMult = Number(action.ability.critMult ?? act.critMult ?? 2);
+            let fMult = Number(action.ability.critMult ?? action.critMult ?? 2);
             if (critMultRoll.mult >= 1.20) fMult += 1;
             else if (critMultRoll.mult <= 0.80) fMult = Math.max(1, fMult - 1);
             action.critMult = fMult;
@@ -1452,11 +1468,13 @@ export class GranularForgeApp extends Application {
               if (prop.isDice) {
                 const pRoll = rollStat(`${prop.baseName} Tier`, "magic");
                 const numDice = prop.numDice || 1;
-                const varianceRatio = (pRoll.mult - 1.0) / 0.25; 
-                let faces = Math.max(1, Math.round(60 + (varianceRatio * 20))); 
-                let titlePrefix = pRoll.mult > 1.15 ? `Supreme ${prop.baseName}` : pRoll.mult < 0.85 ? `Weak ${prop.baseName}` : prop.baseName;
+                const varianceRatio = (pRoll.mult - 1.0) / 0.25;
+                const faces = Math.max(1, Math.round(60 + (varianceRatio * 20)));
+                const titlePrefix = pRoll.mult > 1.15 ? `Supreme ${prop.baseName}` : pRoll.mult < 0.85 ? `Weak ${prop.baseName}` : prop.baseName;
                 if (isFirstAction) propPrefixes.push(titlePrefix);
 
+                action.damage = action.damage || { parts: [] };
+                action.damage.parts = action.damage.parts || [];
                 action.damage.parts.push({ formula: `${numDice}d${faces}`, type: { values: [prop.type], custom: "" } });
                 if (isFirstAction) identifiedTraits.push(`<strong>${titlePrefix} Property:</strong> Infuses attacks with +${numDice}d${faces} ${prop.type} damage.`);
               } else {
@@ -1485,7 +1503,7 @@ export class GranularForgeApp extends Application {
           if (prop.weightMult && newItemData.system?.weight) newItemData.system.weight.value = Math.max(0.1, Math.round(newItemData.system.weight.value * prop.weightMult * 100) / 100);
 
           if (prop.changeTarget && prop.changeFormula) {
-            newItemData.system.changes = newItemData.system.changes || [];
+            newItemData.system.changes = Array.isArray(newItemData.system.changes) ? newItemData.system.changes : [];
             newItemData.system.changes.push({
               formula: prop.changeFormula,
               target: prop.changeTarget,
@@ -1513,8 +1531,8 @@ export class GranularForgeApp extends Application {
         const pSuf = propSuffixes.length ? ` ${propSuffixes.join(" ")}` : "";
         newItemData.name = `${prefix} ${matTitle}${pPre}${baseDoc.name}${pSuf}${enhSuffix}`.trim();
 
-        newItemData.system.tags = Array.isArray(newItemData.system.tags) ? newItemData.system.tags : [];
-        newItemData.system.tags.push(...tagsList);
+        const existingTags = toArray(newItemData.system.tags);
+        newItemData.system.tags = Array.from(new Set([...existingTags, ...tagsList]));
 
         const tagHtml = tagsList.map(t => `<span style="background:#2f3542;color:#fff;padding:2px 6px;border-radius:3px;font-size:0.75em;margin:2px;display:inline-block;">${t}</span>`).join(" ");
         const traitListHtml = identifiedTraits.map(tr => `<li>${tr}</li>`).join("");
@@ -1538,14 +1556,14 @@ export class GranularForgeApp extends Application {
     });
 
     // ─── STANDARD SINGLE FORGE GENERATION ───
-    html.find('#forge-gen-btn').click(async () => {
+    root.querySelector("#forge-gen-btn")?.addEventListener("click", async () => {
       if (!this.selectedBaseItem) return ui.notifications.warn("Please select a base item first!");
 
-      this.magicLevel = parseInt(html.find('#forge-enh-level').val(), 10) || 0;
-      this.selectedMaterial = html.find('#forge-material').val();
-      this.useShortCompoundNames = html.find('#forge-short-names').is(':checked');
+      this.magicLevel = parseInt(root.querySelector("#forge-enh-level")?.value, 10) || 0;
+      this.selectedMaterial = root.querySelector("#forge-material")?.value || "base";
+      this.useShortCompoundNames = Boolean(root.querySelector("#forge-short-names")?.checked);
       if (this.activeTab === "ammo") {
-        this.ammoQuantity = parseInt(html.find('#forge-ammo-qty').val(), 10) || 20;
+        this.ammoQuantity = parseInt(root.querySelector("#forge-ammo-qty")?.value, 10) || 20;
       }
 
       await this._savePersistentSettings();
@@ -1553,7 +1571,8 @@ export class GranularForgeApp extends Application {
       if (this.selectedProperties.size > 0 && this.magicLevel < 1) {
         ui.notifications.info("Magic properties require at least a +1 Enhancement Bonus. Automatically adjusting to +1.");
         this.magicLevel = 1;
-        html.find('#forge-enh-level').val("1");
+        const enhSelect = root.querySelector("#forge-enh-level");
+        if (enhSelect) enhSelect.value = "1";
       }
 
       const newItemData = this.selectedBaseItem.toObject();
@@ -1564,18 +1583,17 @@ export class GranularForgeApp extends Application {
 
       const tagsList = [];
       const identifiedTraits = [];
-      let logOutput = ""; 
+      let logOutput = "";
 
       newItemData.flags = newItemData.flags || {};
-      newItemData.flags[MODULE_ID] = newItemData.flags[MODULE_ID] || {};
-      newItemData.flags[MODULE_ID].disable10xCard = true;
-      newItemData.flags[MODULE_ID].disable10xSheet = true; 
-      newItemData.flags[MODULE_ID].is10xScaled = true; 
+      newItemData.flags[MODULE_ID] = {
+        ...(newItemData.flags[MODULE_ID] || {}),
+        disable10xCard: true,
+        disable10xSheet: true,
+        is10xScaled: true
+      };
 
-      if (this.activeTab === "ammo") {
-        newItemData.system.quantity = this.ammoQuantity;
-      }
-
+      if (this.activeTab === "ammo") newItemData.system.quantity = this.ammoQuantity;
       if (this.magicLevel > 0 || this.selectedProperties.size > 0 || (mat.name !== "Base" && mat.name !== "Steel")) {
         newItemData.system.masterwork = true;
       }
@@ -1591,13 +1609,13 @@ export class GranularForgeApp extends Application {
         const min = this.variances[category].min / 100;
         const max = this.variances[category].max / 100;
         const rollMult = 1.0 + (min + Math.random() * (max - min));
-        const varianceRatio = (rollMult - 1.0) / 0.25; 
+        const varianceRatio = (rollMult - 1.0) / 0.25;
         let tier = Math.ceil(varianceRatio * 4);
         if (tier === 0) tier = varianceRatio >= 0 ? 1 : -1;
         tier = Math.max(-4, Math.min(4, tier));
         const tierSign = tier > 0 ? `+${tier}` : `${tier}`;
         if (label) tagsList.push(`${label}: Tier ${tierSign}`);
-        return { mult: rollMult, tier }; 
+        return { mult: rollMult, tier };
       };
 
       const tierPrefixes = {
@@ -1608,7 +1626,7 @@ export class GranularForgeApp extends Application {
       const craftRoll = rollStat("Craft Quality", "physical");
       const prefix = tierPrefixes[craftRoll.tier];
       identifiedTraits.push(`<strong>Craftsmanship (${prefix}):</strong> Forged to ${prefix.toLowerCase()} standards.`);
-      logOutput += `<div style="padding-bottom: 2px;"><strong>Physical M-plier:</strong> <span style="float:right;">${((craftRoll.mult - 1)*100).toFixed(2)}%</span></div>`;
+      logOutput += `<div style="padding-bottom: 2px;"><strong>Physical M-plier:</strong> <span style="float:right;">${((craftRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
 
       const apparentMat = mat.name !== "Base" && mat.name !== "Steel" ? `${mat.name} ` : "";
       newItemData.system.unidentified.name = `${apparentMat}${this.selectedBaseItem.name}`.trim();
@@ -1620,19 +1638,19 @@ export class GranularForgeApp extends Application {
       let calculatedWeight = Math.round((rawWeight * matWeightMult * weightFactor) * 100) / 100;
       if (rawWeight > 0 && calculatedWeight === 0) calculatedWeight = 0.1;
       if (newItemData.system?.weight) newItemData.system.weight.value = rawWeight === 0 ? 0 : calculatedWeight;
-      logOutput += `<div style="padding-bottom: 2px;"><strong>Weight:</strong> <span style="float:right;">${((weightRoll.mult - 1)*100).toFixed(2)}% (${newItemData.system?.weight?.value ?? 0} lbs)</span></div>`;
+      logOutput += `<div style="padding-bottom: 2px;"><strong>Weight:</strong> <span style="float:right;">${((weightRoll.mult - 1) * 100).toFixed(2)}% (${newItemData.system?.weight?.value ?? 0} lbs)</span></div>`;
 
       const hardRoll = rollStat("Hardness", "durability");
       const hpRoll = rollStat("Hit Points", "durability");
-      logOutput += `<div style="padding-bottom: 2px;"><strong>Hardness / HP:</strong> <span style="float:right;">${((hardRoll.mult - 1)*100).toFixed(2)}% / ${((hpRoll.mult - 1)*100).toFixed(2)}%</span></div>`;
-      
+      logOutput += `<div style="padding-bottom: 2px;"><strong>Hardness / HP:</strong> <span style="float:right;">${((hardRoll.mult - 1) * 100).toFixed(2)}% / ${((hpRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
+
       let baseHardness = 0;
       if (newItemData.system.hardness) {
         baseHardness = typeof newItemData.system.hardness === "object" ? newItemData.system.hardness.value : newItemData.system.hardness;
       }
-      const baseHp = (newItemData.system.hp?.base ?? newItemData.system.hp?.max ?? 0); 
+      const baseHp = (newItemData.system.hp?.base ?? newItemData.system.hp?.max ?? 0);
       newItemData.system.hardness = Math.max(0, Math.round((baseHardness * 10 + mat.hardnessMod) * hardRoll.mult));
-      
+
       const finalHp = Math.max(1, Math.round((baseHp * 10 * mat.hpMult) * hpRoll.mult));
       newItemData.system.hp = { base: finalHp, max: finalHp, value: finalHp };
 
@@ -1646,9 +1664,9 @@ export class GranularForgeApp extends Application {
         const acpRoll = rollStat("ACP", "physical");
         const asfRoll = rollStat("Spell Failure", "magic");
 
-        let baseAc = (newItemData.system.armor.value || 0) * 10;
-        let baseAcp = (newItemData.system.armor.acp || 0) * 10;
-        let baseAsf = newItemData.system.armor.spellFailure ?? 0;
+        const baseAc = (newItemData.system.armor.value || 0) * 10;
+        const baseAcp = (newItemData.system.armor.acp || 0) * 10;
+        const baseAsf = newItemData.system.armor.spellFailure ?? 0;
 
         newItemData.system.armor.value = Math.round(baseAc * acRoll.mult);
         let adjustedAcp = Math.round(baseAcp * (2.0 - acpRoll.mult));
@@ -1668,21 +1686,22 @@ export class GranularForgeApp extends Application {
         } else {
           identifiedTraits.push(`<strong>Armor Profile:</strong> AC +${newItemData.system.armor.value}, ACP ${newItemData.system.armor.acp}, Spell Failure ${adjustedAsf}%.`);
         }
-        logOutput += `<div style="padding-bottom: 2px;"><strong>AC / ACP / ASF:</strong> <span style="float:right;">${((acRoll.mult - 1)*100).toFixed(2)}% / ${((acpRoll.mult - 1)*100).toFixed(2)}% / ${((asfRoll.mult - 1)*100).toFixed(2)}%</span></div>`;
+        logOutput += `<div style="padding-bottom: 2px;"><strong>AC / ACP / ASF:</strong> <span style="float:right;">${((acRoll.mult - 1) * 100).toFixed(2)}% / ${((acpRoll.mult - 1) * 100).toFixed(2)}% / ${((asfRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
       }
 
-      let propPrefixes = [];
-      let propSuffixes = [];
+      const propPrefixes = [];
+      const propSuffixes = [];
+      const singleActions = getActionsList(newItemData.system?.actions);
 
-      if (!isArmor && newItemData.system?.actions) {
+      if (!isArmor && singleActions.length > 0) {
         const critRangeRoll = rollStat("Crit Threat", "precision");
         const critMultRoll = rollStat("Crit Mult", "precision");
-        logOutput += `<div style="padding-bottom: 2px;"><strong>Crit Rng / Mult:</strong> <span style="float:right;">${((critRangeRoll.mult - 1)*100).toFixed(2)}% / ${((critMultRoll.mult - 1)*100).toFixed(2)}%</span></div>`;
+        logOutput += `<div style="padding-bottom: 2px;"><strong>Crit Rng / Mult:</strong> <span style="float:right;">${((critRangeRoll.mult - 1) * 100).toFixed(2)}% / ${((critMultRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
 
         let isFirstAction = true;
 
-        newItemData.system.actions.forEach(action => {
-          action.ability = action.ability || {}; 
+        singleActions.forEach(action => {
+          action.ability = action.ability || {};
           if (this.activeTab === "weapons") {
             action.extraAttacks = [{
               type: "custom",
@@ -1692,16 +1711,16 @@ export class GranularForgeApp extends Application {
             }];
             if (isFirstAction) identifiedTraits.push(`<strong>Iterative Form:</strong> Custom 10x progression injected.`);
           }
-          
+
           let critBase = action.ability.critRange ?? action.critRange ?? 191;
           if (critBase <= 20) critBase = (critBase * 10) - 9;
 
-          const rangeShift = (critRangeRoll.mult - 1.0) * 40; 
-          let finalCrit = Math.min(199, Math.max(100, Math.round(critBase - rangeShift)));
+          const rangeShift = (critRangeRoll.mult - 1.0) * 40;
+          const finalCrit = Math.min(199, Math.max(100, Math.round(critBase - rangeShift)));
           action.critRange = finalCrit;
           action.ability.critRange = finalCrit;
 
-          let baseMult = action.ability.critMult ?? action.critMult ?? 2.0;
+          const baseMult = action.ability.critMult ?? action.critMult ?? 2.0;
           let finalMult = Number(baseMult);
           if (critMultRoll.mult >= 1.20) finalMult += 1;
           else if (critMultRoll.mult <= 0.80) finalMult = Math.max(1, finalMult - 1);
@@ -1730,17 +1749,19 @@ export class GranularForgeApp extends Application {
 
             if (prop.isDice) {
               const pRoll = rollStat(`${prop.baseName} Tier`, "magic");
-              if (isFirstAction) logOutput += `<div style="padding-bottom: 2px;"><strong>Magic (${prop.baseName}):</strong> <span style="float:right;">${((pRoll.mult - 1)*100).toFixed(2)}%</span></div>`;
-              
+              if (isFirstAction) logOutput += `<div style="padding-bottom: 2px;"><strong>Magic (${prop.baseName}):</strong> <span style="float:right;">${((pRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
+
               const numDice = prop.numDice || 1;
-              const varianceRatio = (pRoll.mult - 1.0) / 0.25; 
-              let faces = Math.max(1, Math.round(60 + (varianceRatio * 20))); 
+              const varianceRatio = (pRoll.mult - 1.0) / 0.25;
+              const faces = Math.max(1, Math.round(60 + (varianceRatio * 20)));
 
               let titlePrefix = prop.baseName;
               if (pRoll.mult > 1.15) titlePrefix = `Supreme ${prop.baseName}`;
               else if (pRoll.mult < 0.85) titlePrefix = `Weak ${prop.baseName}`;
               if (isFirstAction) propPrefixes.push(titlePrefix);
 
+              action.damage = action.damage || { parts: [] };
+              action.damage.parts = action.damage.parts || [];
               action.damage.parts.push({ formula: `${numDice}d${faces}`, type: { values: [prop.type], custom: "" } });
               if (isFirstAction) identifiedTraits.push(`<strong>${titlePrefix} Property:</strong> Infuses attacks with +${numDice}d${faces} ${prop.type} damage.`);
             } else {
@@ -1763,16 +1784,16 @@ export class GranularForgeApp extends Application {
 
         if (prop.bonusMath && isArmor) {
           const pRoll = rollStat(`${prop.baseName} Tier`, "magic");
-          let bonus = prop.bonusMath(pRoll.mult);
-          let titlePrefix = pRoll.mult > 1.15 ? `Greater ${prop.baseName}` : pRoll.mult < 0.85 ? `Lesser ${prop.baseName}` : prop.baseName;
+          const bonus = prop.bonusMath(pRoll.mult);
+          const titlePrefix = pRoll.mult > 1.15 ? `Greater ${prop.baseName}` : pRoll.mult < 0.85 ? `Lesser ${prop.baseName}` : prop.baseName;
           propPrefixes.push(titlePrefix);
 
           if (prop.type === "skill") {
-            newItemData.system.changes = newItemData.system.changes || [];
+            newItemData.system.changes = Array.isArray(newItemData.system.changes) ? newItemData.system.changes : [];
             newItemData.system.changes.push({ formula: `${bonus}`, target: prop.target, operator: "add", type: "competence", priority: 0 });
             identifiedTraits.push(`<strong>${titlePrefix}:</strong> +${bonus} competence bonus to skill checks.`);
           } else if (prop.type === "sr") {
-            newItemData.system.changes = newItemData.system.changes || [];
+            newItemData.system.changes = Array.isArray(newItemData.system.changes) ? newItemData.system.changes : [];
             newItemData.system.changes.push({ formula: `${bonus}`, target: "spellResist", operator: "add", type: "untyped", priority: 0 });
             identifiedTraits.push(`<strong>${titlePrefix}:</strong> Grants Spell Resistance ${bonus}.`);
           }
@@ -1786,7 +1807,7 @@ export class GranularForgeApp extends Application {
         if (prop.weightMult && newItemData.system?.weight) newItemData.system.weight.value = Math.max(0.1, Math.round(newItemData.system.weight.value * prop.weightMult * 100) / 100);
 
         if (prop.changeTarget && prop.changeFormula) {
-          newItemData.system.changes = newItemData.system.changes || [];
+          newItemData.system.changes = Array.isArray(newItemData.system.changes) ? newItemData.system.changes : [];
           newItemData.system.changes.push({
             formula: prop.changeFormula,
             target: prop.changeTarget,
@@ -1801,10 +1822,10 @@ export class GranularForgeApp extends Application {
       let enhSuffix = "";
       if (this.magicLevel > 0) {
         const enhRoll = rollStat("Magic Enhancement", "magic");
-        logOutput += `<div style="padding-bottom: 2px;"><strong>Enhancement Bonus:</strong> <span style="float:right;">${((enhRoll.mult - 1)*100).toFixed(2)}%</span></div>`;
+        logOutput += `<div style="padding-bottom: 2px;"><strong>Enhancement Bonus:</strong> <span style="float:right;">${((enhRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
         newItemData.system.enh = Math.max(1, Math.round((this.magicLevel * 10) * enhRoll.mult));
         if (newItemData.system.armor) newItemData.system.armor.enh = newItemData.system.enh;
-        
+
         const titles = { 1: "of Flickering Might", 2: "of Resolute Force", 3: "of Striking Power", 4: "of Exalted Dominion", 5: "of Transcendent Power" };
         enhSuffix = titles[this.magicLevel] || "";
         identifiedTraits.push(`<strong>Enhancement Bonus (+${newItemData.system.enh}):</strong> Provides +${newItemData.system.enh} to hit/damage or Armor AC.`);
@@ -1815,18 +1836,18 @@ export class GranularForgeApp extends Application {
       let finalName = "";
 
       if (this.useShortCompoundNames && this.selectedProperties.size > 0) {
-        let sortedProps = Array.from(this.selectedProperties).sort();
-        let multiKey = sortedProps.join("_");
-        let levelKey = `${this.magicLevel}_${multiKey}`;
+        const sortedProps = Array.from(this.selectedProperties).sort();
+        const multiKey = sortedProps.join("_");
+        const levelKey = `${this.magicLevel}_${multiKey}`;
 
         if (COMPOUND_FUSIONS[levelKey]) {
           finalName = `${prefix} ${matTitle}${COMPOUND_FUSIONS[levelKey]} ${this.selectedBaseItem.name}`.trim();
         } else if (COMPOUND_FUSIONS[multiKey]) {
-          let eSuf = enhSuffix ? ` ${enhSuffix}` : "";
+          const eSuf = enhSuffix ? ` ${enhSuffix}` : "";
           finalName = `${prefix} ${matTitle}${COMPOUND_FUSIONS[multiKey]} ${this.selectedBaseItem.name}${eSuf}`.trim();
         }
-      } 
-      
+      }
+
       if (!finalName) {
         const pPre = propPrefixes.length ? `${propPrefixes.join(" ")} ` : "";
         const pSuf = propSuffixes.length ? ` ${propSuffixes.join(" ")}` : "";
@@ -1835,8 +1856,8 @@ export class GranularForgeApp extends Application {
       }
 
       newItemData.name = finalName;
-      newItemData.system.tags = Array.isArray(newItemData.system.tags) ? newItemData.system.tags : [];
-      newItemData.system.tags.push(...tagsList);
+      const existingTags = toArray(newItemData.system.tags);
+      newItemData.system.tags = Array.from(new Set([...existingTags, ...tagsList]));
 
       const tagHtml = tagsList.map(t => `<span style="background:#2f3542;color:#fff;padding:2px 6px;border-radius:3px;font-size:0.75em;margin:2px;display:inline-block;">${t}</span>`).join(" ");
       const traitListHtml = identifiedTraits.map(tr => `<li>${tr}</li>`).join("");
@@ -1860,19 +1881,21 @@ export class GranularForgeApp extends Application {
       this.render();
     });
 
-    html.find('.forge-drag-card').on('dragstart', e => {
-      const batchIdx = $(e.currentTarget).data('batch-idx');
-      if (batchIdx !== undefined && this.batchResults[batchIdx]) {
-        e.originalEvent.dataTransfer.setData('text/plain', JSON.stringify({ 
-          type: "Item", 
-          data: this.batchResults[batchIdx] 
-        }));
-      } else if (this.generatedItemData) {
-        e.originalEvent.dataTransfer.setData('text/plain', JSON.stringify({ 
-          type: "Item", 
-          data: this.generatedItemData 
-        }));
-      }
+    root.querySelectorAll(".forge-drag-card").forEach(card => {
+      card.addEventListener("dragstart", e => {
+        const batchIdx = e.currentTarget.dataset.batchIdx;
+        if (batchIdx !== undefined && this.batchResults[Number(batchIdx)]) {
+          e.dataTransfer.setData("text/plain", JSON.stringify({
+            type: "Item",
+            data: this.batchResults[Number(batchIdx)]
+          }));
+        } else if (this.generatedItemData) {
+          e.dataTransfer.setData("text/plain", JSON.stringify({
+            type: "Item",
+            data: this.generatedItemData
+          }));
+        }
+      });
     });
   }
 }

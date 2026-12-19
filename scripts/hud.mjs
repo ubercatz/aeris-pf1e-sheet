@@ -1,6 +1,6 @@
 /**
  * @file scripts/hud.mjs
- * Modular Aeris Floating Action HUD with Viewport Clamping & Role Permissions
+ * Modular PF1e D200 Master Floating Action HUD with Viewport Clamping & Role Permissions
  * Module: pf1-altsheet-reworked
  */
 
@@ -11,7 +11,7 @@ export class AerisFloatingHud {
 
   static registerSettings() {
     game.settings.register(MODULE_ID, "hudPosition", {
-      name: "Aeris HUD Position",
+      name: "D200 Master HUD Position",
       scope: "client",
       config: false,
       type: Object,
@@ -84,7 +84,7 @@ export class AerisFloatingHud {
 
   static registerButton(buttonConfig) {
     this.buttons.set(buttonConfig.id, buttonConfig);
-    if ($("#aeris-floating-hud").length) this.render();
+    if (document.getElementById("aeris-floating-hud")) this.render();
   }
 
   static registerDefaultButtons() {
@@ -123,8 +123,8 @@ export class AerisFloatingHud {
       icon: "fas fa-tools",
       tooltip: "Open Player Workshop",
       onClick: async () => {
-        const actor = game.user.character 
-          || canvas.tokens.controlled.find(t => t.actor?.isOwner)?.actor 
+        const actor = game.user.character
+          || canvas.tokens.controlled.find(t => t.actor?.isOwner)?.actor
           || game.actors.find(a => a.isOwner && a.type === "character");
 
         if (!actor) {
@@ -180,14 +180,13 @@ export class AerisFloatingHud {
   }
 
   static render() {
-    $("#aeris-floating-hud").remove();
+    document.getElementById("aeris-floating-hud")?.remove();
 
     const visibleButtons = Array.from(this.buttons.values()).filter(b => this.shouldShowButton(b.id));
     if (visibleButtons.length === 0) return;
 
     const pos = game.settings.get(MODULE_ID, "hudPosition") || { left: null, top: null };
-    
-    // Viewport clamping & position recovery
+
     let positionStyle = `bottom: 72px; left: calc(50% - 150px);`;
     if (typeof pos.left === "number" && typeof pos.top === "number" && !isNaN(pos.left) && !isNaN(pos.top)) {
       const maxLeft = Math.max(10, window.innerWidth - 250);
@@ -212,68 +211,76 @@ export class AerisFloatingHud {
       </div>
     `;
 
-    $("body").append(hudHtml);
-    this.bindEvents($("#aeris-floating-hud"));
+    document.body.insertAdjacentHTML("beforeend", hudHtml);
+    const hudEl = document.getElementById("aeris-floating-hud");
+    if (hudEl) this.bindEvents(hudEl);
   }
 
-  static bindEvents($hud) {
-    $hud.find(".aeris-btn").click(async (e) => {
-      e.preventDefault();
-      const actionId = $(e.currentTarget).data("action");
-      const buttonDef = this.buttons.get(actionId);
-      if (buttonDef?.onClick) {
-        await buttonDef.onClick();
-      }
+  static bindEvents(hudEl) {
+    hudEl.querySelectorAll(".aeris-btn").forEach(btn => {
+      btn.addEventListener("click", async (e) => {
+        e.preventDefault();
+        const actionId = e.currentTarget.dataset.action;
+        const buttonDef = this.buttons.get(actionId);
+        if (buttonDef?.onClick) await buttonDef.onClick();
+      });
     });
 
-    const $handle = $hud.find(".aeris-hud-handle");
-    let isDragging = false;
-    let startX, startY, initLeft, initTop;
+    const handle = hudEl.querySelector(".aeris-hud-handle");
+    if (!handle) return;
 
-    // Double-click grip handle to reset position above hotbar
-    $handle.on("dblclick", async (e) => {
+    let isDragging = false;
+    let startX = 0;
+    let startY = 0;
+    let initLeft = 0;
+    let initTop = 0;
+
+    handle.addEventListener("dblclick", async (e) => {
       e.preventDefault();
       await game.settings.set(MODULE_ID, "hudPosition", { left: null, top: null });
       AerisFloatingHud.render();
-      ui.notifications.info("Aeris HUD position reset to default.");
+      ui.notifications.info("D200 Master HUD position reset to default.");
     });
 
-    $handle.on("mousedown", (e) => {
+    const onMouseMove = (ev) => {
+      if (!isDragging) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+
+      const maxLeft = Math.max(10, window.innerWidth - hudEl.offsetWidth - 10);
+      const maxTop = Math.max(10, window.innerHeight - hudEl.offsetHeight - 10);
+      const nextLeft = Math.min(Math.max(10, initLeft + dx), maxLeft);
+      const nextTop = Math.min(Math.max(10, initTop + dy), maxTop);
+
+      hudEl.style.left = `${nextLeft}px`;
+      hudEl.style.top = `${nextTop}px`;
+      hudEl.style.bottom = "auto";
+    };
+
+    const onMouseUp = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      document.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseup", onMouseUp);
+
+      const finalRect = hudEl.getBoundingClientRect();
+      game.settings.set(MODULE_ID, "hudPosition", {
+        left: Math.round(finalRect.left),
+        top: Math.round(finalRect.top)
+      });
+    };
+
+    handle.addEventListener("mousedown", (e) => {
       e.preventDefault();
       isDragging = true;
       startX = e.clientX;
       startY = e.clientY;
-      const rect = $hud[0].getBoundingClientRect();
+      const rect = hudEl.getBoundingClientRect();
       initLeft = rect.left;
       initTop = rect.top;
 
-      $(document).on("mousemove.aerishud", (ev) => {
-        if (!isDragging) return;
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-
-        const maxLeft = Math.max(10, window.innerWidth - $hud.outerWidth() - 10);
-        const maxTop = Math.max(10, window.innerHeight - $hud.outerHeight() - 10);
-        const nextLeft = Math.min(Math.max(10, initLeft + dx), maxLeft);
-        const nextTop = Math.min(Math.max(10, initTop + dy), maxTop);
-
-        $hud.css({
-          left: `${nextLeft}px`,
-          top: `${nextTop}px`,
-          bottom: "auto"
-        });
-      });
-
-      $(document).on("mouseup.aerishud", () => {
-        if (!isDragging) return;
-        isDragging = false;
-        $(document).off(".aerishud");
-        const finalRect = $hud[0].getBoundingClientRect();
-        game.settings.set(MODULE_ID, "hudPosition", {
-          left: Math.round(finalRect.left),
-          top: Math.round(finalRect.top)
-        });
-      });
+      document.addEventListener("mousemove", onMouseMove);
+      document.addEventListener("mouseup", onMouseUp);
     });
   }
 }
@@ -341,8 +348,4 @@ Hooks.once("init", () => {
     }
   `;
   document.head.appendChild(hudStyle);
-});
-
-Hooks.once("ready", () => {
-  AerisFloatingHud.init();
 });

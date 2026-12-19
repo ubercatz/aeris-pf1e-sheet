@@ -1,11 +1,34 @@
 /**
  * @file player-workshop.mjs
- * Player-Facing Procedural Crafting Workbench with Repair Bench, 4-Way Shifts, Early Completion Prompts, and Sane HP/Backlash Mechanics
+ * Player-Facing Procedural Crafting Workbench (Foundry v14.371 + PF1e v12.0)
  */
 
-import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, COMPOUND_FUSIONS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
+import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
+const { ApplicationV2, DialogV2 } = foundry.applications.api;
+
+function toArray(val) {
+  if (!val) return [];
+  if (val instanceof Set) return Array.from(val);
+  if (Array.isArray(val)) return val;
+  if (typeof val === "object") {
+    const out = [];
+    if (val.value !== undefined) out.push(...toArray(val.value));
+    if (val.base !== undefined) out.push(...toArray(val.base));
+    if (val.standard !== undefined) out.push(...toArray(val.standard));
+    if (val.custom !== undefined) out.push(...toArray(val.custom));
+    if (out.length > 0) return out;
+    return Object.values(val);
+  }
+  if (typeof val === "string") return val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  return [val];
+}
+
+function getActionsList(actions) {
+  if (!actions) return [];
+  return Array.isArray(actions) ? actions : Object.values(actions);
+}
 
 function getSafeSetting(key, fallback) {
   try {
@@ -49,7 +72,7 @@ export const REFINING_RECIPES = [
   { id: "craft_arcane_etcher", name: "Arcane Etcher", rawLabel: "1x Refined Steel Ingot + 1x Quartz/Glass", rawPattern: /(refined steel|quartz|glass|crystal)/i, rawQty: 2, dc: 150, minRanks: 20, targetPrice: 150, weight: 1.0, img: "icons/tools/hand/chisel.webp", isTool: true }
 ];
 
-export class PlayerWorkshopApp extends Application {
+export class PlayerWorkshopApp extends ApplicationV2 {
   constructor(actor, options = {}) {
     super(options);
     this.actor = actor;
@@ -74,30 +97,19 @@ export class PlayerWorkshopApp extends Application {
     this.waiveRepairMaterials = false;
   }
 
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      id: "aeris-player-workshop",
+  static DEFAULT_OPTIONS = {
+    id: "aeris-player-workshop",
+    window: {
       title: "⚒️ Artisan's Workbench & Crafting Forge",
-      template: "",
+      icon: "fas fa-tools",
+      resizable: true
+    },
+    position: {
       width: 1140,
-      height: 920,
-      resizable: true,
-      classes: ["aeris-workshop-app"]
-    });
-  }
-
-  _getHeaderButtons() {
-    const buttons = super._getHeaderButtons();
-    if (game.user.isGM) {
-      buttons.unshift({
-        label: "Settings & Packs",
-        class: "workshop-gm-packs",
-        icon: "fas fa-cog",
-        onclick: () => this._openGmWorkshopSettingsDialog()
-      });
-    }
-    return buttons;
-  }
+      height: 920
+    },
+    classes: ["aeris-workshop-app"]
+  };
 
   _getActorBuffModifiers() {
     const flags = this.actor.flags?.[MODULE_ID] || {};
@@ -141,30 +153,32 @@ export class PlayerWorkshopApp extends Application {
       else if (subName.includes("poi") || subName.includes("tox")) matchedType = "poison";
       else if (subName.includes("siege")) matchedType = "siege";
 
+      const rank = sub.rank ?? sub.ranks ?? 0;
       disciplines.push({
         key: `subSkills.${key}`,
         subKey: key,
         label: sub.name ? `Craft (${sub.name})` : (disciplineMap[key]?.label || `Craft (${key.toUpperCase()})`),
         type: matchedType,
-        rank: sub.rank || 0,
+        rank,
         mod: sub.mod || 0,
-        isGoldMode: (sub.rank || 0) >= 100,
-        hasMagicAccess: (sub.rank || 0) >= 50,
-        canReEnchant: (sub.rank || 0) >= 100
+        isGoldMode: rank >= 100,
+        hasMagicAccess: rank >= 50,
+        canReEnchant: rank >= 100
       });
     }
 
     if (disciplines.length === 0) {
+      const baseRank = this.actor.system?.skills?.crf?.rank ?? this.actor.system?.skills?.crf?.ranks ?? 0;
       disciplines.push({
         key: "general",
         subKey: "general",
         label: "Craft (General)",
         type: "general",
-        rank: this.actor.system?.skills?.crf?.rank || 0,
+        rank: baseRank,
         mod: this.actor.system?.skills?.crf?.mod || 0,
-        isGoldMode: (this.actor.system?.skills?.crf?.rank || 0) >= 100,
-        hasMagicAccess: (this.actor.system?.skills?.crf?.rank || 0) >= 50,
-        canReEnchant: (this.actor.system?.skills?.crf?.rank || 0) >= 100
+        isGoldMode: baseRank >= 100,
+        hasMagicAccess: baseRank >= 50,
+        canReEnchant: baseRank >= 100
       });
     }
 
@@ -174,7 +188,7 @@ export class PlayerWorkshopApp extends Application {
   _getMaxAllowedEnhancement(rank) {
     const gmConfig = getSafeSetting("workshopGmConfig", {});
     const caps = gmConfig.rankEnhancementCaps || { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 };
-    
+
     let allowed = 0;
     const sortedThresholds = Object.keys(caps).map(Number).sort((a, b) => a - b);
     for (const thresh of sortedThresholds) {
@@ -185,10 +199,10 @@ export class PlayerWorkshopApp extends Application {
 
   _checkMagicCraftPrerequisites() {
     const hasFeat = this.actor.items.some(i => /\b(craft magic arms|craft magic arms and armor)\b/i.test(i.name));
-    const spellcraftRank = this.actor.system?.skills?.spl?.rank || 0;
+    const spellcraftRank = this.actor.system?.skills?.spl?.rank ?? this.actor.system?.skills?.spl?.ranks ?? 0;
     const disciplines = this._getAvailableCraftDisciplines();
     const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-    
+
     const effectiveRank = Math.max(currentDisc.rank, spellcraftRank);
     const hasRank50 = effectiveRank >= 50;
     const hasArcaneEtcher = this.actor.items.some(i => /(arcane etcher|runecarver's chisel|enchanting stylus|arcane scribe)/i.test(i.name));
@@ -203,11 +217,11 @@ export class PlayerWorkshopApp extends Application {
       maxAllowedBaseEnh,
       maxAllowedTotalTier,
       effectiveRank,
-      reason: !hasArcaneEtcher 
-        ? "⚠️ Missing Required Tool: Arcane Etcher (Must be in inventory)" 
-        : !(hasFeat || hasRank50) 
-        ? "Requires 50+ Craft/Spellcraft Ranks or Craft Magic Arms & Armor Feat" 
-        : "Unlocked"
+      reason: !hasArcaneEtcher
+        ? "⚠️ Missing Required Tool: Arcane Etcher (Must be in inventory)"
+        : !(hasFeat || hasRank50)
+          ? "Requires 50+ Craft/Spellcraft Ranks or Craft Magic Arms & Armor Feat"
+          : "Unlocked"
     };
   }
 
@@ -220,7 +234,7 @@ export class PlayerWorkshopApp extends Application {
     const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
     if (currentDisc.rank < minRank) return { available: false, reason: `Requires ${minRank}+ Craft Ranks` };
 
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = new Date().toISOString().split("T")[0];
     const flagData = this.actor.getFlag(MODULE_ID, "limitBreakTracker") || { date: todayStr, uses: 0 };
     const currentUses = flagData.date === todayStr ? flagData.uses : 0;
 
@@ -235,7 +249,7 @@ export class PlayerWorkshopApp extends Application {
   _getInventorySuppliesGrid() {
     const inventory = this.actor.items.contents;
     const pattern = /(ingot|bar|timber|wood|leather|hide|scale|scrap|mechanism|reagent|extract|dust|residue|gem|ruby|sapphire|topaz|emerald|diamond|opal|feather|oil|shard|core|etcher|stone|quartz)/i;
-    
+
     return inventory.filter(i => pattern.test(i.name) && (i.system?.quantity ?? 1) > 0 && !i.flags?.[MODULE_ID]?.isCraftingProjectItem).map(i => ({
       name: i.name,
       img: i.img || "icons/svg/item-bag.svg",
@@ -256,10 +270,10 @@ export class PlayerWorkshopApp extends Application {
 
     const subType = (item.system?.subType || item.system?.weaponSubtype || "").toLowerCase();
     const name = item.name.toLowerCase();
-    const baseTypes = item.system?.baseTypes || [];
+    const baseTypes = toArray(item.system?.baseTypes).map(b => String(b).toLowerCase());
 
-    let isExotic = subType === "exotic" || baseTypes.some(b => b.toLowerCase().includes("exotic")) || /\b(bastard|kama|kusarigama|falchion|spiked chain|shuriken|aklys)\b/i.test(name);
-    let isSimple = subType === "simple" || baseTypes.some(b => b.toLowerCase().includes("simple")) || /\b(dagger|club|spear|shortbow|sling|staff|mace)\b/i.test(name);
+    const isExotic = subType === "exotic" || baseTypes.some(b => b.includes("exotic")) || /\b(bastard|kama|kusarigama|falchion|spiked chain|shuriken|aklys)\b/i.test(name);
+    const isSimple = subType === "simple" || baseTypes.some(b => b.includes("simple")) || /\b(dagger|club|spear|shortbow|sling|staff|mace)\b/i.test(name);
 
     let baseDc = martialBase;
     let costMult = 1.0;
@@ -329,7 +343,7 @@ export class PlayerWorkshopApp extends Application {
     const getWoodName = () => isMasterwork ? (isSpecialMat ? matRule.refinedUnit : "Refined Crafting Timber") : (isSpecialMat ? matRule.rawUnit : "Crafting Timber / Wood");
     const getLeatherName = () => isMasterwork ? (isSpecialMat ? matRule.refinedUnit : "Refined Treated Leather") : (isSpecialMat ? matRule.rawUnit : "Treated Leather");
 
-    const getMetalPat = () => isMasterwork 
+    const getMetalPat = () => isMasterwork
       ? (isSpecialMat ? new RegExp(`refined.*${matRule.name}`, "i") : /refined.*(steel|iron|metal|bar|ingot|plate)/i)
       : (isSpecialMat ? new RegExp(matRule.name, "i") : /(steel|iron|metal|bar|ingot|plate)/i);
 
@@ -345,7 +359,7 @@ export class PlayerWorkshopApp extends Application {
 
     if (type === "weapon" && subType !== "ranged" && !/\b(bow|crossbow|pistol|musket)\b/i.test(name)) {
       const isWoodWeapon = /\b(club|greatclub|quarterstaff|staff|bo staff|nunchaku)\b/i.test(name);
-      
+
       if (isWoodWeapon) {
         ingredients.push({ label: getWoodName(), pattern: getWoodPat(), unitWeight: 3.0, qty: (subType === "2h" ? 3 : 2) + exoticExtra });
       } else {
@@ -398,7 +412,7 @@ export class PlayerWorkshopApp extends Application {
 
     const inventory = this.actor.items.contents;
     const resolvedIngredients = ingredients.map(req => {
-      const matchingItems = inventory.filter(invItem => 
+      const matchingItems = inventory.filter(invItem =>
         req.pattern.test(invItem.name) && (invItem.system?.quantity ?? 1) > 0 && !invItem.flags?.[MODULE_ID]?.isCraftingProjectItem
       );
       const totalAvailable = matchingItems.reduce((acc, it) => acc + (it.system?.quantity ?? 1), 0);
@@ -435,9 +449,12 @@ export class PlayerWorkshopApp extends Application {
     for (const pKey of selectedPropsSet) {
       const prop = propRegistry[pKey];
       if (prop && prop.catalystName) {
+        const pat = prop.catalystPattern instanceof RegExp
+          ? prop.catalystPattern
+          : new RegExp(prop.catalystPattern || prop.catalystName, "i");
         reagents.push({
           label: `1x ${prop.catalystName}`,
-          pattern: prop.catalystPattern || new RegExp(prop.catalystName, "i"),
+          pattern: pat,
           unitWeight: 0.2,
           qty: 1
         });
@@ -445,7 +462,7 @@ export class PlayerWorkshopApp extends Application {
     }
 
     const resolved = reagents.map(req => {
-      const matchingItems = inventory.filter(invItem => 
+      const matchingItems = inventory.filter(invItem =>
         req.pattern.test(invItem.name) && (invItem.system?.quantity ?? 1) > 0 && !invItem.flags?.[MODULE_ID]?.isCraftingProjectItem
       );
       const totalAvailable = matchingItems.reduce((acc, it) => acc + (it.system?.quantity ?? 1), 0);
@@ -463,13 +480,13 @@ export class PlayerWorkshopApp extends Application {
 
   async _loadCompendiumItemsForDiscipline(disciplineType) {
     const savedPacksMap = getSafeSetting("craftCompendiums", {});
-    let packKeys = savedPacksMap[disciplineType];
+    const packKeys = savedPacksMap[disciplineType];
 
     const allItemPacks = game.packs.filter(p => p.documentName === "Item");
 
     let targetPacks = [];
     if (Array.isArray(packKeys) && packKeys.length > 0) {
-      targetPacks = allItemPacks.filter(p => 
+      targetPacks = allItemPacks.filter(p =>
         packKeys.some(k => k.toLowerCase() === p.collection.toLowerCase() || k.toLowerCase() === p.metadata.id?.toLowerCase())
       );
     }
@@ -505,7 +522,7 @@ export class PlayerWorkshopApp extends Application {
     const type = item.type;
     const subType = (item.system?.subType || item.system?.weaponSubtype || "").toLowerCase();
     const eqType = (item.system?.equipmentType || "").toLowerCase();
-    const wpnGroup = item.system?.weaponGroups || [];
+    const wpnGroup = toArray(item.system?.weaponGroups).map(g => String(g).toLowerCase());
     const name = item.name.toLowerCase();
 
     if (disciplineType === "weapon") {
@@ -596,7 +613,7 @@ export class PlayerWorkshopApp extends Application {
     return { dc: repairDc, ingredients: halvedIngredients, allSatisfied };
   }
 
-  async getData() {
+  async _prepareContext() {
     const rawProjects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
     const disciplines = this._getAvailableCraftDisciplines();
     const magicPrereqs = this._checkMagicCraftPrerequisites();
@@ -640,7 +657,7 @@ export class PlayerWorkshopApp extends Application {
       system: { price: r.targetPrice, weight: { value: r.weight } }
     }));
 
-    let combinedItems = [...availableRefining, ...this.compendiumItems];
+    const combinedItems = [...availableRefining, ...this.compendiumItems];
 
     if (this.recipeSortBy === "name_asc") combinedItems.sort((a, b) => a.name.localeCompare(b.name));
     else if (this.recipeSortBy === "dc_asc") combinedItems.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
@@ -688,7 +705,7 @@ export class PlayerWorkshopApp extends Application {
     if (this.selectedMagicItem) {
       const isArmor = this.selectedMagicItem.type === "armor" || this.selectedMagicItem.system?.armor !== undefined;
       availableMagicProperties = isArmor ? { ...ARMOR_ENCHANTMENTS, ...customProps } : { ...WEAPON_ENCHANTMENTS, ...customProps };
-      
+
       for (const p of this.selectedMagicProperties) {
         totalEquivalentBonus += (availableMagicProperties[p]?.cost || 0);
       }
@@ -732,17 +749,14 @@ export class PlayerWorkshopApp extends Application {
       applyLimitBreak: this.applyLimitBreak,
       suppliesGrid,
       baseItemMetrics,
-
       enable1Hour,
       enable4Hour,
       enable8Hour,
       enableWeekly,
-
       repairableInventoryItems,
       selectedRepairItem: this.selectedRepairItem,
       waiveRepairMaterials: this.waiveRepairMaterials,
       repairRequirements,
-      
       magicPrereqs,
       enchantableInventoryItems,
       selectedMagicItem: this.selectedMagicItem,
@@ -784,17 +798,17 @@ export class PlayerWorkshopApp extends Application {
     return clean || rawName;
   }
 
-  async _renderInner(data) {
-    const discOpts = data.disciplines.map(d => 
-      `<option value="${d.key}" ${d.key === data.selectedDiscipline ? "selected" : ""}>${d.label} (+${d.mod + data.buffInfo.totalCheckMod} | ${d.rank} Ranks${d.isGoldMode ? ' ⚡ Gold' : ''}${d.hasMagicAccess ? ' ✨ Magic' : ''})</option>`
+  async _renderHTML(data) {
+    const discOpts = data.disciplines.map(d =>
+      `<option value="${d.key}" ${d.key === data.selectedDiscipline ? "selected" : ""}>${d.label} (+${d.mod + data.buffInfo.totalCheckMod} | ${d.rank} Ranks${d.isGoldMode ? " ⚡ Gold" : ""}${d.hasMagicAccess ? " ✨ Magic" : ""})</option>`
     ).join("");
 
-    const matOpts = Object.entries(data.validMaterials).map(([k, v]) => 
+    const matOpts = Object.entries(data.validMaterials).map(([k, v]) =>
       `<option value="${k}" ${k === data.selectedMaterial ? "selected" : ""}>${v.name}</option>`
     ).join("");
 
     const itemRows = data.items.map(i => `
-      <div class="bench-item-row ${data.selectedBaseItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ''}" data-refining="${i.isRefiningRecipe ? 'true' : 'false'}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedBaseItem?._id === i._id ? "rgba(46,204,113,0.15)" : "transparent"};">
+      <div class="bench-item-row ${data.selectedBaseItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedBaseItem?._id === i._id ? "rgba(46,204,113,0.15)" : "transparent"};">
         <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" style="border-radius:3px;" />
         <div style="flex:1; overflow:hidden;">
           <strong style="font-size:0.85em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</strong>
@@ -806,13 +820,13 @@ export class PlayerWorkshopApp extends Application {
     const activeProjectsHtml = data.projects.length > 0 ? data.projects.map((proj, idx) => {
       const pct = Math.min(100, Math.round((proj.currentGp / proj.targetGp) * 100));
       const failLimit = proj.failMode === "zero" ? "Ruin at 0 GP" : (proj.maxAllowedStrikes || Math.max(2, Math.floor(proj.requiredRolls / 3)));
-      
+
       const shiftsLogHtml = proj.shiftsLogged.map((s, sIdx) => {
-        let tierLabel = s.shiftTier !== undefined ? `[Tier ${s.shiftTier >= 0 ? '+' : ''}${s.shiftTier} (${s.shiftPctMod >= 0 ? '+' : ''}${s.shiftPctMod}%)]` : "";
+        const tierLabel = s.shiftTier !== undefined ? `[Tier ${s.shiftTier >= 0 ? "+" : ""}${s.shiftTier} (${s.shiftPctMod >= 0 ? "+" : ""}${s.shiftPctMod}%)]` : "";
         return `
-          <div style="font-size:0.75em; padding:3px 6px; border-bottom:1px solid #e9ecef; display:flex; justify-content:space-between; align-items:center; color:${s.isNatBoon ? '#8e44ad' : s.isNatFlaw ? '#c0392b' : s.success ? '#27ae60' : '#d35400'}; background:${sIdx % 2 === 0 ? '#fff' : '#fdfdfe'};">
+          <div style="font-size:0.75em; padding:3px 6px; border-bottom:1px solid #e9ecef; display:flex; justify-content:space-between; align-items:center; color:${s.isNatBoon ? "#8e44ad" : s.isNatFlaw ? "#c0392b" : s.success ? "#27ae60" : "#d35400"}; background:${sIdx % 2 === 0 ? "#fff" : "#fdfdfe"};">
             <div>
-              <strong>Shift ${sIdx+1} [${s.phaseLabel}]:</strong> ${s.isNatBoon ? '🌟 NAT BOON! ' : s.isNatFlaw ? '💀 NAT FLAW! ' : ''}Check <strong>${s.roll}</strong> (vs DC ${proj.dc}, Margin: ${s.mos >= 0 ? '+' : ''}${s.mos})
+              <strong>Shift ${sIdx + 1} [${s.phaseLabel}]:</strong> ${s.isNatBoon ? "🌟 NAT BOON! " : s.isNatFlaw ? "💀 NAT FLAW! " : ""}Check <strong>${s.roll}</strong> (vs DC ${proj.dc}, Margin: ${s.mos >= 0 ? "+" : ""}${s.mos})
             </div>
             <div style="text-align:right;">
               <span style="font-weight:bold; color:#2f3542;">${s.targetFacet}:</span> <code style="background:#edf2f7; padding:1px 4px; border-radius:3px;">${tierLabel} ${s.modifierText}</code>
@@ -828,9 +842,9 @@ export class PlayerWorkshopApp extends Application {
         const hpPct = Math.min(100, Math.max(0, Math.round((curHp / maxHp) * 100)));
         hpBarHtml = `
           <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px; font-size:0.75em;">
-            <strong style="color:${curHp <= 0 ? '#c0392b' : curHp <= maxHp * 0.25 ? '#d35400' : '#27ae60'};">Item Integrity:</strong>
+            <strong style="color:${curHp <= 0 ? "#c0392b" : curHp <= maxHp * 0.25 ? "#d35400" : "#27ae60"};">Item Integrity:</strong>
             <div style="flex:1; background:#e0e0e0; height:10px; border-radius:3px; overflow:hidden; position:relative;">
-              <div style="background:${curHp <= 0 ? '#c0392b' : curHp <= maxHp * 0.25 ? '#e67e22' : '#2ecc71'}; width:${hpPct}%; height:100%;"></div>
+              <div style="background:${curHp <= 0 ? "#c0392b" : curHp <= maxHp * 0.25 ? "#e67e22" : "#2ecc71"}; width:${hpPct}%; height:100%;"></div>
             </div>
             <span><strong>${curHp} / ${maxHp} HP</strong></span>
           </div>
@@ -842,11 +856,11 @@ export class PlayerWorkshopApp extends Application {
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <div>
               <strong style="font-size:1.05em; color:var(--color-text-dark-primary);">${proj.name}</strong>
-              <span style="font-size:0.8em; color:#666; margin-left:6px;">(DC ${proj.dc} | ${proj.isMagic ? (proj.isUpgrade ? '✨ Magic Upgrade' : '✨ Magic Infusion') : `Material: ${proj.material}`} ${proj.limitBreakApplied ? ' | ⚡ Limit-Break' : ''})</span>
+              <span style="font-size:0.8em; color:#666; margin-left:6px;">(DC ${proj.dc} | ${proj.isMagic ? (proj.isUpgrade ? "✨ Magic Upgrade" : "✨ Magic Infusion") : `Material: ${proj.material}`} ${proj.limitBreakApplied ? " | ⚡ Limit-Break" : ""})</span>
             </div>
             <div>
-              <span style="font-size:0.8em; font-weight:bold; color:${proj.failedChecks >= (typeof failLimit === 'number' ? failLimit - 1 : 99) ? '#c0392b' : '#555'};">
-                Strikes: ${proj.failedChecks} ${typeof failLimit === 'number' ? `/ ${failLimit}` : `(${failLimit})`}
+              <span style="font-size:0.8em; font-weight:bold; color:${proj.failedChecks >= (typeof failLimit === "number" ? failLimit - 1 : 99) ? "#c0392b" : "#555"};">
+                Strikes: ${proj.failedChecks} ${typeof failLimit === "number" ? `/ ${failLimit}` : `(${failLimit})`}
               </span>
             </div>
           </div>
@@ -871,9 +885,9 @@ export class PlayerWorkshopApp extends Application {
 
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <span style="font-size:0.75em; color:#777;">
-              Active Phase: ${proj.isMagic 
-                ? (proj.shiftsLogged.length < Math.floor(proj.requiredRolls/3) ? "Phase 1: Aetheric Attunement & Matrix Inscription" : proj.shiftsLogged.length < Math.floor(proj.requiredRolls*2/3) ? "Phase 2: Elemental & Weave Binding" : "Phase 3: Harmonic Resonance & Sealing")
-                : (proj.shiftsLogged.length < Math.floor(proj.requiredRolls/3) ? "Phase 1: Smelting & Ingot Prep" : proj.shiftsLogged.length < Math.floor(proj.requiredRolls*2/3) ? "Phase 2: Forging & Geometry" : "Phase 3: Honing & Stabilization")}
+              Active Phase: ${proj.isMagic
+                ? (proj.shiftsLogged.length < Math.floor(proj.requiredRolls / 3) ? "Phase 1: Aetheric Attunement & Matrix Inscription" : proj.shiftsLogged.length < Math.floor(proj.requiredRolls * 2 / 3) ? "Phase 2: Elemental & Weave Binding" : "Phase 3: Harmonic Resonance & Sealing")
+                : (proj.shiftsLogged.length < Math.floor(proj.requiredRolls / 3) ? "Phase 1: Smelting & Ingot Prep" : proj.shiftsLogged.length < Math.floor(proj.requiredRolls * 2 / 3) ? "Phase 2: Forging & Geometry" : "Phase 3: Honing & Stabilization")}
             </span>
             <div style="display:flex; gap:6px; align-items:center;">
               ${pct >= 100 ? `
@@ -881,10 +895,10 @@ export class PlayerWorkshopApp extends Application {
                   ✨ Claim Finished Item
                 </button>
               ` : `
-                ${data.enable1Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="1" style="background:#2f3542; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 1h</button>` : ''}
-                ${data.enable4Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="4" style="background:#34495e; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 4h</button>` : ''}
-                ${data.enable8Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="8" style="background:#2c3e50; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 8h</button>` : ''}
-                ${data.enableWeekly ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="56" style="background:#1e272e; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">📅 1 Wk (56h)</button>` : ''}
+                ${data.enable1Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="1" style="background:#2f3542; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 1h</button>` : ""}
+                ${data.enable4Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="4" style="background:#34495e; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 4h</button>` : ""}
+                ${data.enable8Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="8" style="background:#2c3e50; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 8h</button>` : ""}
+                ${data.enableWeekly ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="56" style="background:#1e272e; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">📅 1 Wk (56h)</button>` : ""}
               `}
               <button type="button" class="abandon-project-btn" data-idx="${idx}" style="background:#c0392b; color:#fff; font-size:0.8em; padding:4px 8px; border:none; border-radius:3px; cursor:pointer;" title="Abandon project and recover 50% scrap">
                 🗑️
@@ -899,7 +913,7 @@ export class PlayerWorkshopApp extends Application {
       <div class="magic-select-row ${data.selectedMagicItem?.id === i.id ? "selected" : ""}" data-id="${i.id}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedMagicItem?.id === i.id ? "rgba(155,89,182,0.15)" : "transparent"};">
         <img src="${i.img}" width="26" height="26" style="border-radius:3px;" />
         <span style="font-size:0.85em; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</span>
-        <span style="font-size:0.75em; color:#777;">${i.system?.enh ? `+${i.system.enh}` : 'Masterwork'} | ${i.system?.price || 0} GP</span>
+        <span style="font-size:0.75em; color:#777;">${i.system?.enh ? `+${i.system.enh}` : "Masterwork"} | ${i.system?.price || 0} GP</span>
       </div>
     `).join("");
 
@@ -911,9 +925,9 @@ export class PlayerWorkshopApp extends Application {
           <img src="${i.img}" width="28" height="28" style="border-radius:3px;" />
           <div style="flex:1; overflow:hidden;">
             <strong style="font-size:0.85em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${i.name} ${i.system?.broken ? '<span style="color:#c0392b; font-size:0.8em;">(Broken)</span>' : ''}
+              ${i.name} ${i.system?.broken ? '<span style="color:#c0392b; font-size:0.8em;">(Broken)</span>' : ""}
             </strong>
-            <span style="font-size:0.75em; color:${curHp <= 0 ? '#c0392b' : '#e67e22'};">Integrity: ${curHp} / ${maxHp} HP</span>
+            <span style="font-size:0.75em; color:${curHp <= 0 ? "#c0392b" : "#e67e22"};">Integrity: ${curHp} / ${maxHp} HP</span>
           </div>
         </div>
       `;
@@ -922,7 +936,7 @@ export class PlayerWorkshopApp extends Application {
     const magicPropRows = Object.entries(data.availableMagicProperties).map(([k, v]) => {
       const marginalDc = data.getPropertyMarginalDc(v.cost);
       return `
-        <label style="display:flex; align-items:center; justify-content:space-between; font-size:0.82em; margin-bottom:3px; cursor:pointer; padding:3px 5px; border-bottom:1px solid rgba(0,0,0,0.04); background:${data.selectedMagicProperties.has(k) ? 'rgba(142,68,173,0.08)' : 'transparent'}; border-radius:3px;">
+        <label style="display:flex; align-items:center; justify-content:space-between; font-size:0.82em; margin-bottom:3px; cursor:pointer; padding:3px 5px; border-bottom:1px solid rgba(0,0,0,0.04); background:${data.selectedMagicProperties.has(k) ? "rgba(142,68,173,0.08)" : "transparent"}; border-radius:3px;">
           <span style="display:flex; align-items:center; gap:6px;">
             <input type="checkbox" class="magic-prop-cb" value="${k}" ${data.selectedMagicProperties.has(k) ? "checked" : ""}>
             <strong>${v.baseName}</strong> <span style="color:#666;">(+${v.cost})</span>
@@ -950,398 +964,422 @@ export class PlayerWorkshopApp extends Application {
       </div>
     `).join("") : '<span style="font-size:0.8em; color:#777; grid-column:span 3; padding:8px;">No crafting materials or reagents found in character inventory.</span>';
 
-    const html = `
-      <div style="display:flex; flex-direction:column; height:100%; gap:8px; padding:8px; font-family:var(--font-primary);">
-        
-        <!-- HEADER NAVIGATION TABS -->
-        <nav style="display:flex; gap:6px; border-bottom:2px solid var(--color-border-light-2); padding-bottom:6px;">
-          <button type="button" class="workshop-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "bench" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "bench" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            📐 Recipe Bench
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText = "display:flex; flex-direction:column; height:100%; gap:8px; padding:8px; font-family:var(--font-primary);";
+    wrapper.innerHTML = `
+      <nav style="display:flex; gap:6px; border-bottom:2px solid var(--color-border-light-2); padding-bottom:6px;">
+        <button type="button" class="workshop-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "bench" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "bench" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          📐 Recipe Bench
+        </button>
+        <button type="button" class="workshop-tab-btn ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "magic" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "magic" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          ✨ Magic Enchanting
+        </button>
+        <button type="button" class="workshop-tab-btn ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "repair" ? "#d35400" : "#dfe4ea"}; color:${data.activeTab === "repair" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          🔧 Repair & Restoration (${data.repairableInventoryItems.length})
+        </button>
+        <button type="button" class="workshop-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "active" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "active" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
+          ⚒️ Active Projects (${data.projects.length})
+        </button>
+        ${data.isGM ? `
+          <button type="button" id="workshop-gm-settings-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#34495e; color:#fff; border:1px solid #2c3e50; border-radius:4px;" title="GM Workshop Settings & Source Compendiums">
+            <i class="fas fa-cog"></i>
           </button>
-          <button type="button" class="workshop-tab-btn ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "magic" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "magic" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            ✨ Magic Enchanting
-          </button>
-          <button type="button" class="workshop-tab-btn ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "repair" ? "#d35400" : "#dfe4ea"}; color:${data.activeTab === "repair" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            🔧 Repair & Restoration (${data.repairableInventoryItems.length})
-          </button>
-          <button type="button" class="workshop-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "active" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "active" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-            ⚒️ Active Projects (${data.projects.length})
-          </button>
-        </nav>
+        ` : ""}
+      </nav>
 
-        ${data.activeTab === "bench" ? `
-          <!-- MUNDANE & REFINING RECIPE BENCH -->
-          <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
-            <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-              <div style="display:flex; gap:6px;">
-                <div style="flex:1;">
-                  <label style="font-size:0.75em; font-weight:bold;">Craft Discipline</label>
-                  <select id="workshop-discipline-select" style="width:100%; padding:3px; font-size:0.8em;">${discOpts}</select>
+      ${data.activeTab === "bench" ? `
+        <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
+          <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
+            <div style="display:flex; gap:6px;">
+              <div style="flex:1;">
+                <label style="font-size:0.75em; font-weight:bold;">Craft Discipline</label>
+                <select id="workshop-discipline-select" style="width:100%; padding:3px; font-size:0.8em;">${discOpts}</select>
+              </div>
+              <div style="flex:0.9;">
+                <label style="font-size:0.75em; font-weight:bold;">Sort By</label>
+                <select id="workshop-sort-select" style="width:100%; padding:3px; font-size:0.8em;">
+                  <option value="name_asc" ${data.recipeSortBy === "name_asc" ? "selected" : ""}>Name (A-Z)</option>
+                  <option value="dc_asc" ${data.recipeSortBy === "dc_asc" ? "selected" : ""}>DC (Lowest)</option>
+                  <option value="dc_desc" ${data.recipeSortBy === "dc_desc" ? "selected" : ""}>DC (Highest)</option>
+                  <option value="price_asc" ${data.recipeSortBy === "price_asc" ? "selected" : ""}>Price (Lowest)</option>
+                  <option value="price_desc" ${data.recipeSortBy === "price_desc" ? "selected" : ""}>Price (Highest)</option>
+                </select>
+              </div>
+            </div>
+
+            <input type="text" id="workshop-search-input" value="${data.searchTerm}" placeholder="🔍 Search blueprints..." style="padding:4px; font-size:0.8em; border:1px solid #ced6e0; border-radius:3px;">
+
+            <div style="flex-grow:1; max-height:480px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
+              ${itemRows || `<p style="padding:10px; font-size:0.85em; color:#777;">No blueprints found. Use ⚙️ Settings to configure source compendiums.</p>`}
+            </div>
+          </div>
+
+          <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
+            <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">Blueprint & Material Requirements</strong>
+
+            ${data.selectedBaseItem ? `
+              <div style="font-size:0.82em; line-height:1.35;">
+                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+                  <img src="${data.selectedBaseItem.img}" width="30" height="30" style="border-radius:3px;" />
+                  <div>
+                    <strong style="font-size:1.05em;">${data.selectedBaseItem.name}</strong><br/>
+                    <span style="color:#555;">Base Price: ${data.selectedBaseItem.targetPrice || data.selectedBaseItem.system?.price || 0} GP | Target Goal: ${data.selectedBaseItem.isRefiningRecipe ? (data.selectedBaseItem.targetPrice || 50) : (data.selectedBaseItem.system?.price || 10) + (data.isMasterwork ? 300 : 0)} GP</span>
+                  </div>
                 </div>
-                <div style="flex:0.9;">
-                  <label style="font-size:0.75em; font-weight:bold;">Sort By</label>
-                  <select id="workshop-sort-select" style="width:100%; padding:3px; font-size:0.8em;">
-                    <option value="name_asc" ${data.recipeSortBy==='name_asc'?'selected':''}>Name (A-Z)</option>
-                    <option value="dc_asc" ${data.recipeSortBy==='dc_asc'?'selected':''}>DC (Lowest)</option>
-                    <option value="dc_desc" ${data.recipeSortBy==='dc_desc'?'selected':''}>DC (Highest)</option>
-                    <option value="price_asc" ${data.recipeSortBy==='price_asc'?'selected':''}>Price (Lowest)</option>
-                    <option value="price_desc" ${data.recipeSortBy==='price_desc'?'selected':''}>Price (Highest)</option>
-                  </select>
+
+                ${!data.selectedBaseItem.isRefiningRecipe ? `
+                  <div style="display:flex; gap:6px; margin-bottom:4px;">
+                    <div style="flex:1;">
+                      <label style="font-size:0.75em; font-weight:bold;">Special Material</label>
+                      <select id="workshop-material-select" style="width:100%; padding:2px; font-size:0.8em;">${matOpts}</select>
+                    </div>
+                    <div style="flex:1;">
+                      <label style="font-size:0.75em; font-weight:bold;">Pacing (Accelerated DC)</label>
+                      <select id="workshop-acc-dc" style="width:100%; padding:2px; font-size:0.8em;">
+                        <option value="0" ${data.acceleratedDcBonus === 0 ? "selected" : ""}>Standard DC (+0)</option>
+                        <option value="50" ${data.acceleratedDcBonus === 50 ? "selected" : ""}>Accelerated (+50 DC)</option>
+                        <option value="100" ${data.acceleratedDcBonus === 100 ? "selected" : ""}>Rapid Rush (+100 DC)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div style="margin-bottom:4px;">
+                    <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; font-weight:bold; cursor:pointer;">
+                      <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
+                      <span>Masterwork Quality (Requires Refined Materials, +300 GP)</span>
+                    </label>
+                  </div>
+                ` : `
+                  <p style="font-size:0.75em; color:#2980b9; margin-bottom:4px;"><em>Refining recipe: Treats raw stock into refined components for masterwork forging.</em></p>
+                `}
+
+                ${data.limitBreakInfo.available ? `
+                  <div style="background:rgba(155,89,182,0.1); border:1px solid #8e44ad; border-radius:3px; padding:3px 6px; margin-bottom:4px;">
+                    <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; font-weight:bold; cursor:pointer; color:#8e44ad;">
+                      <input type="checkbox" id="workshop-limit-break" ${data.applyLimitBreak ? "checked" : ""}>
+                      <span>⚡ Artisan Limit-Break (${data.limitBreakInfo.remaining}/${data.limitBreakInfo.maxDaily} Uses: Tier ±5 / ±35% Variance)</span>
+                    </label>
+                  </div>
+                ` : ""}
+
+                <strong style="font-size:0.8em;">Required Inventory Materials:</strong>
+                <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
+                  ${data.ingredientsInfo.list.map(ing => `
+                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? "#27ae60" : "#c0392b"};">
+                      <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}x ${ing.label}</span>
+                      <span>(You have: ${ing.available})</span>
+                    </div>
+                  `).join("")}
+                </div>
+
+                <div style="background:#f8f9fa; border:1px solid #ced6e0; border-radius:4px; padding:6px; margin-bottom:6px;">
+                  <strong style="font-size:0.8em; color:#2f3542; display:block; margin-bottom:4px;">📦 Inventory Crafting Stock (${data.suppliesGrid.length} items)</strong>
+                  <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap:4px; max-height:130px; overflow-y:auto; padding:2px;">
+                    ${suppliesGridHtml}
+                  </div>
+                </div>
+
+                <div style="background:#edf2f7; border:1px solid #cbd5e0; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#2d3748; line-height:1.35;">
+                  <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.baseItemMetrics.isSimple ? "Simple" : data.baseItemMetrics.isExotic ? "Exotic" : "Martial"}) + Pacing (+${data.acceleratedDcBonus}) = <strong style="color:#2b6cb0;">Total DC ${data.selectedBaseItem.isRefiningRecipe ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
+                  <div><strong>Min Variance Rolls:</strong> 5 Distinct Facet Rolls Guaranteed</div>
+                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check | ${data.buffInfo.totalSpeedMult}x Speed Multiplier</div>
                 </div>
               </div>
 
-              <input type="text" id="workshop-search-input" value="${data.searchTerm}" placeholder="🔍 Search blueprints..." style="padding:4px; font-size:0.8em; border:1px solid #ced6e0; border-radius:3px;">
-              
-              <div style="flex-grow:1; max-height:480px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
-                ${itemRows || `<p style="padding:10px; font-size:0.85em; color:#777;">No blueprints found. Use ⚙️ Settings on the title bar to configure source compendiums.</p>`}
+              <button type="button" id="start-project-btn" ${!data.ingredientsInfo.allSatisfied ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ""} style="margin-top:auto; padding:8px; font-weight:bold; background:#2f3542; color:#fff; border:none; border-radius:4px; cursor:pointer;">
+                ${data.ingredientsInfo.allSatisfied ? "🔥 Consume Materials & Begin Project" : "⚠️ Missing Required Ingredients in Inventory"}
+              </button>
+            ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select a blueprint on the left to verify required inventory materials.</p>'}
+          </div>
+        </div>
+      ` : data.activeTab === "magic" ? `
+        <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
+          ${!data.magicPrereqs.canCraftMagic ? `
+            <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center; color:#777;">
+              <i class="fas fa-lock" style="font-size:3em; color:#c0392b; margin-bottom:12px;"></i>
+              <h3 style="color:#2f3542;">Magic Enchanting Locked</h3>
+              <p style="font-size:0.9em; max-width:480px;">${data.magicPrereqs.reason}</p>
+              <p style="font-size:0.8em; color:#555;">Craft an <strong>Arcane Etcher</strong> on the Recipe Bench to unlock rune-scribing capabilities.</p>
+            </div>
+          ` : `
+            <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
+              <strong style="font-size:0.85em;">Select Masterwork Base Item from Inventory:</strong>
+              <div style="flex-grow:1; max-height:540px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
+                ${enchantableRows || '<p style="padding:10px; font-size:0.85em; color:#777;">No masterwork equipment available. Note: Damaged/broken gear must be repaired first.</p>'}
               </div>
             </div>
 
             <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
-              <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">Blueprint & Material Requirements</strong>
-              
-              ${data.selectedBaseItem ? `
+              <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">✨ Arcane Enchantment Blueprint & Catalysts</strong>
+
+              ${data.selectedMagicItem ? `
                 <div style="font-size:0.82em; line-height:1.35;">
                   <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                    <img src="${data.selectedBaseItem.img}" width="30" height="30" style="border-radius:3px;" />
+                    <img src="${data.selectedMagicItem.img}" width="30" height="30" style="border-radius:3px;" />
                     <div>
-                      <strong style="font-size:1.05em;">${data.selectedBaseItem.name}</strong><br/>
-                      <span style="color:#555;">Base Price: ${data.selectedBaseItem.targetPrice || data.selectedBaseItem.system?.price || 0} GP | Target Goal: ${data.selectedBaseItem.isRefiningRecipe ? (data.selectedBaseItem.targetPrice || 50) : (data.selectedBaseItem.system?.price || 10) + (data.isMasterwork ? 300 : 0)} GP</span>
+                      <strong style="font-size:1.05em;">${data.selectedMagicItem.name}</strong><br/>
+                      <span style="color:#555;">Base Enhancement: +${data.selectedMagicItem.system?.enh || 0} | Total Equivalent Tier: +${data.totalEquivalentBonus * 10} (+${data.totalEquivalentBonus})</span>
                     </div>
                   </div>
 
-                  ${!data.selectedBaseItem.isRefiningRecipe ? `
-                    <div style="display:flex; gap:6px; margin-bottom:4px;">
-                      <div style="flex:1;">
-                        <label style="font-size:0.75em; font-weight:bold;">Special Material</label>
-                        <select id="workshop-material-select" style="width:100%; padding:2px; font-size:0.8em;">${matOpts}</select>
-                      </div>
-                      <div style="flex:1;">
-                        <label style="font-size:0.75em; font-weight:bold;">Pacing (Accelerated DC)</label>
-                        <select id="workshop-acc-dc" style="width:100%; padding:2px; font-size:0.8em;">
-                          <option value="0" ${data.acceleratedDcBonus===0?"selected":""}>Standard DC (+0)</option>
-                          <option value="50" ${data.acceleratedDcBonus===50?"selected":""}>Accelerated (+50 DC)</option>
-                          <option value="100" ${data.acceleratedDcBonus===100?"selected":""}>Rapid Rush (+100 DC)</option>
-                        </select>
-                      </div>
-                    </div>
+                  <div style="margin-bottom:4px;">
+                    <label style="font-size:0.75em; font-weight:bold;">Enhancement Bonus (Cap: +${data.magicPrereqs.maxAllowedBaseEnh} Base Enh | Tier +${data.magicPrereqs.maxAllowedTotalTier} Total)</label>
+                    <select id="magic-enh-select" style="width:100%; padding:2px; font-size:0.8em;">
+                      <option value="0" ${data.magicEnhLevel === 0 ? "selected" : ""}>+0 (Properties Only)</option>
+                      <option value="1" ${data.magicEnhLevel === 1 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 1 ? "disabled" : ""}>+1 (+10 Scaled)</option>
+                      <option value="2" ${data.magicEnhLevel === 2 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 2 ? "disabled" : ""}>+2 (+20 Scaled)</option>
+                      <option value="3" ${data.magicEnhLevel === 3 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 3 ? "disabled" : ""}>+3 (+30 Scaled)</option>
+                      <option value="4" ${data.magicEnhLevel === 4 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 4 ? "disabled" : ""}>+4 (+40 Scaled)</option>
+                      <option value="5" ${data.magicEnhLevel === 5 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 5 ? "disabled" : ""}>+5 (+50 Scaled)</option>
+                    </select>
+                  </div>
 
-                    <div style="margin-bottom:4px;">
-                      <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; font-weight:bold; cursor:pointer;">
-                        <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
-                        <span>Masterwork Quality (Requires Refined Materials, +300 GP)</span>
-                      </label>
-                    </div>
-                  ` : `
-                    <p style="font-size:0.75em; color:#2980b9; margin-bottom:4px;"><em>Refining recipe: Treats raw stock into refined components for masterwork forging.</em></p>
-                  `}
+                  <strong style="font-size:0.8em;">Special Enchantments:</strong>
+                  <div style="max-height:110px; overflow-y:auto; background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:3px; margin:2px 0;">
+                    ${magicPropRows || '<span style="font-size:0.75em; color:#777;">No special properties available for this item.</span>'}
+                  </div>
 
-                  ${data.limitBreakInfo.available ? `
-                    <div style="background:rgba(155,89,182,0.1); border:1px solid #8e44ad; border-radius:3px; padding:3px 6px; margin-bottom:4px;">
-                      <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; font-weight:bold; cursor:pointer; color:#8e44ad;">
-                        <input type="checkbox" id="workshop-limit-break" ${data.applyLimitBreak ? "checked" : ""}>
-                        <span>⚡ Artisan Limit-Break (${data.limitBreakInfo.remaining}/${data.limitBreakInfo.maxDaily} Uses: Tier ±5 / ±35% Variance)</span>
-                      </label>
-                    </div>
-                  ` : ""}
+                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+                    <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; cursor:pointer;">
+                      <input type="checkbox" id="magic-rushed-cb" ${data.isRushedMagic ? "checked" : ""}>
+                      <span><strong>Rushed (+${data.rushedPenalty} DC, 2.0x Speed)</strong></span>
+                    </label>
+                    <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; cursor:pointer;">
+                      <input type="checkbox" id="magic-short-names" ${data.magicShortCompoundNames ? "checked" : ""}>
+                      <span>Compound Names</span>
+                    </label>
+                  </div>
 
-                  <strong style="font-size:0.8em;">Required Inventory Materials:</strong>
+                  <strong style="font-size:0.8em;">Required Magical Catalysts & Residue:</strong>
                   <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
-                    ${data.ingredientsInfo.list.map(ing => `
-                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? '#27ae60' : '#c0392b'};">
-                        <span>${ing.satisfied ? '✔️' : '❌'} ${ing.qty}x ${ing.label}</span>
+                    ${data.magicReagentsInfo.list.map(ing => `
+                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? "#27ae60" : "#c0392b"};">
+                        <span>${ing.satisfied ? "✔️" : "❌"} ${ing.label}</span>
                         <span>(You have: ${ing.available})</span>
                       </div>
                     `).join("")}
                   </div>
 
-                  <div style="background:#f8f9fa; border:1px solid #ced6e0; border-radius:4px; padding:6px; margin-bottom:6px;">
-                    <strong style="font-size:0.8em; color:#2f3542; display:block; margin-bottom:4px;">📦 Inventory Crafting Stock (${data.suppliesGrid.length} items)</strong>
-                    <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap:4px; max-height:130px; overflow-y:auto; padding:2px;">
-                      ${suppliesGridHtml}
-                    </div>
-                  </div>
-
-                  <div style="background:#edf2f7; border:1px solid #cbd5e0; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#2d3748; line-height:1.35;">
-                    <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.baseItemMetrics.isSimple ? 'Simple' : data.baseItemMetrics.isExotic ? 'Exotic' : 'Martial'}) + Pacing (+${data.acceleratedDcBonus}) = <strong style="color:#2b6cb0;">Total DC ${data.selectedBaseItem.isRefiningRecipe ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
-                    <div><strong>Min Variance Rolls:</strong> 5 Distinct Facet Rolls Guaranteed</div>
-                    <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check | ${data.buffInfo.totalSpeedMult}x Speed Multiplier</div>
+                  <div style="background:#faf5ff; border:1px solid #d6bcfa; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#44337a; line-height:1.35;">
+                    <div><strong>DC Formula:</strong> Base ${data.magicBaseDc} + Linear (${data.magicLinear} × ${data.totalEquivalentBonus}) + Quad (${data.magicQuad} × ${Math.pow(data.totalEquivalentBonus, 2)}) ${data.isRushedMagic ? `+ Rush (${data.rushedPenalty})` : ""} = <strong style="color:#6b46c1;">Total DC ${data.compoundingMagicDc}</strong></div>
+                    <div><strong>Upgrade Cost:</strong> ${totalGoldCost} GP | <strong>Min Rolls:</strong> 5 Enchantment Shifts</div>
+                    ${!isEnhAllowed ? `<div style="color:#c0392b; font-weight:bold; margin-top:2px;">⚠️ Exceeds rank cap (+${data.magicPrereqs.maxAllowedBaseEnh} Enh / +${data.magicPrereqs.maxAllowedTotalTier} Tier allowed at ${data.magicPrereqs.effectiveRank} ranks).</div>` : ""}
                   </div>
                 </div>
 
-                <button type="button" id="start-project-btn" ${!data.ingredientsInfo.allSatisfied ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ''} style="margin-top:auto; padding:8px; font-weight:bold; background:#2f3542; color:#fff; border:none; border-radius:4px; cursor:pointer;">
-                  ${data.ingredientsInfo.allSatisfied ? '🔥 Consume Materials & Begin Project' : '⚠️ Missing Required Ingredients in Inventory'}
+                <button type="button" id="start-magic-project-btn" ${(!data.magicReagentsInfo.allSatisfied || !isEnhAllowed) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ""} style="margin-top:auto; padding:8px; font-weight:bold; background:#8e44ad; color:#fff; border:none; border-radius:4px; cursor:pointer;">
+                  ${!isEnhAllowed ? "⚠️ Rank Too Low for This Tier" : data.magicReagentsInfo.allSatisfied ? "🔮 Infuse & Begin Magic Project" : "⚠️ Missing Required Catalysts or Residue"}
                 </button>
-              ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select a blueprint on the left to verify required inventory materials.</p>'}
+              ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select an item from your inventory on the left to configure enchantments.</p>'}
+            </div>
+          `}
+        </div>
+      ` : data.activeTab === "repair" ? `
+        <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
+          <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
+            <strong style="font-size:0.85em;">Damaged or Broken Equipment:</strong>
+            <div style="flex-grow:1; max-height:540px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
+              ${repairRows || '<p style="padding:10px; font-size:0.85em; color:#777;">All equipment in inventory is currently in pristine condition.</p>'}
             </div>
           </div>
-        ` : data.activeTab === "magic" ? `
-          <!-- MAGIC ENCHANTING BENCH TAB -->
-          <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
-            ${!data.magicPrereqs.canCraftMagic ? `
-              <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center; color:#777;">
-                <i class="fas fa-lock" style="font-size:3em; color:#c0392b; margin-bottom:12px;"></i>
-                <h3 style="color:#2f3542;">Magic Enchanting Locked</h3>
-                <p style="font-size:0.9em; max-width:480px;">${data.magicPrereqs.reason}</p>
-                <p style="font-size:0.8em; color:#555;">Craft an <strong>Arcane Etcher</strong> on the Recipe Bench to unlock rune-scribing capabilities.</p>
-              </div>
-            ` : `
-              <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-                <strong style="font-size:0.85em;">Select Masterwork Base Item from Inventory:</strong>
-                <div style="flex-grow:1; max-height:540px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
-                  ${enchantableRows || '<p style="padding:10px; font-size:0.85em; color:#777;">No masterwork equipment available. Note: Damaged/broken gear must be repaired first.</p>'}
-                </div>
-              </div>
 
-              <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
-                <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">✨ Arcane Enchantment Blueprint & Catalysts</strong>
-                
-                ${data.selectedMagicItem ? `
-                  <div style="font-size:0.82em; line-height:1.35;">
-                    <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                      <img src="${data.selectedMagicItem.img}" width="30" height="30" style="border-radius:3px;" />
-                      <div>
-                        <strong style="font-size:1.05em;">${data.selectedMagicItem.name}</strong><br/>
-                        <span style="color:#555;">Base Enhancement: +${data.selectedMagicItem.system?.enh || 0} | Total Equivalent Tier: +${data.totalEquivalentBonus * 10} (+${data.totalEquivalentBonus})</span>
+          <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
+            <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">🔧 Repair Assessment & Materials</strong>
+
+            ${data.selectedRepairItem ? `
+              <div style="font-size:0.82em; line-height:1.35;">
+                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
+                  <img src="${data.selectedRepairItem.img}" width="30" height="30" style="border-radius:3px;" />
+                  <div>
+                    <strong style="font-size:1.05em;">${data.selectedRepairItem.name}</strong><br/>
+                    <span style="color:#c0392b;">Status: ${data.selectedRepairItem.system?.broken ? "Broken" : "Damaged"} (${data.selectedRepairItem.system?.hp?.value ?? 0} / ${data.selectedRepairItem.system?.hp?.max ?? 10} HP)</span>
+                  </div>
+                </div>
+
+                <div style="margin-bottom:6px;">
+                  <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; font-weight:bold; cursor:pointer;">
+                    <input type="checkbox" id="repair-waive-materials" ${data.waiveRepairMaterials ? "checked" : ""}>
+                    <span>Waive Material Requirements (Free Time-Only Repair)</span>
+                  </label>
+                </div>
+
+                ${!data.waiveRepairMaterials ? `
+                  <strong style="font-size:0.8em;">Required Half-Stock Materials:</strong>
+                  <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
+                    ${data.repairRequirements.ingredients.map(ing => `
+                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? "#27ae60" : "#c0392b"};">
+                        <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}x ${ing.label}</span>
+                        <span>(You have: ${ing.available})</span>
                       </div>
-                    </div>
-
-                    <div style="margin-bottom:4px;">
-                      <label style="font-size:0.75em; font-weight:bold;">Enhancement Bonus (Cap: +${data.magicPrereqs.maxAllowedBaseEnh} Base Enh | Tier +${data.magicPrereqs.maxAllowedTotalTier} Total)</label>
-                      <select id="magic-enh-select" style="width:100%; padding:2px; font-size:0.8em;">
-                        <option value="0" ${data.magicEnhLevel===0?"selected":""}>+0 (Properties Only)</option>
-                        <option value="1" ${data.magicEnhLevel===1?"selected":""} ${data.magicPrereqs.maxAllowedBaseEnh < 1 ? 'disabled' : ''}>+1 (+10 Scaled)</option>
-                        <option value="2" ${data.magicEnhLevel===2?"selected":""} ${data.magicPrereqs.maxAllowedBaseEnh < 2 ? 'disabled' : ''}>+2 (+20 Scaled)</option>
-                        <option value="3" ${data.magicEnhLevel===3?"selected":""} ${data.magicPrereqs.maxAllowedBaseEnh < 3 ? 'disabled' : ''}>+3 (+30 Scaled)</option>
-                        <option value="4" ${data.magicEnhLevel===4?"selected":""} ${data.magicPrereqs.maxAllowedBaseEnh < 4 ? 'disabled' : ''}>+4 (+40 Scaled)</option>
-                        <option value="5" ${data.magicEnhLevel===5?"selected":""} ${data.magicPrereqs.maxAllowedBaseEnh < 5 ? 'disabled' : ''}>+5 (+50 Scaled)</option>
-                      </select>
-                    </div>
-
-                    <strong style="font-size:0.8em;">Special Enchantments:</strong>
-                    <div style="max-height:110px; overflow-y:auto; background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:3px; margin:2px 0;">
-                      ${magicPropRows || '<span style="font-size:0.75em; color:#777;">No special properties available for this item.</span>'}
-                    </div>
-
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                      <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; cursor:pointer;">
-                        <input type="checkbox" id="magic-rushed-cb" ${data.isRushedMagic ? "checked" : ""}>
-                        <span><strong>Rushed (+${data.rushedPenalty} DC, 2.0x Speed)</strong></span>
-                      </label>
-                      <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; cursor:pointer;">
-                        <input type="checkbox" id="magic-short-names" ${data.magicShortCompoundNames ? "checked" : ""}>
-                        <span>Compound Names</span>
-                      </label>
-                    </div>
-
-                    <strong style="font-size:0.8em;">Required Magical Catalysts & Residue:</strong>
-                    <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
-                      ${data.magicReagentsInfo.list.map(ing => `
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? '#27ae60' : '#c0392b'};">
-                          <span>${ing.satisfied ? '✔️' : '❌'} ${ing.label}</span>
-                          <span>(You have: ${ing.available})</span>
-                        </div>
-                      `).join("")}
-                    </div>
-
-                    <div style="background:#faf5ff; border:1px solid #d6bcfa; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#44337a; line-height:1.35;">
-                      <div><strong>DC Formula:</strong> Base ${data.magicBaseDc} + Linear (${data.magicLinear} × ${data.totalEquivalentBonus}) + Quad (${data.magicQuad} × ${Math.pow(data.totalEquivalentBonus, 2)}) ${data.isRushedMagic ? `+ Rush (${data.rushedPenalty})` : ''} = <strong style="color:#6b46c1;">Total DC ${data.compoundingMagicDc}</strong></div>
-                      <div><strong>Upgrade Cost:</strong> ${totalGoldCost} GP | <strong>Min Rolls:</strong> 5 Enchantment Shifts</div>
-                      ${!isEnhAllowed ? `<div style="color:#c0392b; font-weight:bold; margin-top:2px;">⚠️ Exceeds rank cap (+${data.magicPrereqs.maxAllowedBaseEnh} Enh / +${data.magicPrereqs.maxAllowedTotalTier} Tier allowed at ${data.magicPrereqs.effectiveRank} ranks).</div>` : ''}
-                    </div>
+                    `).join("")}
                   </div>
+                ` : ""}
 
-                  <button type="button" id="start-magic-project-btn" ${(!data.magicReagentsInfo.allSatisfied || !isEnhAllowed) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ''} style="margin-top:auto; padding:8px; font-weight:bold; background:#8e44ad; color:#fff; border:none; border-radius:4px; cursor:pointer;">
-                    ${!isEnhAllowed ? '⚠️ Rank Too Low for This Tier' : data.magicReagentsInfo.allSatisfied ? '🔮 Infuse & Begin Magic Project' : '⚠️ Missing Required Catalysts or Residue'}
-                  </button>
-                ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select an item from your inventory on the left to configure enchantments.</p>'}
-              </div>
-            `}
-          </div>
-        ` : data.activeTab === "repair" ? `
-          <!-- REPAIR & RESTORATION BENCH TAB -->
-          <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
-            <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-              <strong style="font-size:0.85em;">Damaged or Broken Equipment:</strong>
-              <div style="flex-grow:1; max-height:540px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
-                ${repairRows || '<p style="padding:10px; font-size:0.85em; color:#777;">All equipment in inventory is currently in pristine condition.</p>'}
-              </div>
-            </div>
-
-            <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
-              <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">🔧 Repair Assessment & Materials</strong>
-              
-              ${data.selectedRepairItem ? `
-                <div style="font-size:0.82em; line-height:1.35;">
-                  <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                    <img src="${data.selectedRepairItem.img}" width="30" height="30" style="border-radius:3px;" />
-                    <div>
-                      <strong style="font-size:1.05em;">${data.selectedRepairItem.name}</strong><br/>
-                      <span style="color:#c0392b;">Status: ${data.selectedRepairItem.system?.broken ? 'Broken' : 'Damaged'} (${data.selectedRepairItem.system?.hp?.value ?? 0} / ${data.selectedRepairItem.system?.hp?.max ?? 10} HP)</span>
-                    </div>
-                  </div>
-
-                  <div style="margin-bottom:6px;">
-                    <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; font-weight:bold; cursor:pointer;">
-                      <input type="checkbox" id="repair-waive-materials" ${data.waiveRepairMaterials ? "checked" : ""}>
-                      <span>Waive Material Requirements (Free Time-Only Repair)</span>
-                    </label>
-                  </div>
-
-                  ${!data.waiveRepairMaterials ? `
-                    <strong style="font-size:0.8em;">Required Half-Stock Materials:</strong>
-                    <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
-                      ${data.repairRequirements.ingredients.map(ing => `
-                        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? '#27ae60' : '#c0392b'};">
-                          <span>${ing.satisfied ? '✔️' : '❌'} ${ing.qty}x ${ing.label}</span>
-                          <span>(You have: ${ing.available})</span>
-                        </div>
-                      `).join("")}
-                    </div>
-                  ` : ''}
-
-                  <div style="background:#fffaf0; border:1px solid #feebc8; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#7b341e; line-height:1.35;">
-                    <div>• <strong>Repair DC:</strong> ${data.repairRequirements.dc} (Highest DC of Base or Enchantment)</div>
-                    <div>• <strong>Restoration Rate:</strong> Restores ⌊Roll / 10⌋ HP per shift on success.</div>
-                    <div>• <strong>Integrity Milestone:</strong> Reaching 25% Max HP removes the Broken condition.</div>
-                    <div>• <strong>Failure Rule:</strong> Wasted time only; no structural damage on failed repair shifts.</div>
-                  </div>
+                <div style="background:#fffaf0; border:1px solid #feebc8; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#7b341e; line-height:1.35;">
+                  <div>• <strong>Repair DC:</strong> ${data.repairRequirements.dc} (Highest DC of Base or Enchantment)</div>
+                  <div>• <strong>Restoration Rate:</strong> Restores ⌊Roll / 10⌋ HP per shift on success.</div>
+                  <div>• <strong>Integrity Milestone:</strong> Reaching 25% Max HP removes the Broken condition.</div>
+                  <div>• <strong>Failure Rule:</strong> Wasted time only; no structural damage on failed repair shifts.</div>
                 </div>
+              </div>
 
-                <button type="button" id="execute-repair-shift-btn" ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ''} style="margin-top:auto; padding:8px; font-weight:bold; background:#d35400; color:#fff; border:none; border-radius:4px; cursor:pointer;">
-                  ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? '⚠️ Missing Repair Materials' : '🔨 Work 1-Hour Repair Shift'}
-                </button>
-              ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select a damaged item on the left to inspect repair specifications.</p>'}
-            </div>
+              <button type="button" id="execute-repair-shift-btn" ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ""} style="margin-top:auto; padding:8px; font-weight:bold; background:#d35400; color:#fff; border:none; border-radius:4px; cursor:pointer;">
+                ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? "⚠️ Missing Repair Materials" : "🔨 Work 1-Hour Repair Shift"}
+              </button>
+            ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select a damaged item on the left to inspect repair specifications.</p>'}
           </div>
-        ` : `
-          <!-- ACTIVE PROJECTS TAB -->
-          <div style="flex:1; overflow-y:auto; padding-right:4px;">
-            ${activeProjectsHtml}
-          </div>
-        `}
-      </div>
+        </div>
+      ` : `
+        <div style="flex:1; overflow-y:auto; padding-right:4px;">
+          ${activeProjectsHtml}
+        </div>
+      `}
     `;
-    return $(html);
+    return wrapper;
   }
 
-  activateListeners(html) {
-    super.activateListeners(html);
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
 
-    html.find('.workshop-tab-btn').click(e => {
-      this.activeTab = $(e.currentTarget).data('tab');
-      this.render();
+  _onRender() {
+    const root = this.element;
+    if (!root) return;
+
+    root.querySelector("#workshop-gm-settings-btn")?.addEventListener("click", () => {
+      this._openGmWorkshopSettingsDialog();
     });
 
-    html.find('#workshop-discipline-select').change(e => {
+    root.querySelectorAll(".workshop-tab-btn").forEach(btn => {
+      btn.addEventListener("click", e => {
+        this.activeTab = e.currentTarget.dataset.tab;
+        this.render();
+      });
+    });
+
+    root.querySelector("#workshop-discipline-select")?.addEventListener("change", e => {
       this.selectedDiscipline = e.target.value;
       this.selectedBaseItem = null;
       this.render();
     });
 
-    html.find('#workshop-sort-select').change(e => {
+    root.querySelector("#workshop-sort-select")?.addEventListener("change", e => {
       this.recipeSortBy = e.target.value;
       this.render();
     });
 
-    html.find('#workshop-search-input').on('input', e => {
+    const applySearchFilter = () => {
+      root.querySelectorAll(".bench-item-row").forEach(el => {
+        el.style.display = el.textContent.toLowerCase().includes(this.searchTerm) ? "flex" : "none";
+      });
+    };
+
+    root.querySelector("#workshop-search-input")?.addEventListener("input", e => {
       this.searchTerm = e.target.value.toLowerCase();
-      html.find('.bench-item-row').each((i, el) => {
-        $(el).toggle($(el).text().toLowerCase().includes(this.searchTerm));
+      applySearchFilter();
+    });
+    if (this.searchTerm) applySearchFilter();
+
+    root.querySelectorAll(".bench-item-row").forEach(row => {
+      row.addEventListener("click", async e => {
+        const id = e.currentTarget.dataset.id;
+        const isRefining = e.currentTarget.dataset.refining === "true";
+
+        if (isRefining) {
+          const found = REFINING_RECIPES.find(r => r.id === id);
+          if (found) {
+            this.selectedBaseItem = {
+              ...found,
+              _id: found.id,
+              isRefiningRecipe: true,
+              system: { price: found.targetPrice, weight: { value: found.weight } }
+            };
+          }
+          this.render();
+        } else {
+          const packKey = e.currentTarget.dataset.pack;
+          const pack = game.packs.get(packKey);
+          if (pack) {
+            this.selectedBaseItem = await pack.getDocument(id);
+            this.render();
+          }
+        }
       });
     });
 
-    html.find('.bench-item-row').click(async e => {
-      const id = $(e.currentTarget).data('id');
-      const isRefining = $(e.currentTarget).attr('data-refining') === 'true';
-      
-      if (isRefining) {
-        const found = REFINING_RECIPES.find(r => r.id === id);
-        if (found) {
-          this.selectedBaseItem = {
-            ...found,
-            _id: found.id,
-            isRefiningRecipe: true,
-            system: { price: found.targetPrice, weight: { value: found.weight } }
-          };
-        }
-        this.render();
-      } else {
-        const packKey = $(e.currentTarget).attr('data-pack');
-        const pack = game.packs.get(packKey);
-        if (pack) {
-          this.selectedBaseItem = await pack.getDocument(id);
-          this.render();
-        }
-      }
-    });
-
-    html.find('#workshop-material-select').change(e => {
+    root.querySelector("#workshop-material-select")?.addEventListener("change", e => {
       this.selectedMaterial = e.target.value;
       this.render();
     });
 
-    html.find('#workshop-is-masterwork').change(e => {
+    root.querySelector("#workshop-is-masterwork")?.addEventListener("change", e => {
       this.isMasterwork = e.target.checked;
       this.render();
     });
 
-    html.find('#workshop-limit-break').change(e => {
+    root.querySelector("#workshop-limit-break")?.addEventListener("change", e => {
       this.applyLimitBreak = e.target.checked;
     });
 
-    html.find('#workshop-acc-dc').change(e => {
+    root.querySelector("#workshop-acc-dc")?.addEventListener("change", e => {
       this.acceleratedDcBonus = parseInt(e.target.value, 10) || 0;
       this.render();
     });
 
-    html.find('.magic-select-row').click(e => {
-      const id = $(e.currentTarget).data('id');
-      const targetItem = this.actor.items.get(id);
-      
-      const curHp = targetItem.system?.hp?.value ?? targetItem.system?.hp?.max ?? 10;
-      const maxHp = targetItem.system?.hp?.max ?? curHp;
-      if (targetItem.system?.broken || curHp <= 0 || curHp < Math.ceil(maxHp * 0.25)) {
-        return ui.notifications.error("This item is broken or severely damaged! You must repair it on the Repair tab before enchanting.");
-      }
+    root.querySelectorAll(".magic-select-row").forEach(row => {
+      row.addEventListener("click", e => {
+        const id = e.currentTarget.dataset.id;
+        const targetItem = this.actor.items.get(id);
+        if (!targetItem) return;
 
-      this.selectedMagicItem = targetItem;
-      this.selectedMagicProperties.clear();
-      this.render();
+        const curHp = targetItem.system?.hp?.value ?? targetItem.system?.hp?.max ?? 10;
+        const maxHp = targetItem.system?.hp?.max ?? curHp;
+        if (targetItem.system?.broken || curHp <= 0 || curHp < Math.ceil(maxHp * 0.25)) {
+          return ui.notifications.error("This item is broken or severely damaged! You must repair it on the Repair tab before enchanting.");
+        }
+
+        this.selectedMagicItem = targetItem;
+        this.selectedMagicProperties.clear();
+        this.render();
+      });
     });
 
-    html.find('#magic-enh-select').change(e => {
+    root.querySelector("#magic-enh-select")?.addEventListener("change", e => {
       this.magicEnhLevel = parseInt(e.target.value, 10) || 0;
       this.render();
     });
 
-    html.find('.magic-prop-cb').change(e => {
-      if (e.target.checked) this.selectedMagicProperties.add(e.target.value);
-      else this.selectedMagicProperties.delete(e.target.value);
-      this.render();
+    root.querySelectorAll(".magic-prop-cb").forEach(cb => {
+      cb.addEventListener("change", e => {
+        if (e.target.checked) this.selectedMagicProperties.add(e.target.value);
+        else this.selectedMagicProperties.delete(e.target.value);
+        this.render();
+      });
     });
 
-    html.find('#magic-rushed-cb').change(e => {
+    root.querySelector("#magic-rushed-cb")?.addEventListener("change", e => {
       this.isRushedMagic = e.target.checked;
       this.render();
     });
 
-    html.find('#magic-short-names').change(e => {
+    root.querySelector("#magic-short-names")?.addEventListener("change", e => {
       this.magicShortCompoundNames = e.target.checked;
     });
 
-    html.find('.repair-select-row').click(e => {
-      const id = $(e.currentTarget).data('id');
-      this.selectedRepairItem = this.actor.items.get(id);
-      this.render();
+    root.querySelectorAll(".repair-select-row").forEach(row => {
+      row.addEventListener("click", e => {
+        const id = e.currentTarget.dataset.id;
+        this.selectedRepairItem = this.actor.items.get(id);
+        this.render();
+      });
     });
 
-    html.find('#repair-waive-materials').change(e => {
+    root.querySelector("#repair-waive-materials")?.addEventListener("change", e => {
       this.waiveRepairMaterials = e.target.checked;
       this.render();
     });
 
-    html.find('#execute-repair-shift-btn').click(async () => {
+    root.querySelector("#execute-repair-shift-btn")?.addEventListener("click", async () => {
       if (!this.selectedRepairItem) return;
 
       const rep = this._getRepairRequirements(this.selectedRepairItem);
@@ -1373,7 +1411,7 @@ export class PlayerWorkshopApp extends Application {
       const buffInfo = this._getActorBuffModifiers();
       const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
 
-      const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate({ async: true });
+      const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
       await roll.toMessage({
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
         flavor: `🔧 <strong>${this.actor.name}</strong> works 1 hour repairing <em>${this.selectedRepairItem.name}</em> (DC ${rep.dc})`
@@ -1387,7 +1425,7 @@ export class PlayerWorkshopApp extends Application {
         const curHp = this.selectedRepairItem.system?.hp?.value ?? 0;
         const maxHp = this.selectedRepairItem.system?.hp?.max ?? (curHp + 10);
         const newHp = Math.min(maxHp, curHp + hpRestored);
-        
+
         const wasBroken = this.selectedRepairItem.system?.broken === true;
         const isStillBroken = newHp < Math.ceil(maxHp * 0.25);
 
@@ -1408,7 +1446,7 @@ export class PlayerWorkshopApp extends Application {
       this.render();
     });
 
-    html.find('#start-project-btn').click(async () => {
+    root.querySelector("#start-project-btn")?.addEventListener("click", async () => {
       if (!this.selectedBaseItem) return;
 
       const isRefining = this.selectedBaseItem.isRefiningRecipe === true;
@@ -1447,19 +1485,19 @@ export class PlayerWorkshopApp extends Application {
       const basePrice = isRefining ? (this.selectedBaseItem.targetPrice || 50) : (this.selectedBaseItem.system?.price || 10);
       const targetGp = isRefining ? (this.selectedBaseItem.targetPrice || 50) : basePrice + (this.isMasterwork ? 300 : 0);
       const divisor = currentDisc.isGoldMode ? 150 : 35;
-      
+
       const requiredRolls = Math.max(5, Math.ceil(targetGp / divisor));
       const dc = isRefining ? this.selectedBaseItem.dc : baseMetrics.dc + this.acceleratedDcBonus;
       const prefixLabel = isRefining ? "" : this.isMasterwork ? "Masterwork " : "";
 
       const rawBaseData = isRefining ? { ...this.selectedBaseItem } : (typeof this.selectedBaseItem.toObject === "function" ? this.selectedBaseItem.toObject() : foundry.utils.deepClone(this.selectedBaseItem));
 
-      let maxStrikes = gmSettings.strikeThresholdType === "dynamic" 
-        ? Math.max(2, Math.floor(requiredRolls / 3)) 
+      const maxStrikes = gmSettings.strikeThresholdType === "dynamic"
+        ? Math.max(2, Math.floor(requiredRolls / 3))
         : (gmSettings.fixedStrikes || 3);
 
       if (this.applyLimitBreak) {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = new Date().toISOString().split("T")[0];
         const flagData = this.actor.getFlag(MODULE_ID, "limitBreakTracker") || { date: todayStr, uses: 0 };
         const uses = flagData.date === todayStr ? flagData.uses + 1 : 1;
         await this.actor.setFlag(MODULE_ID, "limitBreakTracker", { date: todayStr, uses });
@@ -1481,7 +1519,7 @@ export class PlayerWorkshopApp extends Application {
         flags: {
           [MODULE_ID]: {
             isCraftingProjectItem: true,
-            projectId: projectId
+            projectId
           }
         }
       }]);
@@ -1512,13 +1550,13 @@ export class PlayerWorkshopApp extends Application {
       projects.push(newProject);
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
 
-      ui.notifications.info(`Deducted materials and placed project item in inventory!`);
+      ui.notifications.info("Deducted materials and placed project item in inventory!");
       this.activeTab = "active";
       this.applyLimitBreak = false;
       this.render();
     });
 
-    html.find('#start-magic-project-btn').click(async () => {
+    root.querySelector("#start-magic-project-btn")?.addEventListener("click", async () => {
       if (!this.selectedMagicItem) return;
 
       const curHp = this.selectedMagicItem.system?.hp?.value ?? this.selectedMagicItem.system?.hp?.max ?? 10;
@@ -1530,7 +1568,7 @@ export class PlayerWorkshopApp extends Application {
       const isArmorEnchant = this.selectedMagicItem.type === "armor" || this.selectedMagicItem.system?.armor !== undefined;
       const customProps = getSafeSetting("customProperties", {});
       const availableProps = isArmorEnchant ? { ...ARMOR_ENCHANTMENTS, ...customProps } : { ...WEAPON_ENCHANTMENTS, ...customProps };
-      
+
       let totalEqBonus = Number(this.magicEnhLevel);
       for (const p of this.selectedMagicProperties) totalEqBonus += (availableProps[p]?.cost || 0);
 
@@ -1568,9 +1606,7 @@ export class PlayerWorkshopApp extends Application {
 
       const baseItemBackup = this.selectedMagicItem.toObject();
       const baseItemDocId = this.selectedMagicItem.id;
-      
       baseItemBackup.system.hp = { value: curHp, max: maxHp, base: maxHp };
-
       await this.selectedMagicItem.delete();
 
       const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
@@ -1583,12 +1619,12 @@ export class PlayerWorkshopApp extends Application {
       const oldTier = Math.max(0, Math.floor((baseItemBackup.system?.enh || 0) / 10));
       const oldCost = Math.pow(oldTier, 2) * baseMultCost;
       const targetGp = Math.max(baseMultCost, (Math.pow(totalEqBonus, 2) * baseMultCost) - oldCost);
-      
+
       const requiredRolls = Math.max(5, Math.ceil(targetGp / 250));
       const compoundingDc = magicBaseDc + (magicLinear * totalEqBonus) + (magicQuad * Math.pow(totalEqBonus, 2)) + (this.isRushedMagic ? rushedPenalty : 0);
 
-      let maxStrikes = gmSettings.strikeThresholdType === "dynamic" 
-        ? Math.max(2, Math.floor(requiredRolls / 3)) 
+      const maxStrikes = gmSettings.strikeThresholdType === "dynamic"
+        ? Math.max(2, Math.floor(requiredRolls / 3))
         : (gmSettings.fixedStrikes || 3);
 
       const projectId = foundry.utils.randomID();
@@ -1607,7 +1643,7 @@ export class PlayerWorkshopApp extends Application {
         flags: {
           [MODULE_ID]: {
             isCraftingProjectItem: true,
-            projectId: projectId
+            projectId
           }
         }
       }]);
@@ -1651,16 +1687,16 @@ export class PlayerWorkshopApp extends Application {
       const disciplines = this._getAvailableCraftDisciplines();
       const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
       const buffInfo = this._getActorBuffModifiers();
-      const gmConfig = getSafeSetting("workshopGmConfig", { 
-        flawBoonEnabled: true, flawBoonMagnitude: 1, 
+      const gmConfig = getSafeSetting("workshopGmConfig", {
+        flawBoonEnabled: true, flawBoonMagnitude: 1,
         backlashSeverityMult: 1.0, hardnessSoakEnabled: true,
         successStepMos: 50, failureStepMof: 40
       });
 
       const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
-      const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate({ async: true });
-      
-      const flavorText = proj.isMagic 
+      const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
+
+      const flavorText = proj.isMagic
         ? `✨ <strong>${this.actor.name}</strong> channels arcane weave for 1 hour on <em>${proj.name}</em> (DC ${proj.dc})`
         : `⚒️ <strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (DC ${proj.dc})`;
 
@@ -1679,7 +1715,7 @@ export class PlayerWorkshopApp extends Application {
 
       let shiftProgress = 0;
       if (proj.isMagic) {
-        const spellcraftRank = this.actor.system?.skills?.spl?.rank || 0;
+        const spellcraftRank = this.actor.system?.skills?.spl?.rank ?? this.actor.system?.skills?.spl?.ranks ?? 0;
         const baseRate = 125 + (spellcraftRank * 2);
         const rushMult = proj.isRushed ? 2.0 : 1.0;
         shiftProgress = baseRate * Math.max(0.2, totalRoll / proj.dc) * rushMult * buffInfo.totalSpeedMult;
@@ -1702,7 +1738,7 @@ export class PlayerWorkshopApp extends Application {
       if (isNatBoon) shiftTier = Math.min(proj.limitBreakApplied ? 5 : 4, shiftTier + 1);
       if (isNatFlaw) shiftTier = Math.max(proj.limitBreakApplied ? -5 : -4, shiftTier - 1);
 
-      let shiftPctMod = Number((shiftTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
+      const shiftPctMod = Number((shiftTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
 
       const totalShiftsSoFar = proj.shiftsLogged.length;
       let phaseLabel = proj.isMagic ? "Attunement & Scribing" : "Smelting & Ingot Prep";
@@ -1717,7 +1753,7 @@ export class PlayerWorkshopApp extends Application {
 
       if (mos >= 0 || isNatBoon) {
         proj.currentGp += shiftProgress;
-        proj.shiftsLogged.push({ 
+        proj.shiftsLogged.push({
           roll: totalRoll, dieResult, mos, success: true, phaseLabel, targetFacet,
           isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
           modifierText: isNatBoon ? `+${shiftProgress.toFixed(1)} GP (🌟 Eureka Boon +1 Tier!)` : `+${shiftProgress.toFixed(1)} GP`
@@ -1746,7 +1782,7 @@ export class PlayerWorkshopApp extends Application {
 
           const baseSeverity = gmConfig.backlashSeverityMult ?? 1.0;
           const rawBacklash = Math.max(1, Math.round(baseDmg * baseSeverity));
-          
+
           let absorbed = 0;
           const itemHardness = (typeof proj.baseItemData.system.hardness === "object" ? proj.baseItemData.system.hardness.value : proj.baseItemData.system.hardness) || 10;
           if (gmConfig.hardnessSoakEnabled !== false) {
@@ -1768,7 +1804,7 @@ export class PlayerWorkshopApp extends Application {
           ui.notifications.warn(`Arcane Backlash (${degreeLabel})! ${proj.baseItemData.name} took ${netDmg} damage (${curHp}/${maxHp} HP remaining).`);
         }
 
-        proj.shiftsLogged.push({ 
+        proj.shiftsLogged.push({
           roll: totalRoll, dieResult, mos, success: false, phaseLabel, targetFacet,
           isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
           modifierText: backlashLogText
@@ -1776,176 +1812,186 @@ export class PlayerWorkshopApp extends Application {
       }
 
       const isBroken = proj.isMagic && proj.baseItemData?.system?.hp?.value === 0;
-      const isRuined = isBroken || (proj.failMode === "zero" 
-        ? (proj.shiftsLogged.length > 1 && proj.currentGp <= 0) 
+      const isRuined = isBroken || (proj.failMode === "zero"
+        ? (proj.shiftsLogged.length > 1 && proj.currentGp <= 0)
         : (proj.failedChecks >= failLimit || (proj.shiftsLogged.length > 1 && proj.currentGp <= 0)));
 
       return { isRuined, isBroken, totalMod, currentDisc, gmConfig, shiftProgress };
     };
 
-    html.find('.work-batch-shift-btn').click(async (e) => {
-      const idx = $(e.currentTarget).data('idx');
-      const totalHours = parseInt($(e.currentTarget).data('hours'), 10) || 1;
-      const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
-      const proj = projects[idx];
-      if (!proj) return;
+    root.querySelectorAll(".work-batch-shift-btn").forEach(btn => {
+      btn.addEventListener("click", async e => {
+        const idx = Number(e.currentTarget.dataset.idx);
+        const totalHours = parseInt(e.currentTarget.dataset.hours, 10) || 1;
+        const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
+        const proj = projects[idx];
+        if (!proj) return;
 
-      let hoursWorked = 0;
-      let earlyFinished = false;
+        let hoursWorked = 0;
+        let earlyFinished = false;
 
-      for (let h = 1; h <= totalHours; h++) {
-        hoursWorked = h;
-        const res = await executeShiftRoll(proj);
+        for (let h = 1; h <= totalHours; h++) {
+          hoursWorked = h;
+          const res = await executeShiftRoll(proj);
 
-        if (res.isRuined) {
-          ui.notifications.error(`Project Ruined! Work on ${proj.name} collapsed.`);
-          
-          const pItem = this.actor.items.find(it => it.id === proj.projectItemId || it.flags?.[MODULE_ID]?.projectId === proj.id);
-          if (pItem) await pItem.delete();
+          if (res.isRuined) {
+            ui.notifications.error(`Project Ruined! Work on ${proj.name} collapsed.`);
 
-          if (proj.isMagic && proj.baseItemData) {
-            const restoredData = foundry.utils.deepClone(proj.baseItemData);
-            const targetHp = (res.isBroken || (restoredData.system.hp?.value ?? 1) <= 0) ? 0 : (restoredData.system.hp?.value ?? 10);
-            const targetMaxHp = restoredData.system.hp?.max ?? 10;
-            const isBrokenCondition = targetHp <= 0 || targetHp < Math.ceil(targetMaxHp * 0.25);
+            const pItem = this.actor.items.find(it => it.id === proj.projectItemId || it.flags?.[MODULE_ID]?.projectId === proj.id);
+            if (pItem) await pItem.delete();
 
-            restoredData.system.hp = { value: targetHp, max: targetMaxHp, base: targetMaxHp };
-            restoredData.system.broken = isBrokenCondition;
+            if (proj.isMagic && proj.baseItemData) {
+              const restoredData = foundry.utils.deepClone(proj.baseItemData);
+              const targetHp = (res.isBroken || (restoredData.system.hp?.value ?? 1) <= 0) ? 0 : (restoredData.system.hp?.value ?? 10);
+              const targetMaxHp = restoredData.system.hp?.max ?? 10;
+              const isBrokenCondition = targetHp <= 0 || targetHp < Math.ceil(targetMaxHp * 0.25);
 
-            const [restoredDoc] = await this.actor.createEmbeddedDocuments("Item", [restoredData]);
-            if (restoredDoc) {
-              await restoredDoc.update({
-                "system.hp.value": targetHp,
-                "system.hp.max": targetMaxHp,
-                "system.broken": isBrokenCondition
-              });
-            }
-          }
+              restoredData.system.hp = { value: targetHp, max: targetMaxHp, base: targetMaxHp };
+              restoredData.system.broken = isBrokenCondition;
 
-          projects.splice(idx, 1);
-          await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
-          this.render();
-          return;
-        }
-
-        if (proj.currentGp >= proj.targetGp) {
-          earlyFinished = true;
-          break;
-        }
-      }
-
-      if (proj.currentGp >= proj.targetGp && proj.shiftsLogged.length < Math.max(5, proj.requiredRolls)) {
-        const disciplines = this._getAvailableCraftDisciplines();
-        const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-        const buffInfo = this._getActorBuffModifiers();
-        const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
-        const needed = Math.max(5, proj.requiredRolls) - proj.shiftsLogged.length;
-        for (let i = 0; i < needed; i++) {
-          const modRoll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate({ async: true });
-          proj.shiftsLogged.push({ 
-            roll: modRoll.total, mos: modRoll.total - proj.dc, success: true, 
-            phaseLabel: "Rapid Tuning", targetFacet: "Precision & Balance", 
-            shiftTier: 1, shiftPctMod: 6.25,
-            modifierText: `Rolled: ${modRoll.total}` 
-          });
-        }
-      }
-
-      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
-
-      if (earlyFinished && hoursWorked < totalHours) {
-        const remainingHours = totalHours - hoursWorked;
-        const daysLeft = Math.floor(remainingHours / 8);
-        const hoursLeft = remainingHours % 8;
-        const finishedDay = Math.floor((hoursWorked - 1) / 8) + 1;
-        const finishedHour = ((hoursWorked - 1) % 8) + 1;
-
-        new Dialog({
-          title: "🎉 Project Finished Early!",
-          content: `
-            <div style="font-size:0.9em; padding:6px; line-height:1.4;">
-              <p><strong>${proj.name}</strong> was completed on <strong>Day ${finishedDay}, Hour ${finishedHour}</strong>!</p>
-              <p style="background:#e8f4fd; border:1px solid #b6e0fe; padding:6px; border-radius:4px; color:#1a365d;">
-                ⏱️ You have <strong>${daysLeft > 0 ? `${daysLeft} workdays and ` : ''}${hoursLeft} hours</strong> of downtime remaining from your shift.
-              </p>
-              <p>Would you like to claim this finished item right now and return to the workbench to start another project with your remaining time?</p>
-            </div>
-          `,
-          buttons: {
-            claimAndStart: {
-              label: "✨ Claim & Start New Project",
-              callback: async () => {
-                await this._claimProjectItem(idx);
-                this.activeTab = "bench";
-                this.render();
+              const [restoredDoc] = await this.actor.createEmbeddedDocuments("Item", [restoredData]);
+              if (restoredDoc) {
+                await restoredDoc.update({
+                  "system.hp.value": targetHp,
+                  "system.hp.max": targetMaxHp,
+                  "system.broken": isBrokenCondition
+                });
               }
-            },
-            justSave: {
-              label: "Save for Later",
-              callback: () => this.render()
             }
-          },
-          default: "claimAndStart"
-        }).render(true);
-      } else {
-        this.render();
-      }
-    });
 
-    html.find('.claim-project-btn').click(async (e) => {
-      const idx = $(e.currentTarget).data('idx');
-      await this._claimProjectItem(idx);
-    });
-
-    html.find('.abandon-project-btn').click(async (e) => {
-      const idx = $(e.currentTarget).data('idx');
-      const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
-      const proj = projects[idx];
-      if (!proj) return;
-
-      Dialog.confirm({
-        title: "Abandon Crafting Project",
-        content: `<p>Are you sure you want to abandon <strong>${proj.name}</strong>? The project item will be removed and you will salvage 50% of the raw physical materials as scrap.</p>`,
-        yes: async () => {
-          const pItem = this.actor.items.find(i => i.id === proj.projectItemId || i.flags?.[MODULE_ID]?.projectId === proj.id);
-          if (pItem) await pItem.delete();
-
-          if (proj.isMagic && proj.baseItemData) {
-            const restoredData = foundry.utils.deepClone(proj.baseItemData);
-            const targetHp = restoredData.system.hp?.value ?? restoredData.system.hp?.max ?? 10;
-            const targetMaxHp = restoredData.system.hp?.max ?? targetHp;
-            const isBrokenCondition = targetHp <= 0 || targetHp < Math.ceil(targetMaxHp * 0.25);
-
-            restoredData.system.hp = { value: targetHp, max: targetMaxHp, base: targetMaxHp };
-            restoredData.system.broken = isBrokenCondition;
-
-            const [restoredDoc] = await this.actor.createEmbeddedDocuments("Item", [restoredData]);
-            if (restoredDoc) {
-              await restoredDoc.update({
-                "system.hp.value": targetHp,
-                "system.hp.max": targetMaxHp,
-                "system.broken": isBrokenCondition
-              });
-            }
+            projects.splice(idx, 1);
+            await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+            this.render();
+            return;
           }
 
-          if (proj.consumedIngredients) {
-            for (const ing of proj.consumedIngredients) {
-              const salvageQty = Math.max(1, Math.floor(ing.qty * 0.5));
-              await this.actor.createEmbeddedDocuments("Item", [{
-                name: `Scrap ${ing.label}`,
-                type: "loot",
-                img: "icons/commodities/metal/scrap-iron.webp",
-                system: { quantity: salvageQty, price: 5, weight: { value: 1 } }
-              }]);
-            }
+          if (proj.currentGp >= proj.targetGp) {
+            earlyFinished = true;
+            break;
           }
+        }
 
-          projects.splice(idx, 1);
-          await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
-          ui.notifications.warn(`Abandoned ${proj.name}. 50% scrap returned.`);
+        if (proj.currentGp >= proj.targetGp && proj.shiftsLogged.length < Math.max(5, proj.requiredRolls)) {
+          const disciplines = this._getAvailableCraftDisciplines();
+          const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
+          const buffInfo = this._getActorBuffModifiers();
+          const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
+          const needed = Math.max(5, proj.requiredRolls) - proj.shiftsLogged.length;
+          for (let i = 0; i < needed; i++) {
+            const modRoll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
+            proj.shiftsLogged.push({
+              roll: modRoll.total, mos: modRoll.total - proj.dc, success: true,
+              phaseLabel: "Rapid Tuning", targetFacet: "Precision & Balance",
+              shiftTier: 1, shiftPctMod: 6.25,
+              modifierText: `Rolled: ${modRoll.total}`
+            });
+          }
+        }
+
+        await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+
+        if (earlyFinished && hoursWorked < totalHours) {
+          const remainingHours = totalHours - hoursWorked;
+          const daysLeft = Math.floor(remainingHours / 8);
+          const hoursLeft = remainingHours % 8;
+          const finishedDay = Math.floor((hoursWorked - 1) / 8) + 1;
+          const finishedHour = ((hoursWorked - 1) % 8) + 1;
+
+          new DialogV2({
+            window: { title: "🎉 Project Finished Early!", icon: "fas fa-check-circle" },
+            content: `
+              <div style="font-size:0.9em; padding:6px; line-height:1.4;">
+                <p><strong>${proj.name}</strong> was completed on <strong>Day ${finishedDay}, Hour ${finishedHour}</strong>!</p>
+                <p style="background:#e8f4fd; border:1px solid #b6e0fe; padding:6px; border-radius:4px; color:#1a365d;">
+                  ⏱️ You have <strong>${daysLeft > 0 ? `${daysLeft} workdays and ` : ""}${hoursLeft} hours</strong> of downtime remaining from your shift.
+                </p>
+                <p>Would you like to claim this finished item right now and return to the workbench to start another project with your remaining time?</p>
+              </div>
+            `,
+            buttons: [
+              {
+                action: "claimAndStart",
+                label: "✨ Claim & Start New Project",
+                default: true,
+                callback: async () => {
+                  await this._claimProjectItem(idx);
+                  this.activeTab = "bench";
+                  this.render();
+                }
+              },
+              {
+                action: "justSave",
+                label: "Save for Later",
+                callback: () => this.render()
+              }
+            ]
+          }).render({ force: true });
+        } else {
           this.render();
         }
+      });
+    });
+
+    root.querySelectorAll(".claim-project-btn").forEach(btn => {
+      btn.addEventListener("click", async e => {
+        const idx = Number(e.currentTarget.dataset.idx);
+        await this._claimProjectItem(idx);
+      });
+    });
+
+    root.querySelectorAll(".abandon-project-btn").forEach(btn => {
+      btn.addEventListener("click", async e => {
+        const idx = Number(e.currentTarget.dataset.idx);
+        const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
+        const proj = projects[idx];
+        if (!proj) return;
+
+        const confirmed = await DialogV2.confirm({
+          window: { title: "Abandon Crafting Project", icon: "fas fa-trash" },
+          content: `<p>Are you sure you want to abandon <strong>${proj.name}</strong>? The project item will be removed and you will salvage 50% of the raw physical materials as scrap.</p>`,
+          rejectClose: false,
+          modal: true
+        });
+        if (!confirmed) return;
+
+        const pItem = this.actor.items.find(i => i.id === proj.projectItemId || i.flags?.[MODULE_ID]?.projectId === proj.id);
+        if (pItem) await pItem.delete();
+
+        if (proj.isMagic && proj.baseItemData) {
+          const restoredData = foundry.utils.deepClone(proj.baseItemData);
+          const targetHp = restoredData.system.hp?.value ?? restoredData.system.hp?.max ?? 10;
+          const targetMaxHp = restoredData.system.hp?.max ?? targetHp;
+          const isBrokenCondition = targetHp <= 0 || targetHp < Math.ceil(targetMaxHp * 0.25);
+
+          restoredData.system.hp = { value: targetHp, max: targetMaxHp, base: targetMaxHp };
+          restoredData.system.broken = isBrokenCondition;
+
+          const [restoredDoc] = await this.actor.createEmbeddedDocuments("Item", [restoredData]);
+          if (restoredDoc) {
+            await restoredDoc.update({
+              "system.hp.value": targetHp,
+              "system.hp.max": targetMaxHp,
+              "system.broken": isBrokenCondition
+            });
+          }
+        }
+
+        if (proj.consumedIngredients) {
+          for (const ing of proj.consumedIngredients) {
+            const salvageQty = Math.max(1, Math.floor(ing.qty * 0.5));
+            await this.actor.createEmbeddedDocuments("Item", [{
+              name: `Scrap ${ing.label}`,
+              type: "loot",
+              img: "icons/commodities/metal/scrap-iron.webp",
+              system: { quantity: salvageQty, price: 5, weight: { value: 1 } }
+            }]);
+          }
+        }
+
+        projects.splice(idx, 1);
+        await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+        ui.notifications.warn(`Abandoned ${proj.name}. 50% scrap returned.`);
+        this.render();
       });
     });
   }
@@ -2003,13 +2049,14 @@ export class PlayerWorkshopApp extends Application {
     const isWeapon = itemData.type === "weapon";
     const isArmor = itemData.type === "armor" || itemData.system?.armor !== undefined;
     const mat = SPECIAL_MATERIALS[proj.material] || SPECIAL_MATERIALS.base;
+    const actionsList = getActionsList(itemData.system?.actions);
 
     const disciplines = this._getAvailableCraftDisciplines();
     const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
     const buffInfo = this._getActorBuffModifiers();
 
     while (proj.shiftsLogged.length < 5) {
-      const autoRoll = await new Roll("1d200 + @mod", { mod: currentDisc.mod + buffInfo.totalCheckMod }).evaluate({ async: true });
+      const autoRoll = await new Roll("1d200 + @mod", { mod: currentDisc.mod + buffInfo.totalCheckMod }).evaluate();
       proj.shiftsLogged.push({ roll: autoRoll.total, mos: autoRoll.total - proj.dc, success: true, phaseLabel: "Instant Tuning", targetFacet: "Facet Allocation", shiftTier: 1, shiftPctMod: 6.25, modifierText: `Auto: ${autoRoll.total}` });
     }
 
@@ -2022,22 +2069,22 @@ export class PlayerWorkshopApp extends Application {
     const phase3 = proj.shiftsLogged.slice(Math.floor(totalShifts * 2 / 3));
 
     const evaluatePhase = (phaseArr) => {
-      if (!phaseArr || phaseArr.length === 0) return { mult: 1.0, tier: 1 };
+      if (!phaseArr || phaseArr.length === 0) return { mult: 1.0, tier: 1, boonCount: 0, flawCount: 0 };
       const avgMos = phaseArr.reduce((acc, s) => acc + s.mos, 0) / phaseArr.length;
-      
-      let boonCount = phaseArr.filter(s => s.isNatBoon).length;
-      let flawCount = phaseArr.filter(s => s.isNatFlaw).length;
-      let deltaTier = boonCount - flawCount;
+
+      const boonCount = phaseArr.filter(s => s.isNatBoon).length;
+      const flawCount = phaseArr.filter(s => s.isNatFlaw).length;
+      const deltaTier = boonCount - flawCount;
 
       const maxTierCap = proj.limitBreakApplied ? 5 : 4;
       const minTierCap = proj.limitBreakApplied ? -5 : -4;
 
-      let baseRatio = avgMos / 200;
+      const baseRatio = avgMos / 200;
       let tier = Math.ceil(baseRatio * 4) + deltaTier;
       if (tier === 0) tier = (baseRatio >= 0 ? 1 : -1) + deltaTier;
       tier = Math.max(minTierCap, Math.min(maxTierCap, tier));
 
-      let mult = 1.0 + (tier * (proj.limitBreakApplied ? 0.07 : 0.0625));
+      const mult = 1.0 + (tier * (proj.limitBreakApplied ? 0.07 : 0.0625));
       return { mult, tier, boonCount, flawCount };
     };
 
@@ -2059,7 +2106,7 @@ export class PlayerWorkshopApp extends Application {
       if (precEval.boonCount > 0) tagsList.push("Boon: Flawless Edge");
       if (precEval.flawCount > 0) tagsList.push("Flaw: Imbalanced Polish");
 
-      let rawHardness = (typeof itemData.system.hardness === "object" ? itemData.system.hardness.value : itemData.system.hardness) || 10;
+      const rawHardness = (typeof itemData.system.hardness === "object" ? itemData.system.hardness.value : itemData.system.hardness) || 10;
       let rawBaseHp = (itemData.system.hp?.base ?? itemData.system.hp?.max ?? 0);
 
       if (isWeapon && rawBaseHp < 5) {
@@ -2094,11 +2141,11 @@ export class PlayerWorkshopApp extends Application {
         identifiedTraits.push(`<strong>Armor Profile:</strong> AC +${itemData.system.armor.value}, ACP ${itemData.system.armor.acp}.`);
       }
 
-      if (isWeapon && itemData.system?.actions) {
-        itemData.system.actions.forEach(act => {
+      if (isWeapon && actionsList.length > 0) {
+        actionsList.forEach(act => {
           act.ability = act.ability || {};
           act.extraAttacks = [{ type: "custom", name: "10x Iteratives", countFormula: "max(0, floor((@attributes.bab.total - 10) / 50))", modifierFormula: "-50 * (@idx + 1)" }];
-          
+
           let cBase = act.ability.critRange ?? act.critRange ?? 191;
           if (cBase <= 20) cBase = (cBase * 10) - 9;
           act.critRange = Math.min(199, Math.max(100, Math.round(cBase - ((precEval.mult - 1.0) * 40))));
@@ -2113,16 +2160,14 @@ export class PlayerWorkshopApp extends Application {
 
         tagsList.push(`Crit Threat: Tier ${tierSign}`);
         tagsList.push(`Crit Mult: Tier ${tierSign}`);
-        identifiedTraits.push(`<strong>Precision:</strong> Crit range ${itemData.system.actions[0]?.critRange}–200, multiplier ×${itemData.system.actions[0]?.critMult}.`);
+        identifiedTraits.push(`<strong>Precision:</strong> Crit range ${actionsList[0]?.critRange}–200, multiplier ×${actionsList[0]?.critMult}.`);
       }
     } else {
       tagsList.push("Magic Infused");
-      
-      if (Array.isArray(proj.baseItemData.system?.tags)) {
-        proj.baseItemData.system.tags.forEach(t => {
-          if (!t.includes("Magic")) tagsList.push(t);
-        });
-      }
+
+      toArray(proj.baseItemData.system?.tags).forEach(t => {
+        if (!String(t).includes("Magic")) tagsList.push(String(t));
+      });
 
       const nameParts = proj.baseItemData.name.split(" ");
       if (Object.values(CRAFT_TIER_PREFIXES).includes(nameParts[0])) {
@@ -2131,11 +2176,7 @@ export class PlayerWorkshopApp extends Application {
 
       const currentHp = proj.baseItemData.system?.hp?.value ?? itemData.system?.hp?.value ?? itemData.system?.hp?.max ?? 10;
       const maxHp = proj.baseItemData.system?.hp?.max ?? itemData.system?.hp?.max ?? currentHp;
-      itemData.system.hp = {
-        value: currentHp,
-        max: maxHp,
-        base: maxHp
-      };
+      itemData.system.hp = { value: currentHp, max: maxHp, base: maxHp };
       itemData.system.broken = currentHp <= 0 || currentHp < Math.ceil(maxHp * 0.25);
     }
 
@@ -2144,7 +2185,7 @@ export class PlayerWorkshopApp extends Application {
     itemData.system.masterwork = true;
     itemData.system.identified = true;
 
-    let propPrefixes = [];
+    const propPrefixes = [];
     let enhSuffix = "";
 
     if (proj.isMagic) {
@@ -2171,11 +2212,13 @@ export class PlayerWorkshopApp extends Application {
 
         tagsList.push(`Property: ${prop.baseName} (+${prop.cost})`);
 
-        if (prop.isDice && isWeapon && itemData.system?.actions) {
+        if (prop.isDice && isWeapon && actionsList.length > 0) {
           const numDice = prop.numDice || 1;
           const faces = 60;
           propPrefixes.push(prop.baseName);
-          itemData.system.actions[0].damage.parts.push({ formula: `${numDice}d${faces}`, type: { values: [prop.type], custom: "" } });
+          actionsList[0].damage = actionsList[0].damage || { parts: [] };
+          actionsList[0].damage.parts = actionsList[0].damage.parts || [];
+          actionsList[0].damage.parts.push({ formula: `${numDice}d${faces}`, type: { values: [prop.type], custom: "" } });
           identifiedTraits.push(`<strong>${prop.baseName} Infusion:</strong> Deals +${numDice}d${faces} ${prop.type} damage.`);
         } else {
           propPrefixes.push(prop.title || prop.baseName);
@@ -2189,7 +2232,7 @@ export class PlayerWorkshopApp extends Application {
     const pPre = propPrefixes.length ? `${propPrefixes.join(" ")} ` : "";
 
     itemData.name = `${prefix} ${matTitle}${pPre}${cleanBaseName}${enhSuffix}`.trim();
-    
+
     const finalTags = Array.from(new Set(tagsList));
     itemData.system.tags = finalTags;
 
@@ -2226,16 +2269,17 @@ export class PlayerWorkshopApp extends Application {
     projects.splice(idx, 1);
     await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
 
+    const firstAction = actionsList[0];
     const completionCardHtml = `
       <div class="aeris-craft-completion-card" style="border: 1px solid #747d8c; border-radius: 6px; overflow: hidden; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.15); font-family: var(--font-primary);">
         <div style="background: linear-gradient(135deg, #2f3542, #1e272e); color: #fff; padding: 8px 10px; display: flex; align-items: center; gap: 8px;">
           <img src="${itemData.img}" width="32" height="32" style="border-radius: 4px; border: 1px solid rgba(255,255,255,0.2);" />
           <div>
             <strong style="font-size: 1.05em; display: block; line-height: 1.2;">${itemData.name}</strong>
-            <span style="font-size: 0.75em; color: #dfe4ea;">${proj.isMagic ? '✨ Arcane Enchantment Finalized' : '⚒️ Artisan Crafting Complete'} by ${this.actor.name}</span>
+            <span style="font-size: 0.75em; color: #dfe4ea;">${proj.isMagic ? "✨ Arcane Enchantment Finalized" : "⚒️ Artisan Crafting Complete"} by ${this.actor.name}</span>
           </div>
         </div>
-        
+
         <div style="padding: 8px 10px; font-size: 0.82em; line-height: 1.4; color: #2f3542;">
           <div style="background: #f1f2f6; border-radius: 4px; padding: 6px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
             <div><strong>Quality:</strong> <span style="color:#27ae60; font-weight:bold;">${prefix}</span></div>
@@ -2245,9 +2289,9 @@ export class PlayerWorkshopApp extends Application {
             ${isArmor ? `
               <div><strong>Armor AC:</strong> +${itemData.system.armor.value}</div>
               <div><strong>ACP:</strong> ${itemData.system.armor.acp}</div>
-            ` : isWeapon && itemData.system.actions?.[0] ? `
-              <div><strong>Damage:</strong> ${itemData.system.actions[0].damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
-              <div><strong>Crit:</strong> ${itemData.system.actions[0].critRange}–200 / ×${itemData.system.actions[0].critMult}</div>
+            ` : isWeapon && firstAction ? `
+              <div><strong>Damage:</strong> ${firstAction.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
+              <div><strong>Crit:</strong> ${firstAction.critRange}–200 / ×${firstAction.critMult}</div>
             ` : ""}
           </div>
 
@@ -2276,8 +2320,8 @@ export class PlayerWorkshopApp extends Application {
   }
 
   _openGmWorkshopSettingsDialog() {
-    const gmSettings = getSafeSetting("workshopGmConfig", { 
-      failMode: "strikes", strikeThresholdType: "fixed", fixedStrikes: 3, 
+    const gmSettings = getSafeSetting("workshopGmConfig", {
+      failMode: "strikes", strikeThresholdType: "fixed", fixedStrikes: 3,
       flawBoonEnabled: true, limitBreakMinRank: 100, limitBreakMaxDaily: 1,
       simpleMundaneDc: 120, martialMundaneDc: 150, exoticMundaneDc: 180,
       magicBaseDc: 220, magicLinear: 15, magicQuad: 5, magicRushedDc: 50,
@@ -2299,8 +2343,9 @@ export class PlayerWorkshopApp extends Application {
       </label>
     `).join("");
 
-    new Dialog({
-      title: `⚙️ Workshop Settings & Tuning (${currentDisc.label})`,
+    new DialogV2({
+      window: { title: `⚙️ Workshop Settings & Tuning (${currentDisc.label})`, icon: "fas fa-cog", resizable: true },
+      position: { width: 580, height: "auto" },
       content: `
         <form style="max-height:480px; overflow-y:auto; padding:6px; font-size:0.85em;">
           <div style="font-weight:bold; border-bottom:1px solid #ccc; margin-bottom:6px;">Allowed Shift Increments</div>
@@ -2374,70 +2419,50 @@ export class PlayerWorkshopApp extends Application {
           ${checkboxes}
         </form>
       `,
-      buttons: {
-        save: {
+      buttons: [
+        {
+          action: "save",
           label: "Save Workshop Settings",
-          callback: async (dHtml) => {
-            const enable1HourShift = dHtml.find('#gm-shift-1h').is(':checked');
-            const enable4HourShift = dHtml.find('#gm-shift-4h').is(':checked');
-            const enable8HourShift = dHtml.find('#gm-shift-8h').is(':checked');
-            const enableWeeklyShift = dHtml.find('#gm-shift-56h').is(':checked');
-
-            const successStepMos = parseInt(dHtml.find('#gm-step-mos').val(), 10) || 50;
-            const failureStepMof = parseInt(dHtml.find('#gm-step-mof').val(), 10) || 40;
-
-            const simpleMundaneDc = parseInt(dHtml.find('#gm-dc-simple').val(), 10) || 120;
-            const martialMundaneDc = parseInt(dHtml.find('#gm-dc-martial').val(), 10) || 150;
-            const exoticMundaneDc = parseInt(dHtml.find('#gm-dc-exotic').val(), 10) || 180;
-            const magicBaseDc = parseInt(dHtml.find('#gm-dc-magbase').val(), 10) || 220;
-            const magicLinear = parseInt(dHtml.find('#gm-dc-maglin').val(), 10) || 15;
-            const magicQuad = parseInt(dHtml.find('#gm-dc-magquad').val(), 10) || 5;
-            const magicRushedDc = parseInt(dHtml.find('#gm-dc-magrush').val(), 10) || 50;
-
-            const backlashSeverityMult = parseFloat(dHtml.find('#gm-backlash-mult').val()) || 1.0;
-            const hardnessSoakEnabled = dHtml.find('#gm-hardness-soak').is(':checked');
-
-            const failMode = dHtml.find('#gm-fail-mode').val();
-            const fixedStrikes = parseInt(dHtml.find('#gm-fixed-strikes').val(), 10) || 3;
-            const flawBoonEnabled = dHtml.find('#gm-flaw-boon-cb').is(':checked');
-            const limitBreakMinRank = parseInt(dHtml.find('#gm-lb-rank').val(), 10) || 100;
-            const limitBreakMaxDaily = parseInt(dHtml.find('#gm-lb-daily').val(), 10) || 1;
+          default: true,
+          callback: async (event, button, dialog) => {
+            const el = dialog.element;
+            const checked = (sel) => Boolean(el.querySelector(sel)?.checked);
+            const numInt = (sel, def) => parseInt(el.querySelector(sel)?.value, 10) || def;
+            const numFloat = (sel, def) => parseFloat(el.querySelector(sel)?.value) || def;
 
             await setSafeSetting("workshopGmConfig", {
               ...gmSettings,
-              enable1HourShift,
-              enable4HourShift,
-              enable8HourShift,
-              enableWeeklyShift,
-              successStepMos,
-              failureStepMof,
-              simpleMundaneDc,
-              martialMundaneDc,
-              exoticMundaneDc,
-              magicBaseDc,
-              magicLinear,
-              magicQuad,
-              magicRushedDc,
-              backlashSeverityMult,
-              hardnessSoakEnabled,
-              failMode,
-              fixedStrikes,
-              flawBoonEnabled,
-              limitBreakMinRank,
-              limitBreakMaxDaily
+              enable1HourShift: checked("#gm-shift-1h"),
+              enable4HourShift: checked("#gm-shift-4h"),
+              enable8HourShift: checked("#gm-shift-8h"),
+              enableWeeklyShift: checked("#gm-shift-56h"),
+              successStepMos: numInt("#gm-step-mos", 50),
+              failureStepMof: numInt("#gm-step-mof", 40),
+              simpleMundaneDc: numInt("#gm-dc-simple", 120),
+              martialMundaneDc: numInt("#gm-dc-martial", 150),
+              exoticMundaneDc: numInt("#gm-dc-exotic", 180),
+              magicBaseDc: numInt("#gm-dc-magbase", 220),
+              magicLinear: numInt("#gm-dc-maglin", 15),
+              magicQuad: numInt("#gm-dc-magquad", 5),
+              magicRushedDc: numInt("#gm-dc-magrush", 50),
+              backlashSeverityMult: numFloat("#gm-backlash-mult", 1.0),
+              hardnessSoakEnabled: checked("#gm-hardness-soak"),
+              failMode: el.querySelector("#gm-fail-mode")?.value || "strikes",
+              fixedStrikes: numInt("#gm-fixed-strikes", 3),
+              flawBoonEnabled: checked("#gm-flaw-boon-cb"),
+              limitBreakMinRank: numInt("#gm-lb-rank", 100),
+              limitBreakMaxDaily: numInt("#gm-lb-daily", 1)
             });
 
-            const selected = [];
-            dHtml.find('.gm-pack-cb:checked').each((i, el) => selected.push(el.value));
+            const selected = Array.from(el.querySelectorAll(".gm-pack-cb:checked")).map(cb => cb.value);
             savedPacksMap[currentDisc.type] = selected;
             await setSafeSetting("craftCompendiums", savedPacksMap);
 
-            ui.notifications.info(`Updated Workshop settings and difficulty configuration!`);
+            ui.notifications.info("Updated Workshop settings and difficulty configuration!");
             this.render();
           }
         }
-      },
-      default: "save"
-    }).render(true);
+      ]
+    }).render({ force: true });
   }
 }

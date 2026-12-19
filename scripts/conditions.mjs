@@ -1,5 +1,5 @@
 /**
- * @file conditions.mjs - 10x Granular Condition Engine
+ * @file conditions.mjs - 10x Granular Condition Engine (Foundry v14 + PF1e v12)
  */
 
 const MODULE_ID = "pf1-altsheet-reworked";
@@ -88,46 +88,46 @@ export const CORE_10X_CONDITIONS = {
   }
 };
 
-/**
- * Applies custom 10x condition mechanics to a condition registry entry
- */
 function _patchConditionEntry(condition, customConfig) {
   if (!condition) return;
 
   const changes = foundry.utils.deepClone(customConfig.changes);
 
-  // Modern PF1e updateSource pattern
   if (typeof condition.updateSource === "function") {
-    condition.updateSource({
-      "mechanics.changes": changes,
-      "system.changes": changes
-    });
+    try {
+      const updateObj = {};
+      if (condition.mechanics !== undefined) updateObj["mechanics.changes"] = changes;
+      if (condition.system !== undefined) updateObj["system.changes"] = changes;
+      if (Object.keys(updateObj).length > 0) condition.updateSource(updateObj);
+    } catch (e) {
+      console.warn(`D200 Master | updateSource skipped for condition ${condition.id}:`, e);
+    }
   }
 
-  // Direct reference fallbacks for active in-memory models
-  if (condition.system) condition.system.changes = changes;
-  if (condition.mechanics) condition.mechanics.changes = changes;
-  if (condition.changes) condition.changes = changes;
+  try {
+    if (condition.system) condition.system.changes = foundry.utils.deepClone(changes);
+    if (condition.mechanics) condition.mechanics.changes = foundry.utils.deepClone(changes);
+    if (Array.isArray(condition.changes)) condition.changes = foundry.utils.deepClone(changes);
+  } catch (e) {
+    console.warn(`D200 Master | Direct condition patch failed for ${condition.id}:`, e);
+  }
 }
 
-/**
- * Main function to register and override system conditions
- */
 export function apply10xConditionRegistry() {
-  if (!game.settings.get(MODULE_ID, "enable10xGranularity")) return;
+  try {
+    if (!game.settings.get(MODULE_ID, "enable10xGranularity")) return;
+  } catch (e) {
+    return;
+  }
 
-  // 1. Hook into Modern PF1e Registry
   const registry = pf1.registry?.conditions;
   if (registry) {
     for (const [key, customData] of Object.entries(CORE_10X_CONDITIONS)) {
       const condition = registry.get(key) || registry.get(`${MODULE_ID}.${key}`);
-      if (condition) {
-        _patchConditionEntry(condition, customData);
-      }
+      if (condition) _patchConditionEntry(condition, customData);
     }
   }
 
-  // 2. Legacy / Static Config Fallback
   if (pf1.config?.conditionDetails) {
     for (const [key, customData] of Object.entries(CORE_10X_CONDITIONS)) {
       if (pf1.config.conditionDetails[key]) {
@@ -136,12 +136,13 @@ export function apply10xConditionRegistry() {
     }
   }
 
-  // 3. Trigger recalculation across all active Actors
-  for (const actor of game.actors.contents) {
-    try {
-      actor.reset();
-    } catch (e) {
-      console.warn(`PF1AR | Failed to reset actor ${actor.name}:`, e);
+  if (game.actors?.contents) {
+    for (const actor of game.actors.contents) {
+      try {
+        actor.reset();
+      } catch (e) {
+        console.warn(`D200 Master | Failed to reset actor ${actor.name}:`, e);
+      }
     }
   }
 }

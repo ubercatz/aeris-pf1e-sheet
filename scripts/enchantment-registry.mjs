@@ -70,7 +70,15 @@ export const WEAPON_ENCHANTMENTS = {
     catalystName: "Vampiric Garnet", catalystPattern: /(vampiric garnet|barbed shard|bloodstone sliver)/i 
   },
   keen: { 
-    baseName: "Keen", cost: 1, isDice: false, title: "Keen", allowed: "melee", actionMod: (action) => { let cCrit = action.critRange ?? 191; action.critRange = Math.max(100, 201 - ((201 - cCrit) * 2)); }, note: "Doubles critical threat window.",
+    baseName: "Keen", cost: 1, isDice: false, title: "Keen", allowed: "melee",
+    actionMod: (action) => {
+      action.ability = action.ability || {};
+      const cCrit = action.ability.critRange ?? action.critRange ?? 191;
+      const doubled = Math.max(100, 201 - ((201 - cCrit) * 2));
+      action.critRange = doubled;
+      action.ability.critRange = doubled;
+    },
+    note: "Doubles critical threat window.",
     catalystName: "Adamantine Dust", catalystPattern: /(adamantine dust|razor obsidian|whetstone of sharpness)/i 
   },
   vorpal: { 

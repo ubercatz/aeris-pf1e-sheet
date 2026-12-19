@@ -1,10 +1,11 @@
 /**
  * @file scripts/monster-knowledge.mjs
- * Automated PF1e Monster Identification & Misinformation Engine
+ * Automated PF1e Monster Identification & Misinformation Engine (Foundry v14 + PF1e v12)
  * Module: pf1-altsheet-reworked
  */
 
 export const MODULE_ID = "pf1-altsheet-reworked";
+const { ApplicationV2 } = foundry.applications.api;
 
 export const CREATURE_TYPE_SKILLS = {
   aberration: "kdu",
@@ -25,8 +26,8 @@ export const CREATURE_TYPE_SKILLS = {
 export const ELEMENT_POOL = ["acid", "cold", "electricity", "fire", "sonic"];
 
 export const DR_BYPASS_POOL = [
-  "adamantine", "cold iron", "silver", 
-  "bludgeoning", "piercing", "slashing", 
+  "adamantine", "cold iron", "silver",
+  "bludgeoning", "piercing", "slashing",
   "good", "evil", "lawful", "chaotic", "magic"
 ];
 
@@ -138,7 +139,6 @@ export class MonsterKnowledgeEngine {
   static lastAuditPayload = null;
 
   static registerSettings() {
-    
     game.settings.register(MODULE_ID, "idEnforceBlind", {
       name: "Enforce Blind Knowledge Rolls",
       hint: "Forces monster identification checks to execute as Blind GM Rolls, keeping the roll margin and raw total hidden from players.",
@@ -166,36 +166,39 @@ export class MonsterKnowledgeEngine {
       default: 5
     });
   }
-// normalizeTraitArray is its own standalone method:
+
   static normalizeTraitArray(val) {
     if (!val) return [];
     if (val instanceof Set) return Array.from(val);
     if (Array.isArray(val)) return val;
     if (typeof val === "object") {
-      if (val.value) return this.normalizeTraitArray(val.value);
+      const out = [];
+      if (val.value !== undefined) out.push(...this.normalizeTraitArray(val.value));
+      if (val.standard !== undefined) out.push(...this.normalizeTraitArray(val.standard));
+      if (val.base !== undefined) out.push(...this.normalizeTraitArray(val.base));
+      if (val.custom !== undefined) out.push(...this.normalizeTraitArray(val.custom));
+      if (out.length > 0) return out;
       return Object.values(val);
     }
     if (typeof val === "string") return val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
     return [val];
-  } // <─── normalizeTraitArray closes here
+  }
+
   static cleanHtml(html) {
     if (!html) return "";
     const doc = new DOMParser().parseFromString(html, "text/html");
-    let text = doc.body.textContent || "";
+    const text = doc.body.textContent || "";
     return text.replace(/\s+/g, " ").trim();
   }
 
   static async identifyTarget(sourceActor = null, targetToken = null) {
-    // 1. Resolve source actor safely based on role
     let actor = sourceActor;
     if (!actor) {
       if (!game.user.isGM) {
-        // Player: Always prioritize their own assigned character or owned token
-        actor = game.user.character 
+        actor = game.user.character
           || canvas.tokens.controlled.find(t => t.actor?.isOwner)?.actor
           || game.actors.find(a => a.isOwner && a.type === "character");
       } else {
-        // GM: Controlled token or assigned character
         actor = canvas.tokens.controlled[0]?.actor || game.user.character;
       }
     }
@@ -205,10 +208,7 @@ export class MonsterKnowledgeEngine {
       return;
     }
 
-    // 2. Resolve target token (the creature to identify)
     let token = targetToken || game.user.targets.first();
-
-    // If a player clicked the enemy token on canvas instead of using the target tool
     if (!token && canvas.tokens.controlled.length > 0) {
       const otherToken = canvas.tokens.controlled.find(t => t.actor && t.actor.id !== actor.id);
       if (otherToken) token = otherToken;
@@ -241,7 +241,6 @@ export class MonsterKnowledgeEngine {
     const rawRoll = await actor.rollSkill(skillKey, rollOptions);
     if (!rawRoll) return;
 
-    // Robust roll total extraction across all PF1e versions
     let rollTotal = NaN;
     if (typeof rawRoll === "number") {
       rollTotal = rawRoll;
@@ -254,7 +253,7 @@ export class MonsterKnowledgeEngine {
     }
 
     if (isNaN(rollTotal)) {
-      console.error("PF1e Alt Sheet | Failed to read roll total from rollSkill:", rawRoll);
+      console.error("D200 Master | Failed to read roll total from rollSkill:", rawRoll);
       return;
     }
 
@@ -323,20 +322,20 @@ export class MonsterKnowledgeEngine {
     if (raw === undefined || raw === null) return "";
     let val = raw;
     if (typeof raw === "object") {
-      val = raw.value ?? raw.total ?? raw.label ?? "";
+      val = raw.base ?? raw.value ?? raw.total ?? raw.label ?? "";
     }
     val = String(val).toLowerCase().trim();
 
     const sizeMap = {
-      "0": "Fine", "fine": "Fine",
-      "1": "Diminutive", "dim": "Diminutive", "diminutive": "Diminutive",
-      "2": "Tiny", "tiny": "Tiny",
-      "3": "Small", "sm": "Small", "small": "Small",
-      "4": "Medium", "med": "Medium", "medium": "Medium",
-      "5": "Large", "lg": "Large", "large": "Large",
-      "6": "Huge", "huge": "Huge",
-      "7": "Gargantuan", "grg": "Gargantuan", "gargantuan": "Gargantuan",
-      "8": "Colossal", "col": "Colossal", "colossal": "Colossal"
+      "0": "Fine", fine: "Fine",
+      "1": "Diminutive", dim: "Diminutive", diminutive: "Diminutive",
+      "2": "Tiny", tiny: "Tiny",
+      "3": "Small", sm: "Small", small: "Small",
+      "4": "Medium", med: "Medium", medium: "Medium",
+      "5": "Large", lg: "Large", large: "Large",
+      "6": "Huge", huge: "Huge",
+      "7": "Gargantuan", grg: "Gargantuan", gargantuan: "Gargantuan",
+      "8": "Colossal", col: "Colossal", colossal: "Colossal"
     };
 
     return sizeMap[val] || (val ? val.charAt(0).toUpperCase() + val.slice(1) : "");
@@ -367,14 +366,15 @@ export class MonsterKnowledgeEngine {
       if (i.type === "template" || sType === "template") {
         record(i.name, i.system?.description?.value);
       }
-      if (i.system?.tags?.some?.(t => String(t).toLowerCase().includes("template"))) {
+      const itemTags = this.normalizeTraitArray(i.system?.tags);
+      if (itemTags.some(t => String(t).toLowerCase().includes("template"))) {
         record(i.name, i.system?.description?.value);
       }
     });
 
     const directTemplates = actor.system?.details?.templates || actor.system?.traits?.templates || actor.system?.details?.template;
-    if (Array.isArray(directTemplates)) {
-      directTemplates.forEach(t => typeof t === "object" ? record(t.name, t.description) : record(t));
+    if (Array.isArray(directTemplates) || directTemplates instanceof Set) {
+      Array.from(directTemplates).forEach(t => typeof t === "object" ? record(t.name, t.description) : record(t));
     } else if (typeof directTemplates === "string") {
       directTemplates.split(/[,;]/).forEach(t => record(t));
     }
@@ -434,27 +434,20 @@ export class MonsterKnowledgeEngine {
     if (!senses) return "";
     if (typeof senses === "string") return senses.trim();
 
-    const labels = {
-      dv: "Darkvision",
-      bs: "Blindsight",
-      bse: "Blindsense",
-      ts: "Tremorsense",
-      sc: "Scent",
-      tr: "True Seeing",
-      ls: "Low-Light Vision"
-    };
-
+    const num = (v) => (typeof v === "object" && v !== null) ? (v.total ?? v.value ?? 0) : (Number(v) || 0);
     const parts = [];
-    for (const [key, label] of Object.entries(labels)) {
-      const entry = senses[key];
-      if (!entry) continue;
-      const dist = typeof entry === "object" ? (entry.total ?? entry.value) : entry;
-      if (typeof dist === "number" && dist > 0) {
-        parts.push(`${label} ${dist} ft.`);
-      } else if (dist === true || (typeof dist === "number" && dist === 1 && key === "ls")) {
-        parts.push(label);
-      }
-    }
+
+    if (num(senses.dv) > 0) parts.push(`Darkvision ${num(senses.dv)} ft.`);
+    if (senses.ll?.enabled) parts.push("Low-Light Vision");
+    if (num(senses.bs) > 0) parts.push(`Blindsight ${num(senses.bs)} ft.`);
+    if (num(senses.bse) > 0) parts.push(`Blindsense ${num(senses.bse)} ft.`);
+    if (num(senses.ts) > 0) parts.push(`Tremorsense ${num(senses.ts)} ft.`);
+    if (num(senses.sc) > 0) parts.push(`Scent ${num(senses.sc)} ft.`);
+    if (num(senses.ls) > 0) parts.push(`Lifesense ${num(senses.ls)} ft.`);
+    if (num(senses.ths) > 0) parts.push(`Thoughtsense ${num(senses.ths)} ft.`);
+    if (num(senses.tr) > 0) parts.push(`True Seeing ${num(senses.tr)} ft.`);
+    if (senses.si) parts.push("See Invisibility");
+    if (senses.sid) parts.push("See in Darkness");
 
     if (senses.custom && typeof senses.custom === "string" && senses.custom.trim()) {
       parts.push(senses.custom.trim());
@@ -470,7 +463,7 @@ export class MonsterKnowledgeEngine {
     const speedObj = actor.system.attributes?.speed;
     if (!speedObj) return "";
     const speeds = [];
-    
+
     const land = speedObj.land?.total ?? speedObj.land?.base;
     if (land) speeds.push(`Land ${land} ft.`);
     const fly = speedObj.fly?.total ?? speedObj.fly?.base;
@@ -490,8 +483,8 @@ export class MonsterKnowledgeEngine {
     const skillKey = CREATURE_TYPE_SKILLS[rawType] || "kna";
     const subtypes = this.extractSubtypes(actor);
 
-    const rawTags = actor.system.tags || [];
-    const tags = new Set((Array.isArray(rawTags) ? rawTags : [rawTags]).map(t => String(t).toLowerCase().trim()));
+    const rawTags = this.normalizeTraitArray(actor.system.tags);
+    const tags = new Set(rawTags.map(t => String(t).toLowerCase().trim()));
     const cr = Number(actor.system.details?.cr?.total ?? actor.system.details?.cr?.base ?? 1);
 
     return {
@@ -530,7 +523,7 @@ export class MonsterKnowledgeEngine {
         let desc = STANDARD_TEMPLATES[lowerName] || t.description;
         if (desc && desc.length > 250) desc = desc.slice(0, 247) + "...";
 
-        const claimText = desc 
+        const claimText = desc
           ? `Altered by the <strong>${t.name}</strong> template: ${desc}`
           : `Distinguished as an abnormal specimen possessing the <strong>${t.name}</strong> template.`;
 
@@ -639,19 +632,19 @@ export class MonsterKnowledgeEngine {
       auditData: `Saves: Fort +${f}, Ref +${r}, Will +${w}`
     });
 
-    const drList = actor.system.traits?.dr?.value || [];
+    const drList = this.normalizeTraitArray(actor.system.traits?.dr);
     if (drList.length > 0) {
       candidatePool.push({
         id: "def_dr",
         category: "defense",
         traitType: "DR",
         factualState: "TRUE_FACT",
-        formattedClaim: `Possesses Damage Reduction penetrated only by <strong>${drList.map(d => d.operator).filter(Boolean).join(" or ") || "specific armaments"}</strong>.`,
-        auditData: `DR: ${drList.map(d => `${d.amount}/${d.operator || "—"}`).join(", ")}`
+        formattedClaim: `Possesses Damage Reduction penetrated only by <strong>${drList.map(d => (typeof d === "object" ? d.operator : d)).filter(Boolean).join(" or ") || "specific armaments"}</strong>.`,
+        auditData: `DR: ${drList.map(d => (typeof d === "object" ? `${d.amount}/${d.operator || "—"}` : d)).join(", ")}`
       });
     }
 
-    const eres = actor.system.traits?.eres?.value || [];
+    const eres = this.normalizeTraitArray(actor.system.traits?.eres);
     if (eres.length > 0) {
       const resLabels = eres.map(r => typeof r === "object" ? (r.name || r.operator || r.type) : r).filter(Boolean);
       if (resLabels.length > 0) {
@@ -666,7 +659,7 @@ export class MonsterKnowledgeEngine {
       }
     }
 
-    const di = actor.system.traits?.di?.value || [];
+    const di = this.normalizeTraitArray(actor.system.traits?.di);
     if (di.length > 0) {
       const immLabels = di.map(d => typeof d === "object" ? (d.name || d.operator || d.type) : d).filter(Boolean);
       if (immLabels.length > 0) {
@@ -692,7 +685,7 @@ export class MonsterKnowledgeEngine {
       });
     }
 
-    const dv = actor.system.traits?.dv?.value || [];
+    const dv = this.normalizeTraitArray(actor.system.traits?.dv);
     if (dv.length > 0) {
       const vulnLabels = dv.map(d => typeof d === "object" ? (d.name || d.operator || d.type) : d).filter(Boolean);
       if (vulnLabels.length > 0) {
@@ -733,7 +726,7 @@ export class MonsterKnowledgeEngine {
     }
 
     const trainedSkills = Object.entries(actor.system.skills || {})
-      .filter(([k, s]) => (s.ranks ?? 0) > 0 || Math.abs(s.mod ?? 0) > 0)
+      .filter(([k, s]) => (s.ranks ?? s.rank ?? 0) > 0 || Math.abs(s.mod ?? 0) > 0)
       .sort((a, b) => (b[1].mod ?? 0) - (a[1].mod ?? 0))
       .slice(0, 2);
 
@@ -816,7 +809,7 @@ export class MonsterKnowledgeEngine {
       category: "defense",
       traitType: "ARMOR_PROFILE",
       factualState: "MISINFORMATION",
-      formattedClaim: is10x 
+      formattedClaim: is10x
         ? "Armor Assessment: <strong>Lightly Protected</strong> (estimated AC bracket <strong>85–105</strong>); weapons will easily find clean purchase."
         : "Armor Assessment: <strong>Lightly Protected</strong> (estimated AC bracket <strong>9–11</strong>); weapons will easily find clean purchase.",
       auditData: `Told PC: Frail AC bracket. True AC: ${actor.system.attributes?.ac?.normal?.total ?? "Unknown"}`
@@ -827,20 +820,19 @@ export class MonsterKnowledgeEngine {
       category: "defense",
       traitType: "VITALITY_PROFILE",
       factualState: "MISINFORMATION",
-      formattedClaim: is10x 
+      formattedClaim: is10x
         ? "Vitality Assessment: <strong>Massive Reserves</strong> (estimated durability between <strong>140–180 HP</strong>); prepare for prolonged attrition."
         : "Vitality Assessment: <strong>Massive Reserves</strong> (estimated durability between <strong>35–50 HP</strong>); prepare for prolonged attrition.",
       auditData: `Told PC: Massive HP reserve. True HP: ${actor.system.attributes?.hp?.max ?? "Unknown"}`
     });
 
-    // ✔️ NEW (Safe against Sets, Arrays, and removes deprecation warnings)
-const rawDi = this.normalizeTraitArray(actor.system.traits?.di);
-const rawDv = this.normalizeTraitArray(actor.system.traits?.dv);
-const rawRes = this.normalizeTraitArray(actor.system.traits?.eres);
+    const rawDi = this.normalizeTraitArray(actor.system.traits?.di);
+    const rawDv = this.normalizeTraitArray(actor.system.traits?.dv);
+    const rawRes = this.normalizeTraitArray(actor.system.traits?.eres);
 
-const trueDi = rawDi.map(cleanElement).filter(Boolean);
-const trueDv = rawDv.map(cleanElement).filter(Boolean);
-const trueRes = rawRes.map(cleanElement).filter(Boolean);
+    const trueDi = rawDi.map(cleanElement).filter(Boolean);
+    const trueDv = rawDv.map(cleanElement).filter(Boolean);
+    const trueRes = rawRes.map(cleanElement).filter(Boolean);
     const neutralElements = ELEMENT_POOL.filter(e => !trueDi.includes(e) && !trueDv.includes(e) && !trueRes.includes(e));
 
     const elementA = neutralElements[0] || "fire";
@@ -864,8 +856,8 @@ const trueRes = rawRes.map(cleanElement).filter(Boolean);
       auditData: `Told PC: Resists ${elementB}. True Resistances: [${trueRes.join(", ")}]`
     });
 
-    const trueDr = actor.system.traits?.dr?.value || [];
-    const trueBypasses = trueDr.map(d => String(d.operator || "").toLowerCase());
+    const trueDr = this.normalizeTraitArray(actor.system.traits?.dr);
+    const trueBypasses = trueDr.map(d => String(typeof d === "object" ? (d.operator || "") : d).toLowerCase());
     const falseBypasses = DR_BYPASS_POOL.filter(m => !trueBypasses.includes(m));
     const falseMaterial = falseBypasses[Math.floor(Math.random() * falseBypasses.length)] || "cold iron";
 
@@ -875,7 +867,7 @@ const trueRes = rawRes.map(cleanElement).filter(Boolean);
       traitType: "DR",
       factualState: "MISINFORMATION",
       formattedClaim: `Possesses supernatural Damage Reduction penetrated only by weapons forged from <strong>${falseMaterial.toUpperCase()}</strong>.`,
-      auditData: `Told PC: DR bypassed by ${falseMaterial}. True DR: ${trueDr.map(d => `${d.amount}/${d.operator}`).join(", ") || "None"}`
+      auditData: `Told PC: DR bypassed by ${falseMaterial}. True DR: ${trueDr.map(d => (typeof d === "object" ? `${d.amount}/${d.operator}` : d)).join(", ") || "None"}`
     });
 
     const saves = actor.system.attributes?.savingThrows || {};
@@ -946,23 +938,22 @@ const trueRes = rawRes.map(cleanElement).filter(Boolean);
   }
 
   static async dispatchResults({ sourceActor, targetToken, outcome, margin, targetDc, taxonomy, atoms }) {
-    const rawSkillName = sourceActor.system.skills[taxonomy.skillKey]?.name 
+    const rawSkillName = sourceActor.system.skills[taxonomy.skillKey]?.name
       || (pf1.config?.skills?.[taxonomy.skillKey] ? game.i18n.localize(pf1.config.skills[taxonomy.skillKey]) : null)
       || "Knowledge";
 
     let crDisplay = String(taxonomy.cr);
-    if (Math.abs(taxonomy.cr - 1/3) < 0.05 || taxonomy.cr === 0.3375) crDisplay = "1/3";
-    else if (Math.abs(taxonomy.cr - 1/2) < 0.05) crDisplay = "1/2";
-    else if (Math.abs(taxonomy.cr - 1/4) < 0.05) crDisplay = "1/4";
-    else if (Math.abs(taxonomy.cr - 1/8) < 0.05) crDisplay = "1/8";
+    if (Math.abs(taxonomy.cr - 1 / 3) < 0.05 || taxonomy.cr === 0.3375) crDisplay = "1/3";
+    else if (Math.abs(taxonomy.cr - 1 / 2) < 0.05) crDisplay = "1/2";
+    else if (Math.abs(taxonomy.cr - 1 / 4) < 0.05) crDisplay = "1/4";
+    else if (Math.abs(taxonomy.cr - 1 / 8) < 0.05) crDisplay = "1/8";
 
     const headerTitle = outcome === "success" ? (targetToken.name || "Identified Creature") : "Unidentified Creature";
-    const targetImg = targetToken.document?.texture?.src 
-      || targetToken.texture?.src 
-      || targetToken.actor?.img 
+    const targetImg = targetToken.document?.texture?.src
+      || targetToken.texture?.src
+      || targetToken.actor?.img
       || "icons/svg/mystery-man.svg";
 
-    // 1. Lore Card (Visible to Player and GM)
     const playerCardHtml = `
       <div class="pf1 chat-card monster-id-card aeris-knowledge-card">
         <header class="card-header flexrow" style="display:flex; align-items:center; gap:8px; border-bottom:1px solid #747d8c; padding-bottom:4px; margin-bottom:6px;">
@@ -1007,34 +998,32 @@ const trueRes = rawRes.map(cleanElement).filter(Boolean);
     });
 
     if (game.user.isGM) {
-      new MonsterKnowledgeAuditDialog(gmPayload).render(true);
+      new MonsterKnowledgeAuditDialog(gmPayload).render({ force: true });
     }
   }
 }
 
-export class MonsterKnowledgeAuditDialog extends Application {
+export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
   constructor(payload, options = {}) {
     super(options);
     this.payload = payload;
   }
 
-  static get defaultOptions() {
-    return foundry.utils.mergeObject(super.defaultOptions, {
-      id: "pf1ar-monster-audit-popup",
+  static DEFAULT_OPTIONS = {
+    id: "pf1ar-monster-audit-popup",
+    window: {
       title: "Monster Identification Audit",
-      template: null,
+      icon: "fas fa-book-skull",
+      resizable: true
+    },
+    position: {
       width: 480,
-      height: "auto",
-      resizable: true,
-      classes: ["pf1ar-audit-window"]
-    });
-  }
+      height: "auto"
+    },
+    classes: ["pf1ar-audit-window"]
+  };
 
-  getData() {
-    return this.payload;
-  }
-
-  async _renderInner(data) {
+  async _renderHTML() {
     const { sourceActorName, targetTokenName, targetTokenImg, skillName, targetDc, crDisplay, outcome, margin, atoms } = this.payload;
     const statusColor = outcome === "success" ? "#27ae60" : outcome === "failure" ? "#f39c12" : "#c0392b";
 
@@ -1048,45 +1037,45 @@ export class MonsterKnowledgeAuditDialog extends Application {
       </div>
     `).join("");
 
-    const html = `
-      <div style="padding: 8px; font-family: var(--font-primary);">
-        <header style="display:flex; align-items:center; gap:10px; border-bottom:2px solid ${statusColor}; padding-bottom:6px; margin-bottom:8px;">
-          <img src="${targetTokenImg}" width="40" height="40" style="border-radius:4px; border:1px solid #777;" />
-          <div>
-            <h3 style="margin:0; font-size:1.15em;">${targetTokenName}</h3>
-            <span style="font-size:0.8em; color:#666;">CR ${crDisplay} | Tested by ${sourceActorName} (${skillName})</span>
-          </div>
-          <div style="margin-left:auto; text-align:right;">
-            <div style="font-weight:bold; font-size:0.9em; color:${statusColor};">${outcome.toUpperCase()}</div>
-            <div style="font-size:0.75em; color:#555;">DC ${targetDc} | Margin: ${margin >= 0 ? `+${margin}` : margin}</div>
-          </div>
-        </header>
-
-        <div style="max-height: 380px; overflow-y:auto; margin-bottom:10px; padding-right:4px;">
-          <strong style="font-size:0.85em; text-transform:uppercase; color:#333;">Recalled Traits Verification</strong>
-          ${rows || '<div style="color:#777; font-style:italic; padding:6px 0;">No knowledge recalled.</div>'}
+    const wrapper = document.createElement("div");
+    wrapper.style.cssText = "padding: 8px; font-family: var(--font-primary);";
+    wrapper.innerHTML = `
+      <header style="display:flex; align-items:center; gap:10px; border-bottom:2px solid ${statusColor}; padding-bottom:6px; margin-bottom:8px;">
+        <img src="${targetTokenImg}" width="40" height="40" style="border-radius:4px; border:1px solid #777;" />
+        <div>
+          <h3 style="margin:0; font-size:1.15em;">${targetTokenName}</h3>
+          <span style="font-size:0.8em; color:#666;">CR ${crDisplay} | Tested by ${sourceActorName} (${skillName})</span>
         </div>
-
-        <div style="display:flex; justify-content:flex-end; gap:6px; border-top:1px solid #ddd; padding-top:6px;">
-          <button type="button" class="btn-whisper-chat" style="font-size:0.8em; padding:4px 8px; cursor:pointer;">
-            <i class="fas fa-comment"></i> Log Audit to Chat
-          </button>
-          <button type="button" class="btn-close-audit" style="font-size:0.8em; padding:4px 8px; cursor:pointer;">
-            Close
-          </button>
+        <div style="margin-left:auto; text-align:right;">
+          <div style="font-weight:bold; font-size:0.9em; color:${statusColor};">${outcome.toUpperCase()}</div>
+          <div style="font-size:0.75em; color:#555;">DC ${targetDc} | Margin: ${margin >= 0 ? `+${margin}` : margin}</div>
         </div>
+      </header>
+
+      <div style="max-height: 380px; overflow-y:auto; margin-bottom:10px; padding-right:4px;">
+        <strong style="font-size:0.85em; text-transform:uppercase; color:#333;">Recalled Traits Verification</strong>
+        ${rows || '<div style="color:#777; font-style:italic; padding:6px 0;">No knowledge recalled.</div>'}
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:6px; border-top:1px solid #ddd; padding-top:6px;">
+        <button type="button" class="btn-whisper-chat" style="font-size:0.8em; padding:4px 8px; cursor:pointer;">
+          <i class="fas fa-comment"></i> Log Audit to Chat
+        </button>
+        <button type="button" class="btn-close-audit" style="font-size:0.8em; padding:4px 8px; cursor:pointer;">
+          Close
+        </button>
       </div>
     `;
-
-    return $(html);
+    return wrapper;
   }
 
-  activateListeners(html) {
-    super.activateListeners(html);
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
 
-    html.find('.btn-close-audit').click(() => this.close());
-
-    html.find('.btn-whisper-chat').click(async () => {
+  _onRender() {
+    this.element.querySelector(".btn-close-audit")?.addEventListener("click", () => this.close());
+    this.element.querySelector(".btn-whisper-chat")?.addEventListener("click", async () => {
       const { sourceActorName, targetTokenName, skillName, targetDc, crDisplay, outcome, margin, atoms } = this.payload;
       const statusColor = outcome === "success" ? "#27ae60" : outcome === "failure" ? "#f39c12" : "#c0392b";
 
@@ -1129,12 +1118,12 @@ Hooks.once("init", () => {
   MonsterKnowledgeEngine.registerSettings();
 });
 
-Hooks.on("createChatMessage", (message, options, userId) => {
+Hooks.on("createChatMessage", (message) => {
   if (!game.user.isGM) return;
   if (message.author?.id === game.user.id) return;
 
   const auditPayload = message.getFlag(MODULE_ID, "auditPayload");
   if (auditPayload) {
-    new MonsterKnowledgeAuditDialog(auditPayload).render(true);
+    new MonsterKnowledgeAuditDialog(auditPayload).render({ force: true });
   }
 });

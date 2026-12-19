@@ -23,7 +23,7 @@ jobs:
 
       # Zips the module files into a consistent release asset
       - name: Zip Files
-        run: zip -r module.zip module.json lang/ scripts/ styles/ templates/ README.md
+        run: zip -r module.zip module.json lang/ scripts/ styles/ README.md
 
       # Publishes to GitHub Releases
       - name: Publish to GitHub Releases
