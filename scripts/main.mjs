@@ -5,7 +5,30 @@ import { AerisFloatingHud } from "./hud.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 
-// ─── INIT: CONFIG & SETTINGS ───────────────────────────────────────────────
+/**
+ * Safely assigns a property without throwing if a PF1e v12 DataModel
+ * defines it as a read-only getter.
+ */
+function safeSet(obj, prop, value) {
+  if (!obj || typeof obj !== "object") return;
+  try {
+    let proto = obj;
+    while (proto && proto !== Object.prototype) {
+      const desc = Object.getOwnPropertyDescriptor(proto, prop);
+      if (desc) {
+        if (desc.get && !desc.set) return;
+        if ("writable" in desc && !desc.writable) return;
+        break;
+      }
+      proto = Object.getPrototypeOf(proto);
+    }
+    obj[prop] = value;
+  } catch (e) {
+    // Ignore read-only DataModel properties
+  }
+}
+
+// ─── INIT: CONFIG, SETTINGS & STYLES ───────────────────────────────────────
 
 Hooks.once("init", () => {
   if (game.system?.id !== "pf1") return;
@@ -150,10 +173,6 @@ Hooks.once("init", () => {
   document.head.appendChild(aerisStyles);
 });
 
-Hooks.on("pf1RegisterConditions", () => {
-  apply10xConditionRegistry();
-});
-
 // ─── ITEM SHEET INJECTOR (v14 NATIVE DOM) ─────────────────────────────────
 
 function _injectItemSheet10xControls(app, html) {
@@ -184,7 +203,9 @@ function _injectItemSheet10xControls(app, html) {
     el.setAttribute("data-dtype", "Number");
   });
 
-  const target = root.querySelector('.tab[data-tab="advanced"]') || root.querySelector(".sheet-body") || root.querySelector("section.window-content");
+  const target = root.querySelector('.tab[data-tab="advanced"]')
+    || root.querySelector(".sheet-body")
+    || root.querySelector("section.window-content");
   if (!target) return;
 
   const wrapper = document.createElement("div");
@@ -238,6 +259,7 @@ function _injectItemSheet10xControls(app, html) {
 
 Hooks.on("renderItemSheet", _injectItemSheet10xControls);
 Hooks.on("renderItemSheetV2", _injectItemSheet10xControls);
+Hooks.on("renderItemSheetPF", _injectItemSheet10xControls);
 
 // ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
 
@@ -245,7 +267,7 @@ Hooks.once("ready", () => {
   if (game.system?.id !== "pf1") return;
 
   if (typeof libWrapper === "undefined") {
-    ui.notifications.error("Aeris 10x Engine requires the 'libWrapper' module to be enabled!");
+    ui.notifications.error("PF1e D200 Master requires the 'libWrapper' module to be enabled!");
   }
 
   if (game.settings.get(MODULE_ID, "enable10xGranularity") && pf1.config) {
@@ -257,7 +279,7 @@ Hooks.once("ready", () => {
   game.aeris.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
   game.aeris.identifyMonster = (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token);
   game.aeris.GranularForgeApp = GranularForgeApp;
-  game.aeris.openForge = () => new GranularForgeApp().render(true);
+  game.aeris.openForge = () => new GranularForgeApp().render({ force: true });
 
   AerisFloatingHud.init();
   game.aeris.hud = AerisFloatingHud;
@@ -272,7 +294,7 @@ Hooks.once("ready", () => {
       const targetActor = actor || canvas.tokens.controlled[0]?.actor || game.user.character;
       if (!targetActor) return ui.notifications.warn("Please select a character token to open the workshop.");
       const { PlayerWorkshopApp } = await import("./player-workshop.mjs");
-      new PlayerWorkshopApp(targetActor, { discipline: targetDiscipline }).render(true);
+      new PlayerWorkshopApp(targetActor, { discipline: targetDiscipline }).render({ force: true });
     };
   }
 });
@@ -284,18 +306,42 @@ Hooks.once("init", () => {
 
   const EXCLUDE_TAG_REGEX = /\b(str|dex|con|int|wis|cha|strength|dexterity|constitution|intelligence|wisdom|charisma|bab|base attack bonus|ranks|rank|skill ranks|acp|armor check penalty|nomulti|nm|nomulti:sheet|nosheet|nmsheet|nms|nomulti:card|nocard|nmcard|nmc|sc|scaled|_pf1arscaled)\b/i;
 
-  // 1. Roll Evaluation Hook
+  // 1. Roll Evaluation Hook (d200 scaling, Ghost-Crit & Fumble protection)
   libWrapper.register(MODULE_ID, "Roll.prototype._evaluate", async function (wrapped, ...args) {
-    if (game.settings.get(MODULE_ID, "enable10xGranularity")) {
+    const is10x = game.settings.get(MODULE_ID, "enable10xGranularity");
+    let customFumble = 10;
+
+    if (is10x) {
       const itemData = this.data?.item || this.options?.item || (this.data?.flags ? this.data : null);
       const skipCardScaling = itemData?.flags?.[MODULE_ID]?.disable10x === true || itemData?.flags?.[MODULE_ID]?.disable10xCard === true;
+
+      if (itemData?.flags?.[MODULE_ID]?.fumbleRange !== undefined) {
+        customFumble = Number(itemData.flags[MODULE_ID].fumbleRange);
+      }
+
+      if (!skipCardScaling) {
+        this.options = this.options || {};
+        if (this.options.critical !== undefined && this.options.critical > 0 && this.options.critical <= 20) {
+          this.options.critical = (this.options.critical * 10) - 9;
+        }
+        if (this.options.fumble !== undefined && this.options.fumble > 0 && this.options.fumble <= 20) {
+          this.options.fumble = customFumble;
+        }
+      }
 
       for (let i = 0; i < this.terms.length; i++) {
         const term = this.terms[i];
         if (!term.options) term.options = {};
 
         if (term.faces && term.faces <= 20 && !term.options._pf1arScaled) {
-          if (!skipCardScaling) term.faces *= 10;
+          if (!skipCardScaling) {
+            const isD20 = term.faces === 20;
+            term.faces *= 10;
+            if (isD20) {
+              if (this.options.critical === undefined) this.options.critical = 191;
+              if (this.options.fumble === undefined) this.options.fumble = customFumble;
+            }
+          }
           term.options._pf1arScaled = true;
         }
 
@@ -330,15 +376,7 @@ Hooks.once("init", () => {
 
     const evaluatedRoll = await wrapped(...args);
 
-    if (game.settings.get(MODULE_ID, "enable10xGranularity")) {
-      let customFumble = 10;
-      try {
-        const itemData = this.data?.item || this.options?.item || (this.data?.flags ? this.data : null);
-        if (itemData?.flags?.[MODULE_ID]?.fumbleRange !== undefined) {
-          customFumble = Number(itemData.flags[MODULE_ID].fumbleRange);
-        }
-      } catch (e) {}
-
+    if (is10x) {
       for (const term of this.terms) {
         if (term.faces === 200 && term.results) {
           for (const res of term.results) {
@@ -351,7 +389,7 @@ Hooks.once("init", () => {
     return evaluatedRoll;
   }, "WRAPPER");
 
-  // 2. Base Item Data Hook (PF1e v12 Object-safe actions & changes)
+  // 2. Base Item Data Hook (PF1e v12 Object-safe actions, read-only getter safe)
   libWrapper.register(MODULE_ID, "CONFIG.Item.documentClass.prototype.prepareBaseData", function (wrapped, ...args) {
     wrapped(...args);
 
@@ -413,23 +451,22 @@ Hooks.once("init", () => {
     const isAlreadyScaled = this.getFlag(MODULE_ID, "is10xScaled");
     if (!isAlreadyScaled) {
       if (this.system?.armor) {
-        if (this._source?.system?.armor?.value !== undefined) this.system.armor.value = Number(this._source.system.armor.value) * 10;
-        if (this._source?.system?.armor?.acp !== undefined) this.system.armor.acp = Number(this._source.system.armor.acp) * 10;
+        if (this._source?.system?.armor?.value !== undefined) safeSet(this.system.armor, "value", Number(this._source.system.armor.value) * 10);
+        if (this._source?.system?.armor?.acp !== undefined) safeSet(this.system.armor, "acp", Number(this._source.system.armor.acp) * 10);
       }
       if (this.system?.enh !== undefined && this._source?.system?.enh !== undefined) {
-        this.system.enh = Number(this._source.system.enh) * 10;
+        safeSet(this.system, "enh", Number(this._source.system.enh) * 10);
       }
       if (this.system?.hp && this._source?.system?.hp?.base !== undefined) {
         const rawHpBase = Number(this._source.system.hp.base);
-        if (!isNaN(rawHpBase)) this.system.hp.base = rawHpBase * 10;
+        if (!isNaN(rawHpBase)) safeSet(this.system.hp, "base", rawHpBase * 10);
       }
       if (this._source?.system?.hardness !== undefined) {
         const rawHardness = Number(this._source.system.hardness);
-        if (!isNaN(rawHardness)) this.system.hardness = rawHardness * 10;
+        if (!isNaN(rawHardness)) safeSet(this.system, "hardness", rawHardness * 10);
       }
     }
 
-    // Object- & Array-safe Changes iteration
     if (this.system?.changes) {
       const changeEntries = Array.isArray(this.system.changes)
         ? this.system.changes.map((c, i) => [i, c])
@@ -437,13 +474,12 @@ Hooks.once("init", () => {
       for (const [key, change] of changeEntries) {
         const rawFormula = this._source?.system?.changes?.[key]?.formula ?? change?.formula;
         if (rawFormula && !change._pf1arScaled) {
-          change.formula = scaleCL(String(rawFormula));
+          safeSet(change, "formula", scaleCL(String(rawFormula)));
           change._pf1arScaled = true;
         }
       }
     }
 
-    // Object- & Array-safe Actions iteration (PF1e v12 uses Object)
     if (this.system?.actions && this._source?.system?.actions) {
       const actionEntries = Array.isArray(this.system.actions)
         ? this.system.actions.map((a, i) => [i, a])
@@ -456,7 +492,7 @@ Hooks.once("init", () => {
         if (srcAction && Array.isArray(action.damage?.parts)) {
           action.damage.parts.forEach((part, j) => {
             const srcFormula = srcAction.damage?.parts?.[j]?.formula;
-            if (srcFormula) part.formula = scaleCL(String(srcFormula));
+            if (srcFormula) safeSet(part, "formula", scaleCL(String(srcFormula)));
           });
         }
 
@@ -464,19 +500,16 @@ Hooks.once("init", () => {
           action.ability = action.ability || {};
           let cRange = action.ability.critRange ?? action.critRange;
           if (cRange === undefined || cRange === null || cRange === "") {
-            action.ability.critRange = 191;
-            action.critRange = 191;
+            safeSet(action.ability, "critRange", 191);
           } else {
             cRange = Number(cRange);
             if (!isNaN(cRange)) {
               const scaled = (cRange > 0 && cRange <= 20) ? (cRange * 10) - 9 : cRange;
-              action.ability.critRange = scaled;
-              action.critRange = scaled;
+              safeSet(action.ability, "critRange", scaled);
             }
-            if (action.flags?.[MODULE_ID]?.critMult !== undefined) {
-              action.critMult = action.flags[MODULE_ID].critMult;
-              action.ability.critMult = action.flags[MODULE_ID].critMult;
-            }
+          }
+          if (action.flags?.[MODULE_ID]?.critMult !== undefined) {
+            safeSet(action.ability, "critMult", action.flags[MODULE_ID].critMult);
           }
         }
       }
@@ -491,23 +524,23 @@ Hooks.once("init", () => {
     if (this.getFlag(MODULE_ID, "disable10x") || this.getFlag(MODULE_ID, "disable10xSheet")) return;
 
     if (this.system?.armor) {
-      if (this._source?.system?.armor?.value != null) this.system.armor.value = Number(this._source.system.armor.value) * 10;
-      if (this._source?.system?.armor?.acp != null) this.system.armor.acp = Number(this._source.system.armor.acp) * 10;
+      if (this._source?.system?.armor?.value != null) safeSet(this.system.armor, "value", Number(this._source.system.armor.value) * 10);
+      if (this._source?.system?.armor?.acp != null) safeSet(this.system.armor, "acp", Number(this._source.system.armor.acp) * 10);
       if (this._source?.system?.armor?.dex != null) {
         const d = Number(this._source.system.armor.dex);
-        if (!isNaN(d) && Math.abs(d) < 10) this.system.armor.dex = d * 10;
+        if (!isNaN(d) && Math.abs(d) < 10) safeSet(this.system.armor, "dex", d * 10);
       }
     }
 
     if (this._source?.system?.enh != null || this.system?.enh != null) {
       const rawEnh = Number(this._source?.system?.enh ?? this.system.enh);
-      if (!isNaN(rawEnh) && rawEnh !== 0 && Math.abs(rawEnh) < 10) this.system.enh = rawEnh * 10;
+      if (!isNaN(rawEnh) && rawEnh !== 0 && Math.abs(rawEnh) < 10) safeSet(this.system, "enh", rawEnh * 10);
     }
 
     if (this.system?.armor && typeof this.system.armor.value === "number") {
       const enhVal = Number(this.system.enh) || 0;
-      if (this.system.armor.ac !== undefined) this.system.armor.ac = this.system.armor.value + enhVal;
-      if (this.system.armor.total !== undefined) this.system.armor.total = this.system.armor.value + enhVal;
+      if (this.system.armor.ac !== undefined) safeSet(this.system.armor, "ac", this.system.armor.value + enhVal);
+      if (this.system.armor.total !== undefined) safeSet(this.system.armor, "total", this.system.armor.value + enhVal);
     }
   }, "WRAPPER");
 
@@ -544,16 +577,18 @@ Hooks.once("init", () => {
     if (this.system.attributes?.ac) {
       ["normal", "touch", "flatFooted"].forEach(type => {
         if (this.system.attributes.ac[type]?.total !== undefined) {
-          this.system.attributes.ac[type].total += 90;
+          safeSet(this.system.attributes.ac[type], "total", this.system.attributes.ac[type].total + 90);
         }
       });
     }
 
     if (this.system.attributes?.maxDexBonus != null) {
       const mdb = Number(this.system.attributes.maxDexBonus);
-      if (!isNaN(mdb) && Math.abs(mdb) < 10) this.system.attributes.maxDexBonus = mdb * 10;
+      if (!isNaN(mdb) && Math.abs(mdb) < 10) safeSet(this.system.attributes, "maxDexBonus", mdb * 10);
     }
 
+    // BAB Calculation (synced to both total & value if writable)
+    let finalBab = null;
     if (game.settings.get(MODULE_ID, "enableFractionalProgression")) {
       let granularBab = 0;
       for (const item of this.items) {
@@ -565,9 +600,14 @@ Hooks.once("init", () => {
           else if (btype === "low") granularBab += lvl * 5;
         }
       }
-      if (this.system.attributes?.bab) this.system.attributes.bab.total = Math.floor(granularBab);
+      finalBab = Math.floor(granularBab);
     } else if (this.system.attributes?.bab?.total !== undefined) {
-      this.system.attributes.bab.total *= 10;
+      finalBab = this.system.attributes.bab.total * 10;
+    }
+
+    if (finalBab !== null && this.system.attributes?.bab) {
+      safeSet(this.system.attributes.bab, "total", finalBab);
+      if (this.system.attributes.bab.value !== undefined) safeSet(this.system.attributes.bab, "value", finalBab);
     }
 
     if (this.system.attributes?.encumbrance && this.system.abilities?.str?.total) {
@@ -581,15 +621,31 @@ Hooks.once("init", () => {
         heavy = base * Math.pow(4, Math.floor(effStr / 10) - 1);
       }
       heavy = Math.floor(heavy * carryMult * 10);
-      Object.assign(this.system.attributes.encumbrance, {
-        light: Math.floor(heavy / 3),
-        medium: Math.floor((heavy * 2) / 3),
-        heavy,
-        lift: heavy,
-        heavyLift: heavy * 2,
-        drag: heavy * 5
-      });
+      const enc = this.system.attributes.encumbrance;
+      safeSet(enc, "light", Math.floor(heavy / 3));
+      safeSet(enc, "medium", Math.floor((heavy * 2) / 3));
+      safeSet(enc, "heavy", heavy);
+      safeSet(enc, "lift", heavy);
+      safeSet(enc, "heavyLift", heavy * 2);
+      safeSet(enc, "drag", heavy * 5);
     }
+  }, "WRAPPER");
+
+  // 7. Actor Roll Data Sync (Ensures attack rolls & tooltips read scaled BAB/AC)
+  libWrapper.register(MODULE_ID, "CONFIG.Actor.documentClass.prototype.getRollData", function (wrapped, ...args) {
+    const rollData = wrapped(...args);
+    if (game.system.id === "pf1" && game.settings.get(MODULE_ID, "enable10xGranularity") && rollData?.attributes) {
+      const scaledBab = this.system?.attributes?.bab?.total;
+      if (typeof scaledBab === "number" && rollData.attributes.bab) {
+        if (typeof rollData.attributes.bab === "object") {
+          rollData.attributes.bab.total = scaledBab;
+          if (rollData.attributes.bab.value !== undefined) rollData.attributes.bab.value = scaledBab;
+        } else {
+          rollData.attributes.bab = scaledBab;
+        }
+      }
+    }
+    return rollData;
   }, "WRAPPER");
 });
 
@@ -665,7 +721,7 @@ Hooks.on("renderChatMessageHTML", (message, html) => {
         }
       }
     } catch (e) {
-      console.warn("Aeris 10x Engine: Failed to decode chat card roll data.", e);
+      console.warn("PF1e D200 Master: Failed to decode chat card roll data.", e);
     }
   });
 
