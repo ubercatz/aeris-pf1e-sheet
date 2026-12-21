@@ -980,7 +980,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     const suppliesGridHtml = data.suppliesGrid.length > 0 ? data.suppliesGrid.map(s => `
       <div class="aeris-supply-chip">
-        <img src="${s.img}" width="22" height="22" loading="lazy" decoding="async" style="border-radius:3px;" />
+        <img src="${s.img}" width="22" height="22" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg';" style="border-radius:3px;" />
         <span style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${s.name}">${s.name}</span>
         <span class="aeris-price-badge">×${s.quantity}</span>
       </div>

@@ -178,7 +178,7 @@ export const LEVEL_LOOT_TIERS = {
 };
 
 export const GEMSTONE_DATA = [
-  { name: "Banded Agate", basePrice: 10, weight: 0.1, img: "icons/commodities/gems/gem-rough-grey.webp" },
+  { name: "Banded Agate", basePrice: 10, weight: 0.1, img: "icons/commodities/gems/gem-faceted-round-white.webp" },
   { name: "Tiger Eye", basePrice: 10, weight: 0.1, img: "icons/commodities/gems/gem-rough-cushion-yellow.webp" },
   { name: "Bloodstone", basePrice: 50, weight: 0.1, img: "icons/commodities/gems/gem-rough-oval-red.webp" },
   { name: "Moonstone", basePrice: 50, weight: 0.1, img: "icons/commodities/gems/gem-faceted-round-white.webp" },
@@ -188,7 +188,7 @@ export const GEMSTONE_DATA = [
   { name: "Freshwater Pearl", basePrice: 100, weight: 0.1, img: "icons/commodities/gems/gem-faceted-round-white.webp" },
   { name: "Alexandrite", basePrice: 500, weight: 0.1, img: "icons/commodities/gems/gem-faceted-radiant-teal.webp" },
   { name: "Black Pearl", basePrice: 500, weight: 0.1, img: "icons/commodities/gems/pearl-black.webp" },
-  { name: "Deep Blue Sapphire", basePrice: 1000, weight: 0.1, img: "icons/commodities/gems/gem-faceted-cushion-blue.webp" },
+  { name: "Deep Blue Sapphire", basePrice: 1000, weight: 0.1, img: "icons/commodities/gems/gem-faceted-radiant-blue.webp" },
   { name: "Fiery Ruby", basePrice: 1000, weight: 0.1, img: "icons/commodities/gems/gem-rough-oval-red.webp" },
   { name: "Flawless Emerald", basePrice: 1000, weight: 0.1, img: "icons/commodities/gems/gem-rough-emerald-green.webp" },
   { name: "Brilliant Diamond", basePrice: 5000, weight: 0.1, img: "icons/commodities/gems/gem-faceted-round-white.webp" },
@@ -212,7 +212,7 @@ export const ALL_MAGICAL_CATALYSTS = [
   { name: "Arcane Residue", price: 50, weight: 0.1, img: "icons/commodities/materials/dust-fine-blue.webp" },
   { name: "Ruby", price: 500, weight: 0.1, img: "icons/commodities/gems/gem-rough-oval-red.webp" },
   { name: "Flame Essence", price: 500, weight: 0.2, img: "icons/commodities/materials/liquid-amber.webp" },
-  { name: "Sapphire", price: 500, weight: 0.1, img: "icons/commodities/gems/gem-faceted-cushion-blue.webp" },
+  { name: "Sapphire", price: 500, weight: 0.1, img: "icons/commodities/gems/gem-faceted-radiant-blue.webp" },
   { name: "Glacial Shard", price: 500, weight: 0.5, img: "icons/commodities/materials/shard-glass-blue.webp" },
   { name: "Topaz", price: 500, weight: 0.1, img: "icons/commodities/gems/gem-rough-cushion-yellow.webp" },
   { name: "Storm Quartz", price: 500, weight: 0.2, img: "icons/commodities/gems/gem-rough-crystals-yellow.webp" },

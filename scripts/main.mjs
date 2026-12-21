@@ -297,6 +297,16 @@ Hooks.once("init", () => {
 
   apply10xConfig();
 
+  // Ensure Cloudflare/browsers never serve a stale cached aeris-pf1e.css
+  const modVersion = game.modules.get(MODULE_ID)?.version || Date.now();
+  if (!document.getElementById("aeris-pf1e-css-fresh")) {
+    const cssLink = document.createElement("link");
+    cssLink.id = "aeris-pf1e-css-fresh";
+    cssLink.rel = "stylesheet";
+    cssLink.href = `modules/${MODULE_ID}/styles/aeris-pf1e.css?v=${encodeURIComponent(modVersion)}`;
+    document.head.appendChild(cssLink);
+  }
+
   // Inject Chat Card & Anti-Tamper CSS
   const aerisStyles = document.createElement("style");
   aerisStyles.innerHTML = `

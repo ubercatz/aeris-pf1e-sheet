@@ -632,9 +632,9 @@ export class GranularForgeApp extends ApplicationV2 {
                   <div><strong>Max Dex:</strong> +${data.generated.system.armor.dex ?? "∞"} &nbsp;|&nbsp; <strong>Spell Failure:</strong> ${data.generated.system.armor.spellFailure ?? 0}%</div>
                 ` : `
                   <div><strong>Damage:</strong> ${genFirstAction?.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
-                  <div><strong>Crit Threat:</strong> ${genFirstAction?.critRange}+ (×${genFirstAction?.critMult})</div>
+                  <div><strong>Crit Threat:</strong> ${genFirstAction?.ability?.critRange ?? genFirstAction?.critRange ?? 191}+ (×${genFirstAction?.ability?.critMult ?? genFirstAction?.critMult ?? 2})</div>
                 `}
-                <div><strong>Hardness:</strong> ${data.generated.system.hardness} &nbsp;|&nbsp; <strong>HP:</strong> ${data.generated.system.hp?.max}</div>
+                <div><strong>Hardness:</strong> ${data.generated.system.hardness ?? 0} &nbsp;|&nbsp; <strong>HP:</strong> ${data.generated.system.hp?.max ?? data.generated.system.hp?.base ?? data.generated.system.hp?.value ?? 0}</div>
                 <div><strong>Weight:</strong> ${data.generated.system.weight?.value ?? 0} lbs &nbsp;|&nbsp; <strong>Qty:</strong> ${data.generated.system.quantity ?? 1}</div>
                 <div><strong>Enhancement:</strong> +${data.generated.system.enh || 0}</div>
               </div>

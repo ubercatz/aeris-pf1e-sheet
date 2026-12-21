@@ -29,30 +29,23 @@ export function getItemPrice(item) {
   if (!item) return 0;
   if (typeof item._priceGp === "number") return item._priceGp;
 
-  if (typeof item.getValue === "function") {
-    try {
-      const val = item.getValue({ single: true });
-      if (typeof val === "number" && !Number.isNaN(val)) return val;
-    } catch (e) {
-      // Fallback to raw system.price inspection
-    }
-  }
-
+  const unitMult = { pp: 10, gp: 1, sp: 0.1, cp: 0.01 };
   const p = item?.system?.price;
   if (typeof p === "number") return Number.isNaN(p) ? 0 : p;
   if (p && typeof p === "object") {
     const base = Number(p.base ?? p.value ?? p.total ?? 0);
     if (Number.isNaN(base)) return 0;
-    const unit = p.unit;
-    if (unit && unit !== "gp" && typeof pf1?.utils?.currency?.merge === "function") {
-      try {
-        const converted = Number(pf1.utils.currency.merge({ [unit]: base }));
-        if (!Number.isNaN(converted)) return converted;
-      } catch (e) {
-        // Ignore unit conversion errors and return base
-      }
+    const mult = unitMult[String(p.unit || "gp").toLowerCase()] ?? 1;
+    return base * mult;
+  }
+
+  if (typeof item.getValue === "function") {
+    try {
+      const val = item.getValue({ sellValue: 1, single: true });
+      if (typeof val === "number" && !Number.isNaN(val)) return val;
+    } catch (e) {
+      // Ignore fallback errors
     }
-    return base;
   }
 
   const parsed = Number(p);
