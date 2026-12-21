@@ -206,17 +206,36 @@ export const WORKBENCH_STATION_RULES = {
   }
 };
 
+const TOOL_TIER_RANKS = {
+  none: 0,
+  missing: 0,
+  standard: 1,
+  masterwork: 2,
+  magic: 3
+};
+
 /**
- * Evaluates whether the actor carries a valid tool for `tradeType`,
- * returning the highest tier owned (Standard, Masterwork +20, Magical +50 & 1.25x speed).
+ * Evaluates whether the actor carries a valid tool for `tradeType` meeting `requiredTier`
+ * ("none" | "standard" | "masterwork" | "magic"), returning the highest tier owned.
  */
-export function evaluateActorTradeTool(actor, tradeType) {
+export function evaluateActorTradeTool(actor, tradeType, requiredTier = "standard") {
   const req = TRADE_TOOL_REQUIREMENTS[tradeType];
+  const minRank = TOOL_TIER_RANKS[requiredTier] ?? 1;
+
+  const formatRequiredName = () => {
+    if (!req || minRank <= 0) return "None";
+    if (minRank === 3) return `Runeforged ${req.toolName}`;
+    if (minRank === 2) return `Masterwork ${req.toolName}`;
+    return req.toolName;
+  };
+
   if (!req) {
     return {
       required: false,
+      requiredTier: "none",
       satisfied: true,
       toolName: "None",
+      requiredToolLabel: "None",
       matchedItem: null,
       tier: "none",
       checkBonus: 0,
@@ -260,6 +279,7 @@ export function evaluateActorTradeTool(actor, tradeType) {
       bestRank = tierRank;
       best = {
         item,
+        tierRank,
         tier: isMagic ? "magic" : isMasterwork ? "masterwork" : "standard",
         checkBonus: isMagic ? 50 : isMasterwork ? 20 : 0,
         speedMult: isMagic ? 1.25 : 1.0
@@ -269,9 +289,11 @@ export function evaluateActorTradeTool(actor, tradeType) {
 
   if (!best) {
     return {
-      required: true,
-      satisfied: false,
+      required: minRank > 0,
+      requiredTier,
+      satisfied: minRank === 0,
       toolName: req.toolName,
+      requiredToolLabel: formatRequiredName(),
       matchedItem: null,
       tier: "missing",
       checkBonus: 0,
@@ -279,14 +301,330 @@ export function evaluateActorTradeTool(actor, tradeType) {
     };
   }
 
+  const meetsTier = best.tierRank >= minRank;
   return {
-    required: true,
-    satisfied: true,
+    required: minRank > 0,
+    requiredTier,
+    satisfied: meetsTier,
+    tierInsufficient: !meetsTier,
     toolName: req.toolName,
+    requiredToolLabel: formatRequiredName(),
     matchedItem: best.item,
     tier: best.tier,
     checkBonus: best.checkBonus,
     speedMult: best.speedMult
+  };
+}
+
+/**
+ * Generates craftable Standard, Masterwork, and Runeforged tool blueprints
+ * for a discipline so every Craft / Profession can craft and upgrade its own tools.
+ * No catch-22: Standard tools require NO tool; Masterwork tools require only a Standard tool
+ * (with a tougher DC & refined stock); Runeforged tools require a Masterwork tool.
+ */
+export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) {
+  const tradeKeys = [];
+  if (disciplineType === "general") {
+    for (const k of Object.keys(TRADE_TOOL_REQUIREMENTS)) {
+      if (k !== "magic") tradeKeys.push(k);
+    }
+    tradeKeys.push("magic");
+  } else if (TRADE_TOOL_REQUIREMENTS[disciplineType]) {
+    tradeKeys.push(disciplineType);
+    // Allow technical/metal/alchemical trades to craft Arcane Etchers as well
+    if (["blacksmith", "weapon", "jewelry", "traps", "alchemy", "scribe"].includes(disciplineType)) {
+      tradeKeys.push("magic");
+    }
+  }
+
+  const metalTrades = new Set(["blacksmith", "weapon", "armor", "firearm", "traps", "magic"]);
+  const woodTrades = new Set(["bow", "carpentry"]);
+  const leatherTrades = new Set(["leather", "clothing"]);
+
+  const blueprints = [];
+  for (const tradeKey of tradeKeys) {
+    const def = TRADE_TOOL_REQUIREMENTS[tradeKey];
+    if (!def) continue;
+
+    const baseGp = def.basePrice || 15;
+    const mwkGp = baseGp + 150;
+    const magicGp = Math.max(1200, (baseGp + 55) * 20);
+
+    const makeIngredients = (tier) => {
+      const isRef = tier !== "standard";
+      const list = [];
+      if (tradeKey === "magic") {
+        list.push({
+          label: isRef ? "Refined Steel Ingot" : "Steel Ingot",
+          pattern: isRef ? /refined.*(steel|iron|metal|ingot)/i : /(steel|iron|metal|ingot)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 1.5
+        });
+        list.push({
+          label: "Quartz / Crystal / Glass",
+          pattern: /(quartz|crystal|glass|gem|lens|prism)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 0.5
+        });
+      } else if (metalTrades.has(tradeKey)) {
+        list.push({
+          label: isRef ? "Refined Steel Ingot" : "Steel Ingot",
+          pattern: isRef ? /refined.*(steel|iron|metal|ingot)/i : /(steel|iron|metal|ingot)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 2.0
+        });
+        list.push({
+          label: isRef ? "Refined Crafting Timber" : "Crafting Timber / Wood",
+          pattern: isRef ? /refined.*(wood|timber|lumber|haft)/i : /(wood|timber|lumber|haft)/i,
+          qty: 1,
+          unitWeight: 1.5
+        });
+      } else if (woodTrades.has(tradeKey)) {
+        list.push({
+          label: isRef ? "Refined Crafting Timber" : "Crafting Timber / Wood",
+          pattern: isRef ? /refined.*(wood|timber|lumber|haft)/i : /(wood|timber|lumber|haft)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 2.0
+        });
+        list.push({
+          label: isRef ? "Refined Steel Ingot" : "Steel Ingot / Metal",
+          pattern: isRef ? /refined.*(steel|iron|metal|ingot)/i : /(steel|iron|metal|ingot|scrap)/i,
+          qty: 1,
+          unitWeight: 1.0
+        });
+      } else if (leatherTrades.has(tradeKey)) {
+        list.push({
+          label: isRef ? "Refined Treated Leather" : "Treated Leather / Cloth",
+          pattern: isRef ? /refined.*(leather|hide|cloth|silk)/i : /(leather|hide|pelt|cloth|linen|silk|thread)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 1.0
+        });
+        list.push({
+          label: "Steel Ingot / Needle Fittings",
+          pattern: /(steel|iron|metal|ingot|mechanism|scrap|needle)/i,
+          qty: 1,
+          unitWeight: 0.5
+        });
+      } else {
+        // Alchemy, Poison, Jewelry, Scribe, Cooking
+        list.push({
+          label: isRef ? "Refined Steel Ingot / Brass Fittings" : "Metal / Mechanical Fittings",
+          pattern: isRef ? /refined.*(steel|iron|metal|ingot)/i : /(steel|iron|metal|ingot|mechanism|scrap|brass|glass|vial)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 1.0
+        });
+        list.push({
+          label: "Glass / Reagent / Trade Stock",
+          pattern: /(glass|crystal|quartz|reagent|herb|wood|timber|leather|ink|clay|salt)/i,
+          qty: isRef ? 2 : 1,
+          unitWeight: 0.5
+        });
+      }
+
+      if (tier === "magic") {
+        list.push({
+          label: "Arcane Residue",
+          pattern: /(arcane residue|enchanting dust|arcane dust)/i,
+          qty: 4,
+          unitWeight: 0.1
+        });
+      }
+      return list;
+    };
+
+    const pushToolBp = ({ idSuffix, name, toolTier, requiredToolTier, dc, targetPrice, weight, minRanks }) => {
+      if (actorRank < minRanks) return;
+      blueprints.push({
+        _id: `tool_${tradeKey}_${idSuffix}`,
+        name: `🔧 ${name}`,
+        _searchName: `🔧 ${name} tool kit ${tradeKey}`.toLowerCase(),
+        _priceGp: targetPrice,
+        img: def.img,
+        isToolBlueprint: true,
+        toolTradeKey: tradeKey,
+        toolTier,
+        requiredToolTier,
+        toolDisplayName: name,
+        toolDesc: def.desc,
+        toolIngredients: makeIngredients(toolTier),
+        dc,
+        computedDc: dc,
+        targetPrice,
+        weight,
+        system: {
+          price: { base: targetPrice, unit: "gp" },
+          weight: { value: weight }
+        }
+      });
+    };
+
+    // 1. Standard Tool: No tool required to craft (bootstrappable!)
+    pushToolBp({
+      idSuffix: "standard",
+      name: def.toolName,
+      toolTier: "standard",
+      requiredToolTier: "none",
+      dc: tradeKey === "magic" ? 150 : 130,
+      targetPrice: baseGp,
+      weight: def.weight,
+      minRanks: tradeKey === "magic" ? 20 : 0
+    });
+
+    // 2. Masterwork Tool: Requires ONLY a Standard Tool (NOT Masterwork!), tougher DC & refined stock
+    pushToolBp({
+      idSuffix: "masterwork",
+      name: `Masterwork ${def.toolName}`,
+      toolTier: "masterwork",
+      requiredToolTier: "standard",
+      dc: tradeKey === "magic" ? 205 : 185,
+      targetPrice: mwkGp,
+      weight: def.weight,
+      minRanks: tradeKey === "magic" ? 30 : 10
+    });
+
+    // 3. Runeforged Tool: Requires Masterwork Tool + Arcane Residue + high skill
+    pushToolBp({
+      idSuffix: "magic",
+      name: `Runeforged ${def.toolName}`,
+      toolTier: "magic",
+      requiredToolTier: "masterwork",
+      dc: 245,
+      targetPrice: magicGp,
+      weight: Math.max(0.5, Number((def.weight * 0.5).toFixed(1))),
+      minRanks: 50
+    });
+  }
+
+  return blueprints;
+}
+
+/**
+ * Automatically detects Pathfinder 1e crafting feats, class features, and traits on an actor
+ * and converts them into balanced, capped 10x D200 Workshop bonuses (preventing runaway stacking).
+ */
+export function evaluateActorCraftingAbilities(actor, tradeType = "general", isMagic = false) {
+  const items = actor?.items?.contents || [];
+  const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
+  const names = items
+    .filter(i => featLikeTypes.has(i.type) || i.type === "equipment" || i.type === "loot")
+    .map(i => ({ name: String(i.name || ""), type: i.type }));
+
+  const has = (regex) => names.some(n => regex.test(n.name));
+
+  const active = [];
+  let checkBonus = 0;
+  let speedBonusAdd = 0; // Additive speed bonus, capped at +1.50 (total max 2.50x from abilities)
+  let goldDiscount = 0;  // Capped at 15% max (0.15)
+  let extraStrikes = 0;  // Capped at +2
+  let boonRangeBonus = 0; // Widens Nat Boon threshold (e.g., 191 -> 186), capped at 10
+  let backlashReduction = 0;
+  let unlocksMagicCrafting = false;
+
+  const isAlchemy = tradeType === "alchemy" || tradeType === "poison";
+  const isMetal = ["blacksmith", "weapon", "armor"].includes(tradeType);
+
+  // Alchemist class features & feats
+  if (isAlchemy) {
+    if (has(/\binstant\s*alchemy\b/i)) {
+      speedBonusAdd += 0.65;
+      boonRangeBonus += 5;
+      active.push("Instant Alchemy (+0.65× speed, Boon 186+)");
+    } else if (has(/\bswift\s*alchemy\b/i)) {
+      speedBonusAdd += 0.35;
+      active.push("Swift Alchemy (+0.35× speed)");
+    }
+    if (has(/\bmaster\s*alchemist\b/i)) {
+      checkBonus += 20;
+      speedBonusAdd += 0.50;
+      boonRangeBonus += 5;
+      active.push("Master Alchemist (+20, +0.50× speed)");
+    } else if (has(/\balchemist\b/i) && items.some(i => i.type === "class" && /\balchemist\b/i.test(i.name))) {
+      speedBonusAdd += 0.15;
+      active.push("Alchemist Specialization (+0.15× speed)");
+    }
+  }
+
+  // Wizard / Arcane crafting abilities
+  if (isMagic) {
+    if (has(/\barcane\s*builder\b/i)) {
+      speedBonusAdd += 0.25;
+      active.push("Arcane Builder (+0.25× speed)");
+    }
+    if (has(/\bfather\s*of\s*creation|master\s*craftsman\b/i)) {
+      unlocksMagicCrafting = true;
+      checkBonus += 15;
+      extraStrikes += 1;
+      active.push("Master Craftsman (+15, +1 Strike, unlocks Magic)");
+    }
+  } else if (has(/\bmaster\s*craftsman\b/i)) {
+    unlocksMagicCrafting = true;
+    checkBonus += 15;
+    extraStrikes += 1;
+    active.push("Master Craftsman (+15, +1 Strike)");
+  }
+
+  // Forgemaster Cleric / Soul Forger Magus / Master Armorer Fighter
+  if (isMetal || isMagic) {
+    if (has(/\b(forgemaster|master\s*smith|runeforger|craftsmith)\b/i)) {
+      checkBonus += 20;
+      speedBonusAdd += 0.35;
+      extraStrikes += 1;
+      backlashReduction += 10;
+      active.push("Forgemaster (+20, +0.35× speed, +1 Strike)");
+    }
+    if (has(/\b(soul\s*forger|master\s*armorer)\b/i)) {
+      speedBonusAdd += 0.25;
+      extraStrikes += 1;
+      boonRangeBonus += 5;
+      active.push("Soul Forger / Master Armorer (+0.25× speed, +1 Strike)");
+    }
+  }
+
+  // Cooperative Crafting / Valet Familiar
+  if (has(/\b(cooperative\s*crafting|valet\s*familiar|artisan\s*assistant)\b/i)) {
+    checkBonus += 20;
+    speedBonusAdd += 0.35;
+    active.push("Cooperative Crafting / Valet (+20, +0.35× speed)");
+  }
+
+  // Signature Skill (Craft) / Incredible Craftsman / Prodigy / Artisan
+  if (has(/\b(signature\s*skill.*craft|incredible\s*craftsman|master\s*artisan|prodigy)\b/i)) {
+    speedBonusAdd += 0.25;
+    boonRangeBonus += 5;
+    active.push("Master Artisan / Signature Skill (+0.25× speed, +5 Boon range)");
+  }
+
+  // Dwarven Craftsman / Racial crafting affinity
+  if (has(/\b(craftsman|dwarven\s*craft|stonecunning|master\s*tinker)\b/i) && (isMetal || ["jewelry", "traps", "firearm"].includes(tradeType))) {
+    speedBonusAdd += 0.15;
+    active.push("Racial Craft Affinity (+0.15× speed)");
+  }
+
+  // Cost-reduction traits (Hedge Magician, Spark of Creation, Eldritch Smith, Guild Artisan)
+  if (has(/\b(hedge\s*magician|spark\s*of\s*creation|eldritch\s*smith|guild\s*artisan)\b/i)) {
+    goldDiscount += 0.05;
+    active.push("Crafting Cost Trait (-5% GP Sink)");
+  }
+  if (has(/\b(magical\s*knack|artisan.*trait|focused\s*worker)\b/i)) {
+    speedBonusAdd += 0.10;
+    active.push("Crafting Trait (+0.10× speed)");
+  }
+
+  // Apply anti-abuse stacking caps
+  const cappedSpeedBonus = Math.min(1.5, Number(speedBonusAdd.toFixed(2)));
+  const cappedGoldDiscount = Math.min(0.15, Number(goldDiscount.toFixed(2)));
+  const cappedExtraStrikes = Math.min(2, extraStrikes);
+  const cappedBoonBonus = Math.min(10, boonRangeBonus);
+
+  return {
+    active,
+    checkBonus,
+    speedMult: Number((1.0 + cappedSpeedBonus).toFixed(2)),
+    goldDiscount: cappedGoldDiscount,
+    extraStrikes: cappedExtraStrikes,
+    boonThreshold: Math.max(181, 191 - cappedBoonBonus),
+    backlashReduction,
+    unlocksMagicCrafting
   };
 }
 
