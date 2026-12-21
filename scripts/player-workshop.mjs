@@ -217,6 +217,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     this.isMasterwork = true;
     this.acceleratedDcBonus = 0;
     this.searchTerm = "";
+    this.onlyCraftable = false;
     this.recipeSortBy = "name_asc";
 
     this.selectedMagicItem = null;
@@ -403,17 +404,86 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     return allowed;
   }
 
-  _checkMagicCraftPrerequisites() {
-    const hasFeat = this.actor.items.some(i => /\b(craft magic arms|craft magic arms and armor)\b/i.test(i.name));
+  _getSpellcraftSkill() {
     const spellcraftItem = (this.actor.itemTypes?.skill || []).find(s =>
       ["spellcraft", "spl"].includes(String(s.system?.identifier || "").toLowerCase())
       || /^spellcraft$/i.test(String(s.name || "").trim())
     );
-    const spellcraftRank = spellcraftItem?.system?.rank
+    const rank = Number(
+      spellcraftItem?.system?.rank
       ?? this.actor.system?.skills?.spellcraft?.rank
       ?? this.actor.system?.skills?.spl?.rank
       ?? this.actor.system?.skills?.spl?.ranks
-      ?? 0;
+      ?? 0
+    );
+    const mod = Number(
+      spellcraftItem?.system?.mod
+      ?? this.actor.system?.skills?.spellcraft?.mod
+      ?? this.actor.system?.skills?.spl?.mod
+      ?? 0
+    );
+    return { rank, mod };
+  }
+
+  _resolveProjectDiscipline(proj) {
+    const disciplines = this._getAvailableCraftDisciplines();
+    if (proj?.disciplineKey) {
+      const exact = disciplines.find(d => d.key === proj.disciplineKey);
+      if (exact) return exact;
+    }
+    if (proj?.disciplineType && proj.disciplineType !== "magic") {
+      const byType = disciplines.find(d => d.type === proj.disciplineType);
+      if (byType) return byType;
+    }
+    return disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
+  }
+
+  _getActorTotalGp() {
+    const cur = this.actor.system?.currency || {};
+    const pp = Number(cur.pp || 0);
+    const gp = Number(cur.gp || 0);
+    const sp = Number(cur.sp || 0);
+    const cp = Number(cur.cp || 0);
+    return (pp * 10) + gp + (sp * 0.1) + (cp * 0.01);
+  }
+
+  async _deductActorGp(costGp) {
+    const roundedCostCp = Math.max(0, Math.round(Number(costGp || 0) * 100));
+    if (roundedCostCp <= 0) return true;
+    const cur = this.actor.system?.currency || {};
+    let pp = Number(cur.pp || 0);
+    let gp = Number(cur.gp || 0);
+    let sp = Number(cur.sp || 0);
+    let cp = Number(cur.cp || 0);
+
+    const totalCp = Math.round((pp * 1000) + (gp * 100) + (sp * 10) + cp);
+    if (totalCp < roundedCostCp) return false;
+
+    let remainingCp = totalCp - roundedCostCp;
+    // Prefer keeping higher coins intact when deducting cleanly
+    const costGpWhole = Math.floor(roundedCostCp / 100);
+    const costRemCp = roundedCostCp % 100;
+    if (gp >= costGpWhole && costRemCp === 0) {
+      await this.actor.update({ "system.currency.gp": gp - costGpWhole });
+      return true;
+    }
+
+    const newGp = Math.floor(remainingCp / 100);
+    remainingCp -= newGp * 100;
+    const newSp = Math.floor(remainingCp / 10);
+    const newCp = remainingCp % 10;
+    await this.actor.update({
+      "system.currency.pp": 0,
+      "system.currency.gp": newGp,
+      "system.currency.sp": newSp,
+      "system.currency.cp": newCp
+    });
+    return true;
+  }
+
+  _checkMagicCraftPrerequisites() {
+    const hasFeat = this.actor.items.some(i => /\b(craft magic arms|craft magic arms and armor)\b/i.test(i.name));
+    const spellcraftRank = this._getSpellcraftSkill().rank;
     const disciplines = this._getAvailableCraftDisciplines();
     const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
 
@@ -533,11 +603,17 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     return valid;
   }
 
-  _calculateRequiredIngredients(baseItem, chosenMaterialKey, isMasterwork = true) {
+  _getCraftInventorySnapshot() {
+    return this.actor.items.contents
+      .filter(i => (i.system?.quantity ?? 1) > 0 && !i.flags?.[MODULE_ID]?.isCraftingProjectItem)
+      .map(i => ({ id: i.id, name: i.name || "", qty: Number(i.system?.quantity ?? 1) }));
+  }
+
+  _calculateRequiredIngredients(baseItem, chosenMaterialKey, isMasterwork = true, invSnapshot = null) {
+    const inventory = invSnapshot || this._getCraftInventorySnapshot();
     if (baseItem.isRefiningRecipe) {
-      const inventory = this.actor.items.contents;
-      const matchingItems = inventory.filter(invItem => baseItem.rawPattern.test(invItem.name) && (invItem.system?.quantity ?? 1) > 0 && !invItem.flags?.[MODULE_ID]?.isCraftingProjectItem);
-      const totalAvailable = matchingItems.reduce((acc, it) => acc + (it.system?.quantity ?? 1), 0);
+      const matchingItems = inventory.filter(invItem => baseItem.rawPattern.test(invItem.name));
+      const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
       return {
         list: [{ label: baseItem.rawLabel, qty: baseItem.rawQty, unitWeight: baseItem.weight || 2.0, available: totalAvailable, satisfied: totalAvailable >= baseItem.rawQty, matchingItemIds: matchingItems.map(m => m.id) }],
         allSatisfied: totalAvailable >= baseItem.rawQty
@@ -624,12 +700,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
     }
 
-    const inventory = this.actor.items.contents;
     const resolvedIngredients = ingredients.map(req => {
-      const matchingItems = inventory.filter(invItem =>
-        req.pattern.test(invItem.name) && (invItem.system?.quantity ?? 1) > 0 && !invItem.flags?.[MODULE_ID]?.isCraftingProjectItem
-      );
-      const totalAvailable = matchingItems.reduce((acc, it) => acc + (it.system?.quantity ?? 1), 0);
+      const matchingItems = inventory.filter(invItem => req.pattern.test(invItem.name));
+      const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
       return {
         ...req,
         available: totalAvailable,
@@ -1007,7 +1080,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       ingredientsInfo,
       projects: rawProjects,
       searchTerm: this.searchTerm,
+      onlyCraftable: this.onlyCraftable,
       recipeSortBy: this.recipeSortBy,
+      deductCraftingGold: Boolean(gmConfig.deductCraftingGold),
+      actorTotalGp: this._getActorTotalGp(),
       buffInfo,
       limitBreakInfo,
       applyLimitBreak: this.applyLimitBreak,
@@ -1072,10 +1148,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     if (!listEl) return;
     const countEl = root.querySelector("#workshop-item-count");
     const term = (this.searchTerm || "").trim().toLowerCase();
+    const invSnapshot = this._getCraftInventorySnapshot();
 
-    const filtered = term
+    const readinessMap = new Map();
+    const hasMaterialsFor = (entry) => {
+      const key = `${entry._packCollection || "ref"}:${entry._id}`;
+      if (readinessMap.has(key)) return readinessMap.get(key);
+      const ready = this._calculateRequiredIngredients(entry, this.selectedMaterial, this.isMasterwork, invSnapshot).allSatisfied;
+      readinessMap.set(key, ready);
+      return ready;
+    };
+
+    let filtered = term
       ? (this.combinedItems || []).filter(i => (i._searchName ?? String(i.name || "").toLowerCase()).includes(term))
       : [...(this.combinedItems || [])];
+
+    if (this.onlyCraftable) {
+      filtered = filtered.filter(hasMaterialsFor);
+    }
 
     if (this.recipeSortBy === "name_asc") filtered.sort((a, b) => a.name.localeCompare(b.name));
     else if (this.recipeSortBy === "dc_asc") filtered.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
@@ -1084,19 +1174,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     else if (this.recipeSortBy === "price_desc") filtered.sort((a, b) => getItemPrice(b) - getItemPrice(a));
 
     const selectedId = this.selectedBaseItem?._id;
-    mountWindowedList(listEl, filtered, (i) => `
-      <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}">
-        <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" />
-        <div class="aeris-row-main">
-          <span class="aeris-row-title">${i.name}</span>
-          <span class="aeris-row-sub">DC ${i.computedDc || 150}</span>
+    mountWindowedList(listEl, filtered, (i) => {
+      const ready = hasMaterialsFor(i);
+      return `
+        <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}">
+          <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">${i.name}</span>
+            <span class="aeris-row-sub">DC ${i.computedDc || 150}${ready ? ' · <span style="color:var(--aeris-success); font-weight:700;">✓ Ready</span>' : ""}</span>
+          </div>
+          <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
         </div>
-        <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
-      </div>
-    `, {
+      `;
+    }, {
       pageSize: 80,
       countEl,
-      emptyHtml: `<div class="aeris-empty-state">No matching blueprints. Use ⚙️ Settings to configure source compendiums.</div>`
+      emptyHtml: this.onlyCraftable
+        ? `<div class="aeris-empty-state">No blueprints match your current inventory materials. Try switching material, unchecking Masterwork, or disabling "Have Materials Only".</div>`
+        : `<div class="aeris-empty-state">No matching blueprints. Use ⚙️ Settings to configure source compendiums.</div>`
     });
   }
 
@@ -1115,10 +1210,19 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const shiftsLogHtml = proj.shiftsLogged.map((s, sIdx) => {
         const tierLabel = s.shiftTier !== undefined ? `[Tier ${s.shiftTier >= 0 ? "+" : ""}${s.shiftTier} (${s.shiftPctMod >= 0 ? "+" : ""}${s.shiftPctMod}%)]` : "";
+        const rowColor = s.isNatBoon
+          ? "var(--aeris-magic)"
+          : s.isNatFlaw
+            ? "var(--aeris-danger)"
+            : s.outcome === "rough"
+              ? "var(--aeris-warn)"
+              : s.success
+                ? "var(--aeris-success)"
+                : "var(--aeris-danger)";
         return `
-          <div class="aeris-shift-log-row" style="color:${s.isNatBoon ? "var(--aeris-magic)" : s.isNatFlaw ? "var(--aeris-danger)" : s.success ? "var(--aeris-success)" : "var(--aeris-warn)"};">
+          <div class="aeris-shift-log-row" style="color:${rowColor};">
             <div>
-              <strong>Shift ${sIdx + 1} [${s.phaseLabel}]:</strong> ${s.isNatBoon ? "🌟 NAT BOON! " : s.isNatFlaw ? "💀 NAT FLAW! " : ""}Check <strong>${s.roll}</strong> (vs DC ${proj.dc}, Margin: ${s.mos >= 0 ? "+" : ""}${s.mos})
+              <strong>Shift ${sIdx + 1} [${s.phaseLabel}]:</strong> ${s.isNatBoon ? "🌟 NAT BOON! " : s.isNatFlaw ? "💀 NAT FLAW! " : s.outcome === "rough" ? "⚠️ Rough Work — " : ""}Check <strong>${s.roll}</strong> (vs DC ${proj.dc}, Margin: ${s.mos >= 0 ? "+" : ""}${s.mos})
             </div>
             <div style="text-align:right; color:var(--aeris-text);">
               <strong>${s.targetFacet}:</strong> <code style="background:rgba(255,255,255,0.08); padding:1px 5px; border-radius:3px;">${tierLabel} ${s.modifierText}</code>
@@ -1307,6 +1411,14 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <span id="workshop-item-count" class="aeris-count-pill">${data.items.length} items</span>
             </div>
 
+            <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:0.78em; color:var(--aeris-text-muted); cursor:pointer; padding:2px 2px 0;">
+              <span style="display:flex; align-items:center; gap:6px; font-weight:600; color:var(--aeris-text);">
+                <input type="checkbox" id="workshop-have-materials-cb" ${data.onlyCraftable ? "checked" : ""}>
+                <span>✅ Have Materials Only</span>
+              </span>
+              <span>${data.isMasterwork ? "Masterwork" : "Standard"} · ${data.validMaterials[data.selectedMaterial]?.name || "Base"}</span>
+            </label>
+
             <div id="workshop-blueprint-list" class="aeris-list"></div>
           </div>
 
@@ -1388,6 +1500,16 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                         <span>(Have: ${ing.available})</span>
                       </div>
                     `).join("")}
+                    ${data.deductCraftingGold && !data.selectedBaseItem.isRefiningRecipe ? (() => {
+                      const gpCost = Math.max(1, Math.round(selectedGoalGp / 3));
+                      const hasGp = data.actorTotalGp >= gpCost;
+                      return `
+                        <div class="aeris-req-row ${hasGp ? "ok" : "missing"}">
+                          <span>${hasGp ? "✔️" : "❌"} ${formatGp(gpCost)} GP Raw Material Cost (⅓ Market)</span>
+                          <span>(Have: ${formatGp(Math.floor(data.actorTotalGp))} GP)</span>
+                        </div>
+                      `;
+                    })() : ""}
                   </div>
                 </div>
 
@@ -1400,8 +1522,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
                 <div class="aeris-callout">
                   <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.baseItemMetrics.isSimple ? "Simple" : data.baseItemMetrics.isExotic ? "Exotic" : "Martial"}) + Pacing (+${data.acceleratedDcBonus}) = <strong style="color:var(--aeris-accent-strong);">Total DC ${data.selectedBaseItem.isRefiningRecipe ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
-                  <div><strong>Min Variance Rolls:</strong> 5 Distinct Facet Rolls Guaranteed</div>
-                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check${data.buffInfo.toolCheckBonus ? ` (incl. +${data.buffInfo.toolCheckBonus} Tool)` : ""} · ${data.buffInfo.totalSpeedMult}× Speed Multiplier</div>
+                  <div><strong>3-Band Rolls:</strong> Meet DC = 100% speed (+Tier) · Miss &lt;50 = 40% Rough Work (-Tier, 0 Strikes) · Miss 50+ = Strike &amp; -15% setback · Nat 191–200 = 150% Eureka Surge</div>
+                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check${data.buffInfo.toolCheckBonus ? ` (incl. +${data.buffInfo.toolCheckBonus} Tool)` : ""} · ${data.buffInfo.totalSpeedMult}× Speed · Rank Mastery ${Math.min(3.0, 1.0 + ((data.currentDiscipline?.rank || 0) / 60)).toFixed(2)}×</div>
                 </div>
               </div>
 
@@ -1409,14 +1531,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 const toolBlocked = !data.selectedBaseItem.isRefiningRecipe && data.requireTradeTools && data.toolInfo?.required && !data.toolInfo.satisfied;
                 const stationBlocked = data.stationInfo?.enforced && !data.stationInfo.allowed;
                 const matBlocked = !data.ingredientsInfo.allSatisfied;
-                const blocked = toolBlocked || stationBlocked || matBlocked;
+                const gpCost = data.deductCraftingGold && !data.selectedBaseItem.isRefiningRecipe ? Math.max(1, Math.round(selectedGoalGp / 3)) : 0;
+                const gpBlocked = gpCost > 0 && data.actorTotalGp < gpCost;
+                const blocked = toolBlocked || stationBlocked || matBlocked || gpBlocked;
                 const label = stationBlocked
                   ? `⚠️ Must Be Near ${data.stationInfo.requiredLabel}`
                   : toolBlocked
                     ? `⚠️ Missing Tool: ${data.toolInfo.toolName}`
                     : matBlocked
                       ? "⚠️ Missing Required Ingredients in Inventory"
-                      : "🔥 Consume Materials & Begin Project";
+                      : gpBlocked
+                        ? `⚠️ Insufficient Gold (Need ${formatGp(gpCost)} GP)`
+                        : gpCost > 0
+                          ? `🔥 Spend ${formatGp(gpCost)} GP + Materials & Begin`
+                          : "🔥 Consume Materials & Begin Project";
                 return `
                   <button type="button" id="start-project-btn" class="aeris-btn-primary" ${blocked ? "disabled" : ""} style="margin-top:auto;">
                     ${label}
@@ -1495,12 +1623,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                           <span>(Have: ${ing.available})</span>
                         </div>
                       `).join("")}
+                      ${data.deductCraftingGold ? (() => {
+                        const gpCost = Math.max(1, Math.round(totalGoldCost * 0.5));
+                        const hasGp = data.actorTotalGp >= gpCost;
+                        return `
+                          <div class="aeris-req-row ${hasGp ? "ok" : "missing"}">
+                            <span>${hasGp ? "✔️" : "❌"} ${formatGp(gpCost)} GP Arcane Supplies (½ Upgrade)</span>
+                            <span>(Have: ${formatGp(Math.floor(data.actorTotalGp))} GP)</span>
+                          </div>
+                        `;
+                      })() : ""}
                     </div>
                   </div>
 
                   <div class="aeris-callout callout-magic">
                     <div><strong>DC Formula:</strong> Base ${data.magicBaseDc} + Linear (${data.magicLinear} × ${data.totalEquivalentBonus}) + Quad (${data.magicQuad} × ${Math.pow(data.totalEquivalentBonus, 2)}) ${data.isRushedMagic ? `+ Rush (${data.rushedPenalty})` : ""} = <strong style="color:var(--aeris-magic);">Total DC ${data.compoundingMagicDc}</strong></div>
-                    <div><strong>Upgrade Cost:</strong> ${formatGp(totalGoldCost)} GP · <strong>Min Rolls:</strong> 5 Enchantment Shifts</div>
+                    <div><strong>Upgrade Value:</strong> ${formatGp(totalGoldCost)} GP · <strong>Base Pace:</strong> 125 GP/hr (1,000 GP/day${data.isRushedMagic ? " × 2.0 Rushed" : ""})</div>
                     ${data.magicToolInfo?.satisfied ? `<div><strong>Arcane Tool:</strong> ${data.magicToolInfo.matchedItem.name}${data.magicToolInfo.checkBonus ? ` (+${data.magicToolInfo.checkBonus} Check, ${data.magicToolInfo.speedMult}× Speed)` : ""}</div>` : ""}
                     ${data.magicStationInfo?.enforced ? `<div style="color:${data.magicStationInfo.allowed ? "var(--aeris-success)" : "var(--aeris-danger)"}; font-weight:700;">${data.magicStationInfo.allowed ? `✔️ Station: ${data.magicStationInfo.matchedStation}` : `❌ Must be within ${data.magicStationInfo.maxFeet} ft of ${data.magicStationInfo.requiredLabel}`}</div>` : ""}
                     ${!isEnhAllowed ? `<div style="color:var(--aeris-danger); font-weight:700; margin-top:3px;">⚠️ Exceeds rank cap (+${data.magicPrereqs.maxAllowedBaseEnh} Enh / +${data.magicPrereqs.maxAllowedTotalTier} Tier allowed at ${data.magicPrereqs.effectiveRank} ranks).</div>` : ""}
@@ -1509,14 +1647,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
                 ${(() => {
                   const magicStationBlocked = data.magicStationInfo?.enforced && !data.magicStationInfo.allowed;
-                  const disabled = !data.magicReagentsInfo.allSatisfied || !isEnhAllowed || magicStationBlocked;
+                  const magicGpCost = data.deductCraftingGold ? Math.max(1, Math.round(totalGoldCost * 0.5)) : 0;
+                  const magicGpBlocked = magicGpCost > 0 && data.actorTotalGp < magicGpCost;
+                  const disabled = !data.magicReagentsInfo.allSatisfied || !isEnhAllowed || magicStationBlocked || magicGpBlocked;
                   const lbl = magicStationBlocked
                     ? `⚠️ Must Be Near ${data.magicStationInfo.requiredLabel}`
                     : !isEnhAllowed
                       ? "⚠️ Rank Too Low for This Tier"
-                      : data.magicReagentsInfo.allSatisfied
-                        ? "🔮 Infuse & Begin Magic Project"
-                        : "⚠️ Missing Required Catalysts or Residue";
+                      : !data.magicReagentsInfo.allSatisfied
+                        ? "⚠️ Missing Required Catalysts or Residue"
+                        : magicGpBlocked
+                          ? `⚠️ Insufficient Gold (Need ${formatGp(magicGpCost)} GP)`
+                          : magicGpCost > 0
+                            ? `🔮 Spend ${formatGp(magicGpCost)} GP + Catalysts & Infuse`
+                            : "🔮 Infuse & Begin Magic Project";
                   return `
                     <button type="button" id="start-magic-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="margin-top:auto;">
                       ${lbl}
@@ -1639,6 +1783,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     root.querySelector("#workshop-search-input")?.addEventListener("input", e => {
       this.searchTerm = e.target.value;
+      this._renderBlueprintList(root);
+    });
+
+    root.querySelector("#workshop-have-materials-cb")?.addEventListener("change", e => {
+      this.onlyCraftable = e.target.checked;
       this._renderBlueprintList(root);
     });
 
@@ -1770,7 +1919,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const disciplines = this._getAvailableCraftDisciplines();
       const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-      const buffInfo = this._getActorBuffModifiers();
+      const buffInfo = this._getActorBuffModifiers(currentDisc.type);
       const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
 
       const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
@@ -1833,6 +1982,19 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         return ui.notifications.error("You do not have all required ingredients in inventory!");
       }
 
+      const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
+      const baseMetrics = this._computeItemCraftMetrics(this.selectedBaseItem);
+      const basePrice = isRefining ? (this.selectedBaseItem.targetPrice || 50) : (getItemPrice(this.selectedBaseItem) || 10);
+      const targetGp = isRefining ? (this.selectedBaseItem.targetPrice || 50) : basePrice + (this.isMasterwork ? 300 : 0);
+
+      if (gmSettings.deductCraftingGold && !isRefining) {
+        const gpCost = Math.max(1, Math.round(targetGp / 3));
+        const paid = await this._deductActorGp(gpCost);
+        if (!paid) {
+          return ui.notifications.error(`Insufficient gold! Need ${formatGp(gpCost)} GP (⅓ market value) to begin crafting.`);
+        }
+      }
+
       let totalWeightAccumulator = isRefining ? (this.selectedBaseItem.weight || 2.0) : (this.selectedBaseItem.system?.weight?.value || 2.0);
 
       for (const ing of ingredientsInfo.list) {
@@ -1855,17 +2017,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         }
       }
 
-      const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
-      const disciplines = this._getAvailableCraftDisciplines();
-      const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-      const baseMetrics = this._computeItemCraftMetrics(this.selectedBaseItem);
-
-      const basePrice = isRefining ? (this.selectedBaseItem.targetPrice || 50) : (getItemPrice(this.selectedBaseItem) || 10);
-      const targetGp = isRefining ? (this.selectedBaseItem.targetPrice || 50) : basePrice + (this.isMasterwork ? 300 : 0);
-      const divisor = currentDisc.isGoldMode ? 150 : 35;
-
-      const requiredRolls = Math.max(5, Math.ceil(targetGp / divisor));
+      const currentDisc = currentDiscPre;
       const dc = isRefining ? this.selectedBaseItem.dc : baseMetrics.dc + this.acceleratedDcBonus;
+      const estSpeedMult = Math.min(3.0, 1.0 + ((currentDisc.rank || 0) / 60)) * this._getActorBuffModifiers(currentDisc.type).totalSpeedMult;
+      const estGpPerHr = Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / 1500) * estSpeedMult);
+      const requiredRolls = Math.max(1, Math.ceil(targetGp / estGpPerHr));
       const prefixLabel = isRefining ? "" : this.isMasterwork ? "Masterwork " : "";
 
       const rawBaseData = isRefining ? { ...this.selectedBaseItem } : (typeof this.selectedBaseItem.toObject === "function" ? this.selectedBaseItem.toObject() : foundry.utils.deepClone(this.selectedBaseItem));
@@ -1908,6 +2064,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         name: projectName,
         baseItemId: this.selectedBaseItem.id || this.selectedBaseItem._id,
         baseItemData: rawBaseData,
+        disciplineKey: currentDisc.key,
+        disciplineType: currentDisc.type,
         material: this.selectedMaterial,
         isMasterwork: this.isMasterwork,
         isRefining,
@@ -1965,6 +2123,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         return ui.notifications.error("You do not have all required catalysts/residue in inventory!");
       }
 
+      const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
+      const baseMultCost = isArmorEnchant ? 500 : 1000;
+      const oldTierPre = Math.max(0, Math.floor((this.selectedMagicItem.system?.enh || 0) / 10));
+      const oldCostPre = Math.pow(oldTierPre, 2) * baseMultCost;
+      const targetGp = Math.max(baseMultCost, (Math.pow(totalEqBonus, 2) * baseMultCost) - oldCostPre);
+
+      if (gmSettings.deductCraftingGold) {
+        const magicGpCost = Math.max(1, Math.round(targetGp * 0.5));
+        const paid = await this._deductActorGp(magicGpCost);
+        if (!paid) {
+          return ui.notifications.error(`Insufficient gold! Need ${formatGp(magicGpCost)} GP (½ upgrade value) to begin enchanting.`);
+        }
+      }
+
       let totalWeightAccumulator = Number(this.selectedMagicItem.system?.weight?.value || 2.0);
 
       for (const ing of reagentsInfo.list) {
@@ -2002,18 +2174,14 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       };
       await this.selectedMagicItem.delete();
 
-      const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
       const magicBaseDc = gmSettings.magicBaseDc ?? 220;
       const magicLinear = gmSettings.magicLinear ?? 15;
       const magicQuad = gmSettings.magicQuad ?? 5;
       const rushedPenalty = gmSettings.magicRushedDc ?? 50;
 
-      const baseMultCost = isArmorEnchant ? 500 : 1000;
-      const oldTier = Math.max(0, Math.floor((baseItemBackup.system?.enh || 0) / 10));
-      const oldCost = Math.pow(oldTier, 2) * baseMultCost;
-      const targetGp = Math.max(baseMultCost, (Math.pow(totalEqBonus, 2) * baseMultCost) - oldCost);
-
-      const requiredRolls = Math.max(5, Math.ceil(targetGp / 250));
+      const magicBuffSpeed = this._getActorBuffModifiers("magic").totalSpeedMult;
+      const estMagicGpPerHr = 125 * (this.isRushedMagic ? 2.0 : 1.0) * magicBuffSpeed;
+      const requiredRolls = Math.max(2, Math.ceil(targetGp / estMagicGpPerHr));
       const compoundingDc = magicBaseDc + (magicLinear * totalEqBonus) + (magicQuad * Math.pow(totalEqBonus, 2)) + (this.isRushedMagic ? rushedPenalty : 0);
 
       const maxStrikes = gmSettings.strikeThresholdType === "dynamic"
@@ -2047,6 +2215,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         name: projectName,
         baseItemId: baseItemDocId,
         baseItemData: baseItemBackup,
+        disciplineKey: this.selectedDiscipline || "general",
+        disciplineType: "magic",
         isUpgrade: (baseItemBackup.system?.enh || 0) > 0,
         material: "base",
         isMasterwork: true,
@@ -2077,21 +2247,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     });
 
     const executeShiftRoll = async (proj) => {
-      const disciplines = this._getAvailableCraftDisciplines();
-      const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-      const buffInfo = this._getActorBuffModifiers();
+      // Lock rolls to the project's original discipline & trade tool (prevents skill-swapping exploit & applies Masterwork/Runeforged tool bonuses)
+      const currentDisc = this._resolveProjectDiscipline(proj);
+      const tradeType = proj.isMagic ? "magic" : (proj.disciplineType || currentDisc.type);
+      const buffInfo = this._getActorBuffModifiers(tradeType);
       const gmConfig = getSafeSetting("workshopGmConfig", {
         flawBoonEnabled: true, flawBoonMagnitude: 1,
         backlashSeverityMult: 1.0, hardnessSoakEnabled: true,
         successStepMos: 50, failureStepMof: 40
       });
 
-      const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
+      const spellcraft = this._getSpellcraftSkill();
+      const baseSkillMod = proj.isMagic
+        ? Math.max(currentDisc.mod, spellcraft.mod)
+        : currentDisc.mod;
+      const totalMod = baseSkillMod + buffInfo.totalCheckMod;
       const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
 
       const flavorText = proj.isMagic
         ? `✨ <strong>${this.actor.name}</strong> channels arcane weave for 1 hour on <em>${proj.name}</em> (DC ${proj.dc})`
-        : `⚒️ <strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (DC ${proj.dc})`;
+        : `⚒️ <strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`;
 
       await roll.toMessage({
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
@@ -2108,28 +2283,32 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       let shiftProgress = 0;
       if (proj.isMagic) {
-        const spellcraftRank = this.actor.system?.skills?.spl?.rank ?? this.actor.system?.skills?.spl?.ranks ?? 0;
-        const baseRate = 125 + (spellcraftRank * 2);
+        // PF1e-anchored magic rate (1,000 GP / 8h day = 125 GP/hr), smoothly scaled by roll accuracy, rush, & arcane tools
+        const skillEfficiency = 0.85 + (Math.min(1.5, Math.max(0.5, totalRoll / Math.max(1, proj.dc))) * 0.3);
         const rushMult = proj.isRushed ? 2.0 : 1.0;
-        shiftProgress = baseRate * Math.max(0.2, totalRoll / proj.dc) * rushMult * buffInfo.totalSpeedMult;
+        shiftProgress = 125 * skillEfficiency * rushMult * buffInfo.totalSpeedMult;
       } else {
+        // Pathfinder-rooted downtime pace: smooth mastery curve (1.0x at rank 0 -> 3.0x cap at rank 120+) with no cliff exploits
         const rank = currentDisc.rank || 0;
-        const velocity = rank >= 100 ? 5.0 : rank >= 60 ? 3.0 : rank >= 30 ? 2.0 : 1.0;
-        shiftProgress = ((totalRoll * proj.dc) / 3000) * velocity * buffInfo.totalSpeedMult;
+        const masteryMult = Math.min(3.0, 1.0 + (rank / 60));
+        const effectiveRoll = Math.max(proj.dc * 0.5, totalRoll);
+        shiftProgress = ((effectiveRoll * proj.dc) / 1500) * masteryMult * buffInfo.totalSpeedMult;
       }
 
       const sStep = gmConfig.successStepMos || 50;
       const fStep = gmConfig.failureStepMof || 40;
+      const maxTierCap = proj.limitBreakApplied ? 5 : 4;
+      const minTierCap = proj.limitBreakApplied ? -5 : -4;
       let shiftTier = 0;
 
       if (mos >= 0) {
-        shiftTier = Math.min(proj.limitBreakApplied ? 5 : 4, Math.max(1, Math.ceil(mos / sStep)));
+        shiftTier = Math.min(maxTierCap, Math.max(1, Math.ceil((mos + 1) / sStep)));
       } else {
-        shiftTier = Math.max(proj.limitBreakApplied ? -5 : -4, -Math.ceil(Math.abs(mos) / fStep));
+        shiftTier = Math.max(minTierCap, -Math.ceil(Math.abs(mos) / fStep));
       }
 
-      if (isNatBoon) shiftTier = Math.min(proj.limitBreakApplied ? 5 : 4, shiftTier + 1);
-      if (isNatFlaw) shiftTier = Math.max(proj.limitBreakApplied ? -5 : -4, shiftTier - 1);
+      if (isNatBoon) shiftTier = Math.min(maxTierCap, Math.max(1, shiftTier) + 1);
+      if (isNatFlaw) shiftTier = Math.max(minTierCap, Math.min(-1, shiftTier) - 1);
 
       const shiftPctMod = Number((shiftTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
 
@@ -2144,12 +2323,27 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         targetFacet = proj.isMagic ? "Runic Matrix" : "Physical AC & Weight";
       }
 
+      // 3-Band Outcome System:
+      // 1) Clean Success (mos >= 0 or Nat Boon): 100% progress (150% on Eureka Boon!), positive quality tier
+      // 2) Marginal / Rough Work (-50 < mos < 0, not Nat Flaw): 40% progress, 0 strikes, negative quality tier (-1/-2) -> allows flawed finished items!
+      // 3) Major Failure / Botch (mos <= -50 or Nat Flaw): +1 Strike, -15% progress setback, severe negative tier, Arcane Backlash on magic
       if (mos >= 0 || isNatBoon) {
-        proj.currentGp += shiftProgress;
+        const gain = isNatBoon ? (shiftProgress * 1.5) : shiftProgress;
+        proj.currentGp += gain;
         proj.shiftsLogged.push({
-          roll: totalRoll, dieResult, mos, success: true, phaseLabel, targetFacet,
+          roll: totalRoll, dieResult, mos, success: true, outcome: "success", phaseLabel, targetFacet,
           isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
-          modifierText: isNatBoon ? `+${shiftProgress.toFixed(1)} GP (🌟 Eureka Boon +1 Tier!)` : `+${shiftProgress.toFixed(1)} GP`
+          modifierText: isNatBoon ? `+${gain.toFixed(1)} GP (🌟 1.5× Eureka Boon +1 Tier!)` : `+${gain.toFixed(1)} GP`
+        });
+      } else if (mos > -50 && !isNatFlaw) {
+        const roughGain = shiftProgress * 0.4;
+        const roughTier = Math.max(minTierCap, Math.min(-1, shiftTier));
+        const roughPctMod = Number((roughTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
+        proj.currentGp += roughGain;
+        proj.shiftsLogged.push({
+          roll: totalRoll, dieResult, mos, success: false, outcome: "rough", phaseLabel, targetFacet,
+          isNatBoon: false, isNatFlaw: false, shiftTier: roughTier, shiftPctMod: roughPctMod,
+          modifierText: `+${roughGain.toFixed(1)} GP (Rough Work · 0 Strikes, Lower Quality)`
         });
       } else {
         proj.failedChecks += 1;
@@ -2201,7 +2395,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         }
 
         proj.shiftsLogged.push({
-          roll: totalRoll, dieResult, mos, success: false, phaseLabel, targetFacet,
+          roll: totalRoll, dieResult, mos, success: false, outcome: "fail", phaseLabel, targetFacet,
           isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
           modifierText: backlashLogText
         });
@@ -2265,23 +2459,6 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           if (proj.currentGp >= proj.targetGp) {
             earlyFinished = true;
             break;
-          }
-        }
-
-        if (proj.currentGp >= proj.targetGp && proj.shiftsLogged.length < Math.max(5, proj.requiredRolls)) {
-          const disciplines = this._getAvailableCraftDisciplines();
-          const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-          const buffInfo = this._getActorBuffModifiers();
-          const totalMod = currentDisc.mod + buffInfo.totalCheckMod;
-          const needed = Math.max(5, proj.requiredRolls) - proj.shiftsLogged.length;
-          for (let i = 0; i < needed; i++) {
-            const modRoll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
-            proj.shiftsLogged.push({
-              roll: modRoll.total, mos: modRoll.total - proj.dc, success: true,
-              phaseLabel: "Rapid Tuning", targetFacet: "Precision & Balance",
-              shiftTier: 1, shiftPctMod: 6.25,
-              modifierText: `Rolled: ${modRoll.total}`
-            });
           }
         }
 
@@ -2376,7 +2553,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
         if (proj.consumedIngredients) {
           for (const ing of proj.consumedIngredients) {
-            const salvageQty = Math.max(1, Math.floor(ing.qty * 0.5));
+            const salvageQty = Math.floor(ing.qty * 0.5);
+            if (salvageQty <= 0) continue;
             await this.actor.createEmbeddedDocuments("Item", [{
               name: `Scrap ${ing.label}`,
               type: "loot",
@@ -2449,37 +2627,47 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const mat = SPECIAL_MATERIALS[proj.material] || SPECIAL_MATERIALS.base;
     const actionsList = getActionsList(itemData.system?.actions);
 
-    const disciplines = this._getAvailableCraftDisciplines();
-    const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-    const buffInfo = this._getActorBuffModifiers();
-
-    while (proj.shiftsLogged.length < 5) {
-      const autoRoll = await new Roll("1d200 + @mod", { mod: currentDisc.mod + buffInfo.totalCheckMod }).evaluate();
-      proj.shiftsLogged.push({ roll: autoRoll.total, mos: autoRoll.total - proj.dc, success: true, phaseLabel: "Instant Tuning", targetFacet: "Facet Allocation", shiftTier: 1, shiftPctMod: 6.25, modifierText: `Auto: ${autoRoll.total}` });
-    }
-
     const tagsList = [];
     const identifiedTraits = [];
 
-    const totalShifts = proj.shiftsLogged.length;
-    const phase1 = proj.shiftsLogged.slice(0, Math.floor(totalShifts / 3));
-    const phase2 = proj.shiftsLogged.slice(Math.floor(totalShifts / 3), Math.floor(totalShifts * 2 / 3));
-    const phase3 = proj.shiftsLogged.slice(Math.floor(totalShifts * 2 / 3));
+    // Evaluate all 3 crafting phases strictly from actual logged shift rolls (no free auto-roll exploits)
+    const shifts = proj.shiftsLogged || [];
+    const totalShifts = shifts.length;
+    let phase1 = [];
+    let phase2 = [];
+    let phase3 = [];
+    if (totalShifts >= 3) {
+      const cut1 = Math.floor(totalShifts / 3);
+      const cut2 = Math.floor((totalShifts * 2) / 3);
+      phase1 = shifts.slice(0, cut1);
+      phase2 = shifts.slice(cut1, cut2);
+      phase3 = shifts.slice(cut2);
+    } else if (totalShifts === 2) {
+      phase1 = [shifts[0]];
+      phase2 = [shifts[0], shifts[1]];
+      phase3 = [shifts[1]];
+    } else if (totalShifts === 1) {
+      phase1 = [shifts[0]];
+      phase2 = [shifts[0]];
+      phase3 = [shifts[0]];
+    }
 
     const evaluatePhase = (phaseArr) => {
       if (!phaseArr || phaseArr.length === 0) return { mult: 1.0, tier: 1, boonCount: 0, flawCount: 0 };
-      const avgMos = phaseArr.reduce((acc, s) => acc + s.mos, 0) / phaseArr.length;
 
       const boonCount = phaseArr.filter(s => s.isNatBoon).length;
       const flawCount = phaseArr.filter(s => s.isNatFlaw).length;
-      const deltaTier = boonCount - flawCount;
-
       const maxTierCap = proj.limitBreakApplied ? 5 : 4;
       const minTierCap = proj.limitBreakApplied ? -5 : -4;
 
-      const baseRatio = avgMos / 200;
-      let tier = Math.ceil(baseRatio * 4) + deltaTier;
-      if (tier === 0) tier = (baseRatio >= 0 ? 1 : -1) + deltaTier;
+      // Average the phase's actual per-shift tiers (which already include GM MoS/MoF steps, Rough Work, Boons & Flaws)
+      const avgShiftTier = phaseArr.reduce((acc, s) => {
+        if (Number.isFinite(s.shiftTier)) return acc + s.shiftTier;
+        return acc + (s.mos >= 0 ? Math.max(1, Math.ceil((s.mos + 1) / 50)) : -Math.max(1, Math.ceil(Math.abs(s.mos) / 40)));
+      }, 0) / phaseArr.length;
+
+      let tier = Math.round(avgShiftTier);
+      if (tier === 0) tier = avgShiftTier >= 0 ? 1 : -1;
       tier = Math.max(minTierCap, Math.min(maxTierCap, tier));
 
       const mult = 1.0 + (tier * (proj.limitBreakApplied ? 0.07 : 0.0625));
@@ -2488,21 +2676,39 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     let prefix = "Serviceable";
     let tierSign = "+1";
+    let overallTier = 1;
 
     if (!proj.isMagic) {
       const hardEval = evaluatePhase(phase1);
       const physEval = evaluatePhase(phase2);
       const precEval = evaluatePhase(phase3);
 
-      prefix = CRAFT_TIER_PREFIXES[`${precEval.tier}`] || "Serviceable";
-      tierSign = precEval.tier > 0 ? `+${precEval.tier}` : `${precEval.tier}`;
+      const rawOverall = (hardEval.tier + physEval.tier + precEval.tier) / 3;
+      overallTier = Math.round(rawOverall);
+      if (overallTier === 0) overallTier = rawOverall >= 0 ? 1 : -1;
+
+      prefix = CRAFT_TIER_PREFIXES[`${overallTier}`] || (overallTier < 0 ? "Flawed" : "Serviceable");
+      tierSign = overallTier > 0 ? `+${overallTier}` : `${overallTier}`;
 
       tagsList.push("Crafted");
       tagsList.push(`Craft Quality: Tier ${tierSign}`);
-      identifiedTraits.push(`<strong>Craftsmanship (${prefix}):</strong> Handcrafted to ${prefix.toLowerCase()} specifications.`);
+      identifiedTraits.push(`<strong>Craftsmanship (${prefix}):</strong> Handcrafted to ${prefix.toLowerCase()} specifications across ${totalShifts} shift${totalShifts === 1 ? "" : "s"}.`);
 
       if (precEval.boonCount > 0) tagsList.push("Boon: Flawless Edge");
       if (precEval.flawCount > 0) tagsList.push("Flaw: Imbalanced Polish");
+
+      // Scale appraised value based on craftsmanship quality (prevents churning flawed items for profit)
+      const currentPriceGp = getItemPrice(itemData);
+      if (currentPriceGp > 0) {
+        const valueMult = overallTier <= -3 ? 0.5 : overallTier === -2 ? 0.7 : overallTier === -1 ? 0.85 : overallTier >= 4 ? 1.35 : overallTier === 3 ? 1.2 : overallTier === 2 ? 1.1 : 1.0;
+        const newPrice = Math.max(1, Math.round(currentPriceGp * valueMult));
+        if (itemData.system?.price && typeof itemData.system.price === "object") {
+          itemData.system.price.base = newPrice;
+          itemData.system.price.unit = "gp";
+        } else {
+          itemData.system.price = newPrice;
+        }
+      }
 
       const alreadyScaled = itemData.flags?.[MODULE_ID]?.is10xScaled === true;
       const rawHardness = (typeof itemData.system.hardness === "object" ? itemData.system.hardness.value : itemData.system.hardness) || 10;
@@ -2537,8 +2743,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         if (mat.acpBonus) adjAcp = Math.min(0, adjAcp + mat.acpBonus);
         itemData.system.armor.acp = adjAcp;
 
-        tagsList.push(`Armor AC: Tier ${tierSign}`);
-        tagsList.push(`ACP: Tier ${tierSign}`);
+        const physTierSign = physEval.tier > 0 ? `+${physEval.tier}` : `${physEval.tier}`;
+        tagsList.push(`Armor AC: Tier ${physTierSign}`);
+        tagsList.push(`ACP: Tier ${physTierSign}`);
         identifiedTraits.push(`<strong>Armor Profile:</strong> AC +${itemData.system.armor.value}, ACP ${itemData.system.armor.acp}.`);
       }
 
@@ -2559,8 +2766,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           act.ability.critMult = fMult;
         });
 
-        tagsList.push(`Crit Threat: Tier ${tierSign}`);
-        tagsList.push(`Crit Mult: Tier ${tierSign}`);
+        const precTierSign = precEval.tier > 0 ? `+${precEval.tier}` : `${precEval.tier}`;
+        tagsList.push(`Crit Threat: Tier ${precTierSign}`);
+        tagsList.push(`Crit Mult: Tier ${precTierSign}`);
         identifiedTraits.push(`<strong>Precision:</strong> Crit range ${actionsList[0]?.critRange}–200, multiplier ×${actionsList[0]?.critMult}.`);
       }
     } else {
@@ -2586,7 +2794,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     itemData.flags = itemData.flags || {};
     itemData.flags[MODULE_ID] = { is10xScaled: true, disable10xSheet: true, disable10xCard: true };
-    itemData.system.masterwork = true;
+    // Only grant Masterwork if requested and finished without major flaws (or naturally elevated by Tier +3/+4 mastery)
+    itemData.system.masterwork = proj.isMagic
+      ? true
+      : ((proj.isMasterwork && overallTier >= -1) || overallTier >= 3);
     itemData.system.identified = true;
 
     const propPrefixes = [];
@@ -2595,7 +2806,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     if (proj.isMagic) {
       const enhLevel = Number(proj.magicEnhLevel || 0);
       if (enhLevel > 0) {
-        const magicEval = evaluatePhase(phase3);
+        const magicEval = evaluatePhase(shifts);
+        overallTier = magicEval.tier;
         const variedEnh = Math.max(1, Math.round((enhLevel * 10) * magicEval.mult));
 
         itemData.system.enh = variedEnh;
@@ -2686,9 +2898,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
         <div style="padding: 8px 10px; font-size: 0.82em; line-height: 1.4; color: #2f3542;">
           <div style="background: #f1f2f6; border-radius: 4px; padding: 6px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
-            <div><strong>Quality:</strong> <span style="color:#27ae60; font-weight:bold;">${prefix}</span></div>
+            <div><strong>Quality:</strong> <span style="color:${overallTier < 0 ? "#c0392b" : "#27ae60"}; font-weight:bold;">${prefix}</span></div>
             <div><strong>Material:</strong> ${mat.name}</div>
-            <div><strong>Hardness / HP:</strong> ${itemData.system.hardness} / ${itemData.system.hp?.value ?? itemData.system.hp?.max} HP</div>
+            <div><strong>Hardness / HP:</strong> ${itemData.system.hardness} / ${createdDoc?.system?.hp?.value ?? createdDoc?.system?.hp?.max ?? itemData.system.hp?.base ?? 10} HP</div>
             <div><strong>Weight:</strong> ${itemData.system.weight.value} lbs</div>
             ${isArmor ? `
               <div><strong>Armor AC:</strong> +${itemData.system.armor.value}</div>
@@ -2823,6 +3035,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 </div>
               </div>
             </div>
+            <div style="margin-top:8px; padding-top:6px; border-top:1px solid var(--aeris-border);">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="gm-deduct-gold" ${gmSettings.deductCraftingGold ? "checked" : ""}> Deduct Raw Crafting Gold (⅓ Mundane / ½ Magic GP Sink)
+              </label>
+            </div>
           </div>
 
           <div class="aeris-card">
@@ -2906,7 +3123,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               fixedStrikes: numInt("#gm-fixed-strikes", 3),
               flawBoonEnabled: checked("#gm-flaw-boon-cb"),
               limitBreakMinRank: numInt("#gm-lb-rank", 100),
-              limitBreakMaxDaily: numInt("#gm-lb-daily", 1)
+              limitBreakMaxDaily: numInt("#gm-lb-daily", 1),
+              deductCraftingGold: checked("#gm-deduct-gold")
             });
 
             await setSafeSetting("requireTradeTools", checked("#gm-require-tools"));

@@ -80,14 +80,24 @@ export function injectActorSheetCraftButtons(app, html) {
   if (!root) return;
 
   const candidateRows = root.querySelectorAll(
-    'li.skill, li.sub-skill, tr.skill, [data-skill], [data-item-id]'
+    'li.skill, li.sub-skill, tr.skill, li[data-item-id], tr[data-item-id], li[data-skill], tr[data-skill], .skill[data-item-id], .skill[data-skill]'
   );
 
+  const seenSkillKeys = new Set();
+
   for (const row of candidateRows) {
+    // Never inject inside interactive controls (e.g., the d20 roll button which can also carry data-item-id/data-skill)
+    if (row.matches("a, button, input, select, i, span, label, img, .rollable, .skill-roll, .action")) continue;
+    if (row.closest('[data-aeris-craft-row="1"]')) continue;
     if (row.querySelector(".aeris-skill-craft-btn")) continue;
 
     const matched = _findMatchingCraftSkill(actor, row);
     if (!matched) continue;
+
+    // Guarantee at most one hammer button per unique skill on the sheet
+    if (seenSkillKeys.has(matched.key)) continue;
+    seenSkillKeys.add(matched.key);
+    row.dataset.aerisCraftRow = "1";
 
     const cleanSub = String(matched.name || matched.identifier || "")
       .replace(/^(craft|profession)\s*[:(]\s*/i, "")
@@ -117,15 +127,23 @@ export function injectActorSheetCraftButtons(app, html) {
       }
     });
 
-    const nameCell = row.querySelector(".skill-name, .item-name, .name, h4, a.rollable") || row.firstElementChild || row;
-    if (nameCell && nameCell.parentElement) {
-      if (nameCell.matches("a, h4, span")) {
+    // Place exclusively alongside the skill's name label, never inside roll/dice controls
+    const nameCell = row.querySelector(".skill-name:not(.rollable), .item-name:not(.rollable), .name:not(.rollable), h4:not(.rollable), td.name, td:first-child");
+    if (nameCell && !nameCell.matches("a, button, .rollable, .skill-roll")) {
+      if (nameCell.matches("h4, span, label")) {
         nameCell.insertAdjacentElement("afterend", btn);
       } else {
-        nameCell.appendChild(btn);
+        const innerLabel = nameCell.querySelector("h4, label, span.name, span.skill-name");
+        if (innerLabel && !innerLabel.closest("a, button, .rollable")) {
+          innerLabel.insertAdjacentElement("afterend", btn);
+        } else {
+          nameCell.appendChild(btn);
+        }
       }
     } else {
-      row.appendChild(btn);
+      const firstNonRollChild = Array.from(row.children).find(el => !el.matches("a, button, .rollable, .skill-roll"));
+      if (firstNonRollChild) firstNonRollChild.appendChild(btn);
+      else row.appendChild(btn);
     }
   }
 }
