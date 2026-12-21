@@ -4,6 +4,7 @@
  */
 
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
+import { CompendiumCache, getItemPrice } from "./compendium-cache.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -28,13 +29,6 @@ function toArray(val) {
 function getActionsList(actions) {
   if (!actions) return [];
   return Array.isArray(actions) ? actions : Object.values(actions);
-}
-
-function getItemPrice(item) {
-  const p = item?.system?.price;
-  if (typeof p === "number") return p;
-  if (p && typeof p === "object") return Number(p.value ?? p.total ?? 0) || 0;
-  return Number(p) || 0;
 }
 
 const CRAFTABLE_ITEM_TYPES = new Set([
@@ -500,45 +494,27 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const savedPacksMap = getSafeSetting("craftCompendiums", {});
     const packKeys = savedPacksMap[disciplineType];
 
-    const allItemPacks = game.packs.filter(p => p.documentName === "Item");
-
-    let targetPacks = [];
-    if (Array.isArray(packKeys) && packKeys.length > 0) {
-      targetPacks = allItemPacks.filter(p =>
-        packKeys.some(k => k.toLowerCase() === p.collection.toLowerCase() || k.toLowerCase() === p.metadata.id?.toLowerCase())
-      );
-    }
-
-    if (targetPacks.length === 0) {
+    const targetPacks = CompendiumCache.resolvePacks(packKeys, (p) => {
       if (["weapon", "bow", "firearm", "siege"].includes(disciplineType)) {
-        targetPacks = allItemPacks.filter(p => p.collection.includes("weapon") || p.metadata.label.toLowerCase().includes("weapon"));
-      } else if (disciplineType === "armor") {
-        targetPacks = allItemPacks.filter(p => p.collection.includes("armor") || p.metadata.label.toLowerCase().includes("armor"));
-      } else {
-        targetPacks = allItemPacks.filter(p => {
-          const hay = `${p.collection} ${p.metadata.label}`.toLowerCase();
-          return /(weapon|armor|shield|equipment|item|consumable|loot|gear|alchemy|poison|ammo)/i.test(hay)
-            && !/(race|feat|spell|class|buff|template|trait|skill)/i.test(hay);
-        });
-        if (targetPacks.length === 0) targetPacks = allItemPacks;
+        return p.collection.includes("weapon") || p.metadata.label.toLowerCase().includes("weapon");
       }
-    }
-
-    const items = [];
-    for (const pack of targetPacks) {
-      const index = await pack.getIndex({
-        fields: ["system.subType", "system.weaponSubtype", "system.equipmentType", "system.armor", "system.slot", "system.price", "system.weaponGroups", "system.baseTypes"]
-      });
-
-      for (const entry of index) {
-        if (this._filterItemByDiscipline(entry, disciplineType)) {
-          entry._packCollection = pack.collection;
-          entry.computedDc = this._computeItemCraftMetrics(entry).dc;
-          items.push(entry);
-        }
+      if (disciplineType === "armor") {
+        return p.collection.includes("armor") || p.metadata.label.toLowerCase().includes("armor");
       }
-    }
-    return items;
+      const hay = `${p.collection} ${p.metadata.label}`.toLowerCase();
+      return /(weapon|armor|shield|equipment|item|consumable|loot|gear|alchemy|poison|ammo)/i.test(hay)
+        && !/(race|feat|spell|class|buff|template|trait|skill)/i.test(hay);
+    });
+
+    return CompendiumCache.getFilteredItems(
+      `workshop:${disciplineType}`,
+      targetPacks,
+      (entry) => this._filterItemByDiscipline(entry, disciplineType),
+      (entry) => {
+        entry.computedDc = this._computeItemCraftMetrics(entry).dc;
+        return entry;
+      }
+    );
   }
 
   _filterItemByDiscipline(item, disciplineType) {
@@ -664,30 +640,33 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
 
     const currentDiscipline = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
-    this.compendiumItems = await this._loadCompendiumItemsForDiscipline(currentDiscipline.type);
+    let combinedItems = [];
+    if (this.activeTab === "bench") {
+      this.compendiumItems = await this._loadCompendiumItemsForDiscipline(currentDiscipline.type);
 
-    const availableRefining = REFINING_RECIPES.filter(r => currentDiscipline.rank >= r.minRanks).map(r => ({
-      _id: r.id,
-      name: `⚙️ ${r.name} (Refining)`,
-      img: r.img,
-      isRefiningRecipe: true,
-      rawLabel: r.rawLabel,
-      rawPattern: r.rawPattern,
-      rawQty: r.rawQty,
-      dc: r.dc,
-      computedDc: r.dc,
-      targetPrice: r.targetPrice,
-      weight: r.weight,
-      system: { price: r.targetPrice, weight: { value: r.weight } }
-    }));
+      const availableRefining = REFINING_RECIPES.filter(r => currentDiscipline.rank >= r.minRanks).map(r => ({
+        _id: r.id,
+        name: `⚙️ ${r.name} (Refining)`,
+        img: r.img,
+        isRefiningRecipe: true,
+        rawLabel: r.rawLabel,
+        rawPattern: r.rawPattern,
+        rawQty: r.rawQty,
+        dc: r.dc,
+        computedDc: r.dc,
+        targetPrice: r.targetPrice,
+        weight: r.weight,
+        system: { price: { base: r.targetPrice, unit: "gp" }, weight: { value: r.weight } }
+      }));
 
-    const combinedItems = [...availableRefining, ...this.compendiumItems];
+      combinedItems = [...availableRefining, ...this.compendiumItems];
 
-    if (this.recipeSortBy === "name_asc") combinedItems.sort((a, b) => a.name.localeCompare(b.name));
-    else if (this.recipeSortBy === "dc_asc") combinedItems.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
-    else if (this.recipeSortBy === "dc_desc") combinedItems.sort((a, b) => (b.computedDc || 150) - (a.computedDc || 150));
-    else if (this.recipeSortBy === "price_asc") combinedItems.sort((a, b) => getItemPrice(a) - getItemPrice(b));
-    else if (this.recipeSortBy === "price_desc") combinedItems.sort((a, b) => getItemPrice(b) - getItemPrice(a));
+      if (this.recipeSortBy === "name_asc") combinedItems.sort((a, b) => a.name.localeCompare(b.name));
+      else if (this.recipeSortBy === "dc_asc") combinedItems.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
+      else if (this.recipeSortBy === "dc_desc") combinedItems.sort((a, b) => (b.computedDc || 150) - (a.computedDc || 150));
+      else if (this.recipeSortBy === "price_asc") combinedItems.sort((a, b) => getItemPrice(a) - getItemPrice(b));
+      else if (this.recipeSortBy === "price_desc") combinedItems.sort((a, b) => getItemPrice(b) - getItemPrice(a));
+    }
 
     const validMaterials = this._getValidMaterialsForItem(this.selectedBaseItem);
     if (!validMaterials[this.selectedMaterial]) {
@@ -831,9 +810,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       `<option value="${k}" ${k === data.selectedMaterial ? "selected" : ""}>${v.name}</option>`
     ).join("");
 
-    const itemRows = data.items.map(i => `
+    const itemRows = data.activeTab !== "bench" ? "" : data.items.map(i => `
       <div class="bench-item-row ${data.selectedBaseItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedBaseItem?._id === i._id ? "rgba(46,204,113,0.15)" : "transparent"};">
-        <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" style="border-radius:3px;" />
+        <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" style="border-radius:3px;" />
         <div style="flex:1; overflow:hidden;">
           <strong style="font-size:0.85em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</strong>
           <span style="font-size:0.75em; color:#555;">DC ${i.computedDc || 150} | Val: ${getItemPrice(i)} GP</span>
@@ -937,7 +916,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       <div class="magic-select-row ${data.selectedMagicItem?.id === i.id ? "selected" : ""}" data-id="${i.id}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedMagicItem?.id === i.id ? "rgba(155,89,182,0.15)" : "transparent"};">
         <img src="${i.img}" width="26" height="26" style="border-radius:3px;" />
         <span style="font-size:0.85em; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</span>
-        <span style="font-size:0.75em; color:#777;">${i.system?.enh ? `+${i.system.enh}` : "Masterwork"} | ${i.system?.price || 0} GP</span>
+        <span style="font-size:0.75em; color:#555;">${i.system?.enh ? `+${i.system.enh}` : "Masterwork"} | ${getItemPrice(i)} GP</span>
       </div>
     `).join("");
 
@@ -1004,6 +983,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         <button type="button" class="workshop-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "active" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "active" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
           ⚒️ Active Projects (${data.projects.length})
         </button>
+        <button type="button" id="workshop-refresh-cache-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#2c3e50; color:#fff; border:1px solid #1e272e; border-radius:4px;" title="Refresh Compendium Cache">
+          <i class="fas fa-sync-alt"></i>
+        </button>
         ${data.isGM ? `
           <button type="button" id="workshop-gm-settings-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#34495e; color:#fff; border:1px solid #2c3e50; border-radius:4px;" title="GM Workshop Settings & Source Compendiums">
             <i class="fas fa-cog"></i>
@@ -1033,7 +1015,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
             <input type="text" id="workshop-search-input" value="${data.searchTerm}" placeholder="🔍 Search blueprints..." style="padding:4px; font-size:0.8em; border:1px solid #ced6e0; border-radius:3px;">
 
-            <div style="flex-grow:1; max-height:480px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
+            <div id="workshop-blueprint-list" style="flex-grow:1; max-height:480px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
               ${itemRows || `<p style="padding:10px; font-size:0.85em; color:#777;">No blueprints found. Use ⚙️ Settings to configure source compendiums.</p>`}
             </div>
           </div>
@@ -1047,7 +1029,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                   <img src="${data.selectedBaseItem.img}" width="30" height="30" style="border-radius:3px;" />
                   <div>
                     <strong style="font-size:1.05em;">${data.selectedBaseItem.name}</strong><br/>
-                    <span style="color:#555;">Base Price: ${data.selectedBaseItem.targetPrice || data.selectedBaseItem.system?.price || 0} GP | Target Goal: ${data.selectedBaseItem.isRefiningRecipe ? (data.selectedBaseItem.targetPrice || 50) : (data.selectedBaseItem.system?.price || 10) + (data.isMasterwork ? 300 : 0)} GP</span>
+                    <span style="color:#555;">Base Price: ${data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem)} GP | Target Goal: ${data.selectedBaseItem.isRefiningRecipe ? (data.selectedBaseItem.targetPrice || 50) : (getItemPrice(data.selectedBaseItem) || 10) + (data.isMasterwork ? 300 : 0)} GP</span>
                   </div>
                 </div>
 
@@ -1263,12 +1245,21 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   }
 
   _replaceHTML(result, content) {
+    const prevScroll = content.querySelector("#workshop-blueprint-list")?.scrollTop ?? 0;
     content.replaceChildren(result);
+    const nextList = content.querySelector("#workshop-blueprint-list");
+    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
   }
 
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    root.querySelector("#workshop-refresh-cache-btn")?.addEventListener("click", () => {
+      CompendiumCache.invalidate();
+      ui.notifications.info("Compendium cache refreshed.");
+      this.render();
+    });
 
     root.querySelector("#workshop-gm-settings-btn")?.addEventListener("click", () => {
       this._openGmWorkshopSettingsDialog();
@@ -1304,31 +1295,31 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     });
     if (this.searchTerm) applySearchFilter();
 
-    root.querySelectorAll(".bench-item-row").forEach(row => {
-      row.addEventListener("click", async e => {
-        const id = e.currentTarget.dataset.id;
-        const isRefining = e.currentTarget.dataset.refining === "true";
+    root.querySelector("#workshop-blueprint-list")?.addEventListener("click", async e => {
+      const row = e.target.closest(".bench-item-row");
+      if (!row) return;
+      const id = row.dataset.id;
+      const isRefining = row.dataset.refining === "true";
 
-        if (isRefining) {
-          const found = REFINING_RECIPES.find(r => r.id === id);
-          if (found) {
-            this.selectedBaseItem = {
-              ...found,
-              _id: found.id,
-              isRefiningRecipe: true,
-              system: { price: found.targetPrice, weight: { value: found.weight } }
-            };
-          }
-          this.render();
-        } else {
-          const packKey = e.currentTarget.dataset.pack;
-          const pack = game.packs.get(packKey);
-          if (pack) {
-            this.selectedBaseItem = await pack.getDocument(id);
-            this.render();
-          }
+      if (isRefining) {
+        const found = REFINING_RECIPES.find(r => r.id === id);
+        if (found) {
+          this.selectedBaseItem = {
+            ...found,
+            _id: found.id,
+            isRefiningRecipe: true,
+            system: { price: { base: found.targetPrice, unit: "gp" }, weight: { value: found.weight } }
+          };
         }
-      });
+        this.render();
+      } else {
+        const packKey = row.dataset.pack;
+        const doc = await CompendiumCache.getDocument(packKey, id);
+        if (doc) {
+          this.selectedBaseItem = doc;
+          this.render();
+        }
+      }
     });
 
     root.querySelector("#workshop-material-select")?.addEventListener("change", e => {
@@ -1506,7 +1497,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
       const baseMetrics = this._computeItemCraftMetrics(this.selectedBaseItem);
 
-      const basePrice = isRefining ? (this.selectedBaseItem.targetPrice || 50) : (this.selectedBaseItem.system?.price || 10);
+      const basePrice = isRefining ? (this.selectedBaseItem.targetPrice || 50) : (getItemPrice(this.selectedBaseItem) || 10);
       const targetGp = isRefining ? (this.selectedBaseItem.targetPrice || 50) : basePrice + (this.isMasterwork ? 300 : 0);
       const divisor = currentDisc.isGoldMode ? 150 : 35;
 
@@ -2053,7 +2044,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           <div style="padding:8px; font-size:0.85em; color:#333;">
             <p style="margin:0 0 4px 0;"><strong>${this.actor.name}</strong> has successfully treated and refined raw stock into high-grade material.</p>
             <div style="background:#f1f2f6; padding:4px 8px; border-radius:4px; font-size:0.8em; display:flex; justify-content:space-between;">
-              <span><strong>Appraised Value:</strong> ${refinedItem.system.price} GP</span>
+              <span><strong>Appraised Value:</strong> ${getItemPrice(refinedItem)} GP</span>
               <span><strong>Weight:</strong> ${refinedItem.system.weight.value} lbs</span>
             </div>
           </div>
@@ -2481,6 +2472,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             const selected = Array.from(el.querySelectorAll(".gm-pack-cb:checked")).map(cb => cb.value);
             savedPacksMap[currentDisc.type] = selected;
             await setSafeSetting("craftCompendiums", savedPacksMap);
+            CompendiumCache.invalidate();
 
             ui.notifications.info("Updated Workshop settings and difficulty configuration!");
             this.render();

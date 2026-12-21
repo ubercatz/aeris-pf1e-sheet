@@ -1,4 +1,5 @@
 import { apply10xConditionRegistry } from "./conditions.mjs";
+import { CompendiumCache } from "./compendium-cache.mjs";
 import { GranularForgeApp } from "./gear-forge.mjs";
 import { MonsterKnowledgeEngine } from "./monster-knowledge.mjs";
 import { AerisFloatingHud } from "./hud.mjs";
@@ -426,6 +427,7 @@ Hooks.once("ready", () => {
   apply10xConfig();
 
   game.aeris = game.aeris || {};
+  game.aeris.CompendiumCache = CompendiumCache;
   game.aeris.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
   game.aeris.identifyMonster = (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token);
   game.aeris.GranularForgeApp = GranularForgeApp;
@@ -436,6 +438,7 @@ Hooks.once("ready", () => {
   globalThis.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
 
   apply10xConditionRegistry();
+  CompendiumCache.schedulePrewarm();
 
   const moduleObj = game.modules.get(MODULE_ID);
   if (moduleObj) {

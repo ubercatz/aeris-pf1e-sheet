@@ -4,6 +4,7 @@
  */
 
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, COMPOUND_FUSIONS, LEVEL_LOOT_TIERS, GEMSTONE_DATA, ART_OBJECTS_DATA, ALL_MAGICAL_CATALYSTS, THEMATIC_PRESETS } from "./enchantment-registry.mjs";
+import { CompendiumCache, getItemPrice } from "./compendium-cache.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -28,13 +29,6 @@ function toArray(val) {
 function getActionsList(actions) {
   if (!actions) return [];
   return Array.isArray(actions) ? actions : Object.values(actions);
-}
-
-function getItemPrice(item) {
-  const p = item?.system?.price;
-  if (typeof p === "number") return p;
-  if (p && typeof p === "object") return Number(p.value ?? p.total ?? 0) || 0;
-  return Number(p) || 0;
 }
 
 export class GranularForgeApp extends ApplicationV2 {
@@ -186,43 +180,29 @@ export class GranularForgeApp extends ApplicationV2 {
     const savedPacksMap = game.settings.get(MODULE_ID, "forgeCompendiums") || {};
     const packKeys = savedPacksMap[tab];
 
-    const allItemPacks = game.packs.filter(p => p.documentName === "Item");
-
-    let targetPacks = [];
-    if (Array.isArray(packKeys) && packKeys.length > 0) {
-      targetPacks = allItemPacks.filter(p =>
-        packKeys.some(k => k.toLowerCase() === p.collection.toLowerCase() || k.toLowerCase() === p.metadata.id?.toLowerCase())
-      );
-    }
-
-    if (targetPacks.length === 0) {
+    const targetPacks = CompendiumCache.resolvePacks(packKeys, (p) => {
       if (tab === "weapons" || tab === "ammo") {
-        targetPacks = allItemPacks.filter(p => p.collection.includes("weapon") || p.metadata.label.toLowerCase().includes("weapon"));
-      } else if (tab === "armor") {
-        targetPacks = allItemPacks.filter(p => p.collection.includes("armor") || p.metadata.label.toLowerCase().includes("armor"));
-      } else {
-        targetPacks = allItemPacks;
+        return p.collection.includes("weapon") || p.metadata.label.toLowerCase().includes("weapon");
       }
-    }
-
-    const items = [];
-    for (const pack of targetPacks) {
-      const index = await pack.getIndex({
-        fields: ["system.subType", "system.weaponSubtype", "system.equipmentType", "system.armor", "system.slot", "system.price", "system.weaponGroups", "system.baseTypes", "system.cursed"]
-      });
-
-      for (const entry of index) {
-        if (this._filterItemForTab(entry, tab)) {
-          entry._packCollection = pack.collection;
-          items.push(entry);
-        }
+      if (tab === "armor") {
+        return p.collection.includes("armor") || p.metadata.label.toLowerCase().includes("armor");
       }
-    }
-    return items;
+      const hay = `${p.collection} ${p.metadata.label}`.toLowerCase();
+      return /(weapon|armor|shield|equipment|item|consumable|loot|gear|magic)/i.test(hay)
+        && !/(race|feat|spell|class|buff|template|trait|skill)/i.test(hay);
+    });
+
+    return CompendiumCache.getFilteredItems(
+      `forge:${tab}`,
+      targetPacks,
+      (entry) => this._filterItemForTab(entry, tab)
+    );
   }
 
   async _prepareContext() {
-    this.compendiumItems = await this._loadCompendiumItemsForActiveTab(this.activeTab);
+    this.compendiumItems = this.activeTab === "batch"
+      ? []
+      : await this._loadCompendiumItemsForActiveTab(this.activeTab);
 
     const customProps = game.settings.get(MODULE_ID, "customProperties") || {};
     const availableProperties = this.activeTab === "armor"
@@ -267,9 +247,9 @@ export class GranularForgeApp extends ApplicationV2 {
     const matOpts = Object.entries(data.materials).map(([k, v]) => `<option value="${k}" ${k === data.material ? "selected" : ""}>${v.name}</option>`).join("");
     const presetOpts = Object.entries(data.thematicPresets).map(([k, v]) => `<option value="${k}" ${k === data.batchConfig.preset ? "selected" : ""}>${v.label}</option>`).join("");
 
-    const itemRows = data.items.map(i => `
+    const itemRows = data.activeTab === "batch" ? "" : data.items.map(i => `
       <div class="gear-row ${data.selectedItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection}" style="display:flex;align-items:center;padding:5px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.08);background:${data.selectedItem?._id === i._id ? "rgba(0,150,255,0.15)" : "transparent"}">
-        <img src="${i.img || "icons/svg/item-bag.svg"}" width="28" height="28" style="margin-right:6px;border-radius:4px;" />
+        <img src="${i.img || "icons/svg/item-bag.svg"}" width="28" height="28" loading="lazy" decoding="async" style="margin-right:6px;border-radius:4px;" />
         <span style="font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${i.name}</span>
         <span style="font-size:0.75em;color:#777;">${getItemPrice(i)} GP</span>
       </div>
@@ -530,7 +510,7 @@ export class GranularForgeApp extends ApplicationV2 {
                       ${item.name} ${!item.system?.identified ? '<span style="color:#e67e22; font-size:0.8em;">(Unidentified)</span>' : ""}
                     </strong>
                     <span style="font-size:0.75em; color:#555;">
-                      ${item.type === "container" ? "Treasure Chest" : item.system?.armor ? `AC +${item.system.armor.value}` : firstAct?.damage?.parts?.[0]?.formula || (item.system?.slot ? `Slot: ${item.system.slot}` : "Treasure")} | Qty: ${item.system?.quantity ?? 1} | Val: ${item.system?.price || 0} gp | Wt: ${item.system?.weight?.value ?? 0} lbs
+                      ${item.type === "container" ? "Treasure Chest" : item.system?.armor ? `AC +${item.system.armor.value}` : firstAct?.damage?.parts?.[0]?.formula || (item.system?.slot ? `Slot: ${item.system.slot}` : "Treasure")} | Qty: ${item.system?.quantity ?? 1} | Val: ${getItemPrice(item)} gp | Wt: ${item.system?.weight?.value ?? 0} lbs
                     </span>
                   </div>
                   <div class="forge-drag-card" draggable="true" data-batch-idx="${idx}" style="padding:3px 8px; background:#dfe4ea; border:1px solid #747d8c; border-radius:3px; cursor:grab; font-size:0.75em; font-weight:bold;">📦 Drag</div>
@@ -546,7 +526,7 @@ export class GranularForgeApp extends ApplicationV2 {
       <div style="display:flex; flex:1; gap:10px; overflow:hidden;">
         <div style="flex:1; display:flex; flex-direction:column; border-right:1px solid var(--color-border-light-2); padding-right:6px;">
           <input type="text" id="forge-item-search" value="${data.searchTerm}" placeholder="🔍 Search ${data.activeTab} blueprints..." style="margin-bottom:6px; font-size:0.85em; padding:4px; border:1px solid var(--color-border-light-1); border-radius:3px;">
-          <div style="flex-grow:1; overflow-y:auto; border:1px solid var(--color-border-light-1); border-radius:4px; max-height:560px;">
+          <div id="forge-blueprint-list" style="flex-grow:1; overflow-y:auto; border:1px solid var(--color-border-light-1); border-radius:4px; max-height:560px;">
             ${itemRows || `<p style="padding:8px; color:#777; font-size:0.85em;">No blueprints found. Click ⚙️ Source Packs to configure compendiums for this tab.</p>`}
           </div>
         </div>
@@ -658,6 +638,9 @@ export class GranularForgeApp extends ApplicationV2 {
         <button type="button" class="forge-tab-nav ${data.activeTab === "batch" ? "active" : ""}" data-tab="batch" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "batch" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "batch" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
           📦 Batch Loot Hoard
         </button>
+        <button type="button" id="forge-refresh-cache-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#2c3e50; color:#fff; border:1px solid #1e272e; border-radius:4px;" title="Refresh Compendium Cache">
+          <i class="fas fa-sync-alt"></i>
+        </button>
         ${data.isGM ? `
           <button type="button" id="forge-gm-packs-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#34495e; color:#fff; border:1px solid #2c3e50; border-radius:4px;" title="Configure Source Compendiums">
             <i class="fas fa-cog"></i>
@@ -671,7 +654,10 @@ export class GranularForgeApp extends ApplicationV2 {
   }
 
   _replaceHTML(result, content) {
+    const prevScroll = content.querySelector("#forge-blueprint-list")?.scrollTop ?? 0;
     content.replaceChildren(result);
+    const nextList = content.querySelector("#forge-blueprint-list");
+    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
   }
 
   _openGmPackConfigDialog() {
@@ -711,6 +697,7 @@ export class GranularForgeApp extends ApplicationV2 {
             const selected = Array.from(dialog.element.querySelectorAll(".gm-forge-pack-cb:checked")).map(el => el.value);
             savedMap[this.activeTab] = selected;
             await game.settings.set(MODULE_ID, "forgeCompendiums", savedMap);
+            CompendiumCache.invalidate();
             ui.notifications.info(`Updated compendium sources for ${tabLabels[this.activeTab]}!`);
             this.selectedBaseItem = null;
             this.render();
@@ -723,6 +710,12 @@ export class GranularForgeApp extends ApplicationV2 {
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    root.querySelector("#forge-refresh-cache-btn")?.addEventListener("click", () => {
+      CompendiumCache.invalidate();
+      ui.notifications.info("Compendium cache refreshed.");
+      this.render();
+    });
 
     root.querySelector("#forge-gm-packs-btn")?.addEventListener("click", () => {
       this._openGmPackConfigDialog();
@@ -774,17 +767,17 @@ export class GranularForgeApp extends ApplicationV2 {
     });
     if (this.searchTerm) applySearch();
 
-    root.querySelectorAll(".gear-row").forEach(row => {
-      row.addEventListener("click", async e => {
-        const id = e.currentTarget.dataset.id;
-        const packKey = e.currentTarget.dataset.pack;
-        const pack = game.packs.get(packKey);
-        if (pack) {
-          this.selectedBaseItem = await pack.getDocument(id);
-          this.selectedProperties.clear();
-          this.render();
-        }
-      });
+    root.querySelector("#forge-blueprint-list")?.addEventListener("click", async e => {
+      const row = e.target.closest(".gear-row");
+      if (!row) return;
+      const id = row.dataset.id;
+      const packKey = row.dataset.pack;
+      const doc = await CompendiumCache.getDocument(packKey, id);
+      if (doc) {
+        this.selectedBaseItem = doc;
+        this.selectedProperties.clear();
+        this.render();
+      }
     });
 
     root.querySelectorAll(".forge-prop-checkbox").forEach(cb => {
@@ -1304,16 +1297,13 @@ export class GranularForgeApp extends ApplicationV2 {
 
         const categoryPool = fullIndexedPool.filter(item => {
           if (!matchItemCategory(item, catKey)) return false;
-          const price = item.system?.price || 0;
+          const price = getItemPrice(item);
           return price <= catPriceCap;
         });
         if (categoryPool.length === 0) continue;
 
         const pickedIndexItem = categoryPool[Math.floor(Math.random() * categoryPool.length)];
-        const pack = game.packs.get(pickedIndexItem._packCollection);
-        if (!pack) continue;
-
-        const baseDoc = await pack.getDocument(pickedIndexItem._id);
+        const baseDoc = await CompendiumCache.getDocument(pickedIndexItem._packCollection, pickedIndexItem._id);
         if (!baseDoc) continue;
 
         const newItemData = baseDoc.toObject();
@@ -1322,11 +1312,11 @@ export class GranularForgeApp extends ApplicationV2 {
         const isAmmo = catKey === "ammo";
         const isPristineItem = !isProceduralWeapon && !isProceduralArmor && !isAmmo;
 
-        const mundaneBasePrice = baseDoc.system?.price || 0;
+        const mundaneBasePrice = getItemPrice(baseDoc);
         newItemData.system.identified = false;
         newItemData.system.unidentified = newItemData.system.unidentified || {};
         newItemData.system.unidentified.name = baseDoc.name || "Unknown Relic";
-        newItemData.system.unidentified.price = mundaneBasePrice;
+        newItemData.system.unidentified.price = { base: mundaneBasePrice, unit: "gp" };
         newItemData.system.unidentified.description = baseDoc.system?.description?.unidentified || `<p>An unidentified item of craftsmanship.</p>`;
 
         if (isPristineItem) {
@@ -1605,11 +1595,11 @@ export class GranularForgeApp extends ApplicationV2 {
         newItemData.system.masterwork = true;
       }
 
-      const mundaneBasePrice = this.selectedBaseItem.system?.price || 0;
+      const mundaneBasePrice = getItemPrice(this.selectedBaseItem);
       newItemData.system.identified = false;
       newItemData.system.unidentified = newItemData.system.unidentified || {};
       newItemData.system.unidentified.name = this.selectedBaseItem.name || "Unknown Item";
-      newItemData.system.unidentified.price = mundaneBasePrice;
+      newItemData.system.unidentified.price = { base: mundaneBasePrice, unit: "gp" };
       newItemData.system.unidentified.description = this.selectedBaseItem.system?.description?.unidentified || `<p>An unidentified item of craftsmanship.</p>`;
 
       const rollStat = (label, category) => {

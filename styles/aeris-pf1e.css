@@ -20,14 +20,32 @@
 .aeris-gear-gen-app [style*="background: #fff"],
 .aeris-gear-gen-app [style*="background:#f1f2f6"],
 .aeris-gear-gen-app [style*="background: #f1f2f6"] {
-    color: #191813;
+    color: #191813 !important;
+}
+
+.aeris-workshop-app [style*="background:#fff"] :is(strong, label, div, p, code),
+.aeris-workshop-app [style*="background: #fff"] :is(strong, label, div, p, code),
+.aeris-workshop-app [style*="background:#f1f2f6"] :is(strong, label, div, p, code),
+.aeris-workshop-app [style*="background: #f1f2f6"] :is(strong, label, div, p, code),
+.aeris-gear-gen-app [style*="background:#fff"] :is(strong, label, div, p, code),
+.aeris-gear-gen-app [style*="background: #fff"] :is(strong, label, div, p, code),
+.aeris-gear-gen-app [style*="background:#f1f2f6"] :is(strong, label, div, p, code),
+.aeris-gear-gen-app [style*="background: #f1f2f6"] :is(strong, label, div, p, code) {
+    color: #191813 !important;
+}
+
+.aeris-workshop-app [style*="background:#fff"] span:not([style*="color"]),
+.aeris-workshop-app [style*="background: #fff"] span:not([style*="color"]),
+.aeris-gear-gen-app [style*="background:#fff"] span:not([style*="color"]),
+.aeris-gear-gen-app [style*="background: #fff"] span:not([style*="color"]) {
+    color: #191813 !important;
 }
 
 .aeris-workshop-app [style*="background:#fff"] input,
 .aeris-workshop-app [style*="background: #fff"] input,
 .aeris-gear-gen-app [style*="background:#fff"] input,
 .aeris-gear-gen-app [style*="background: #fff"] input {
-    color: #191813;
-    background: #f8f9fa;
-    border: 1px solid #adb5bd;
+    color: #191813 !important;
+    background: #f8f9fa !important;
+    border: 1px solid #adb5bd !important;
 }
