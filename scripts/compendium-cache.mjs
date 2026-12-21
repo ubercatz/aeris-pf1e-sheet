@@ -24,7 +24,12 @@ export const COMPENDIUM_INDEX_FIELDS = [
   "system.level",
   "system.school",
   "system.learnedAt",
-  "system.learnedAt.class"
+  "system.learnedAt.class",
+  "system.casting",
+  "system.casting.type",
+  "system.casting.ability",
+  "system.tags",
+  "system.abilityType"
 ];
 
 /**

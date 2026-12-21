@@ -461,6 +461,229 @@ export const FAVORED_CLASS_BONUSES = {
   }
 };
 
+/**
+ * 3rd-Party (3PP) Favored Class Bonuses from d20pfsrd:
+ * Dreamscarred Press (Ultimate Psionics, Path of War, Bloodforge),
+ * Drop Dead Studios (Spheres of Power, Spheres of Might),
+ * Kobold Press, Rogue Genius Games, & Rite Publishing.
+ * Tagged `is3pp: true` so GMs can toggle 3rd-party FCBs on/off cleanly.
+ */
+export const FAVORED_CLASS_BONUSES_3PP = {
+  human: {
+    aegis: "Add +1/4 point to the aegis's astral suit customization pool. [DSP]",
+    cryptic: "Add +1/2 to the cryptic's disrupt pattern damage. [DSP]",
+    dread: "Add +1/2 to the dread's Intimidate checks and +1/4 to fear effect DCs. [DSP]",
+    marksman: "Add +1/4 to the marksman's wind reader bonus or +1/2 to ranged attack confirmation rolls. [DSP]",
+    psion: "Add one power known from the psion power list (at least 1 level below max). [DSP]",
+    "psychic warrior": "Add one power known from the psychic warrior list (at least 1 level below max). [DSP]",
+    soulknife: "Add +1/2 to the soulknife's mind blade damage against one creature type (or +1/6 of a blade skill). [DSP]",
+    tactician: "Add +1/4 to the maximum number of creatures in the tactician's collective. [DSP]",
+    vitalist: "Add +1/2 to hit points healed when using transfer wounds. [DSP]",
+    wilder: "Add one power known from the psion/wilder list (at least 1 level below max). [DSP]",
+    harbinger: "Add +1/4 to dark claim maximum targets (or +1/6 of a new maneuver known). [DSP PoW]",
+    mystic: "Add +1/4 to the mystic's animus pool per encounter. [DSP PoW]",
+    stalker: "Gain +1/6 of a new stalker art. [DSP PoW]",
+    warder: "Add +1/4 to the warder's daily uses of armiger's mark. [DSP PoW]",
+    warlord: "Add +1/4 to the warlord's gambit bonus (or +1/6 of a Golden Lion/Scarlet Throne maneuver). [DSP PoW]",
+    zealot: "Add +1/2 to temporary hit points granted by zealot aid maneuvers. [DSP PoW]",
+    armorist: "Add +1/6 of a new arsenal trick. [DDS SoP]",
+    elementalist: "Add +1/6 of a new Destruction or Nature sphere magic talent. [DDS SoP]",
+    eliciter: "Add +1/6 of a new Mind sphere talent or emotion power. [DDS SoP]",
+    "fey adept": "Add +1/6 of a new Illusion sphere magic talent. [DDS SoP]",
+    hedgewitch: "Add +1/6 of a new hedgewitch secret. [DDS SoP]",
+    incanter: "Add +1/6 of a new magic talent (any sphere). [DDS SoP]",
+    mageknight: "Add +1/6 of a new mystic combat ability. [DDS SoP]",
+    shifter: "Add +1/6 of a new bestial trait or Alteration talent. [DDS SoP]",
+    "soul weaver": "Add +1/2 to channel energy / Life sphere healing. [DDS SoP]",
+    symbiat: "Add +1/6 of a new Mind or Telekinesis sphere talent. [DDS SoP]",
+    thaumaturge: "Add +1/4 to forbidden lore bonus (or +1/6 of a magic talent). [DDS SoP]",
+    conscript: "Gain +1/6 of a bonus combat talent. [DDS SoM]",
+    striker: "Add +1/4 to maximum tension pool. [DDS SoM]",
+    dragonrider: "Add +1 hit point or +1 skill rank to the dragonrider's dragon steed. [RGG]",
+    "time thief": "Add +1/4 to the time thief's daily motes of time. [RGG]"
+  },
+
+  dwarf: {
+    aegis: "Add +1/3 to the aegis's astral suit damage reduction (DR/-). [DSP]",
+    psion: "Add +1/2 power point to the psion's power point reserve. [DSP]",
+    "psychic warrior": "Add +1 to CMD vs bull rush/trip while psionically focused. [DSP]",
+    soulknife: "Add +1/2 to damage dealt to objects and constructs with the mind blade. [DSP]",
+    vitalist: "Treat vitalist level as +1/2 higher for transfer wounds healing. [DSP]",
+    warder: "Add +1/3 to the warder's aegis AC bonus to adjacent allies. [DSP PoW]",
+    warlord: "Add +1 to CMD vs bull rush/trip while in a martial stance. [DSP PoW]",
+    armorist: "Add +1/4 to the enhancement bonus or hardness of bound equipment. [DDS SoP]",
+    incanter: "Add +1/2 spell point to the incanter's spell pool. [DDS SoP]",
+    mageknight: "Add +1/4 to spell resistance or stalwart bonus. [DDS SoP]"
+  },
+
+  elf: {
+    psion: "Add +1/2 power point to the psion's power point reserve. [DSP]",
+    soulknife: "Add +1/4 to critical confirmation rolls with the mind blade. [DSP]",
+    marksman: "Add +5 feet to the range increment of bows/crossbows (in 5-foot increments). [DSP]",
+    stalker: "Add +1/4 to initiative and critical confirmation rolls while in a stance. [DSP PoW]",
+    harbinger: "Add +1 foot to base speed while dark claim is active (in 5-foot increments). [DSP PoW]",
+    elementalist: "Add +1/2 spell point to the elementalist's spell pool. [DDS SoP]",
+    "fey adept": "Add +1/2 spell point to the fey adept's spell pool. [DDS SoP]",
+    incanter: "Add +1/2 spell point to the incanter's spell pool. [DDS SoP]"
+  },
+
+  gnome: {
+    psion: "Add +1/4 to the save DC of telepathy powers. [DSP]",
+    cryptic: "Add +1/2 to Disable Device and Perception checks vs traps. [DSP]",
+    "fey adept": "Add +1/4 to the DC of Illusion sphere effects. [DDS SoP]",
+    hedgewitch: "Add +1/2 spell point to the hedgewitch's spell pool. [DDS SoP]",
+    incanter: "Add +1/4 to the DC of Illusion sphere talents. [DDS SoP]"
+  },
+
+  halfling: {
+    marksman: "Add +1/2 to thrown weapon and sling damage rolls. [DSP]",
+    soulknife: "Add +1/4 to dodge bonus to AC while wielding a mind blade. [DSP]",
+    stalker: "Add +1/2 to Acrobatics and Stealth checks. [DSP PoW]",
+    "fey adept": "Add +1/2 to Stealth checks while using Illusion sphere effects. [DDS SoP]",
+    conscript: "Add +1/2 to Acrobatics checks to move through threatened squares. [DDS SoM]"
+  },
+
+  "half-elf": {
+    psion: "Add +1/2 power point to the psion's power point reserve. [DSP]",
+    tactician: "Add +1/4 to collective range (in 10-foot increments). [DSP]",
+    warlord: "Add +1/2 to Diplomacy and Intimidate checks for gambits. [DSP PoW]",
+    hedgewitch: "Add +1/6 of a new hedgewitch secret. [DDS SoP]",
+    incanter: "Add +1/2 spell point to the incanter's spell pool. [DDS SoP]"
+  },
+
+  "half-orc": {
+    aegis: "Add +1/2 hit point to the astral suit's temporary HP / vigor. [DSP]",
+    "psychic warrior": "Add +1/2 to damage rolls while psionically focused. [DSP]",
+    wilder: "Add +1/2 power point to the wilder's power point reserve. [DSP]",
+    warlord: "Add +1/2 to Intimidate checks and melee damage during gambits. [DSP PoW]",
+    mageknight: "Add +1/2 to melee damage while channeling Destruction sphere blasts. [DDS SoP]",
+    striker: "Add +1/2 to unarmed strike damage while spending tension. [DDS SoM]"
+  },
+
+  // ── 3rd-Party Races (Dreamscarred Press, Kobold Press, Rite Publishing, Paizo Exotic) ──
+  elan: {
+    psion: "Add +1/2 power point to the psion's power point reserve. [DSP]",
+    "psychic warrior": "Add +1/2 power point to the psychic warrior's power point reserve. [DSP]",
+    wilder: "Add +1/2 power point to the wilder's power point reserve. [DSP]",
+    vitalist: "Add +1/2 to the amount of damage prevented by elan resilience. [DSP]",
+    aegis: "Add +1/4 point to the astral suit customization pool. [DSP]",
+    incanter: "Add +1/2 spell point to the incanter's spell pool. [DDS SoP]"
+  },
+  maenad: {
+    wilder: "Add +1/2 point of sonic damage to powers with the sonic descriptor. [DSP]",
+    "psychic warrior": "Add +1/2 to sonic damage with outburst. [DSP]",
+    soulknife: "Add +1/2 point of sonic damage to mind blade attacks while psionically focused. [DSP]",
+    barbarian: "Add +1 to total rage rounds per day. [DSP]"
+  },
+  xeph: {
+    soulknife: "Add +1/6 of a new blade skill. [DSP]",
+    marksman: "Add +1/2 to Acrobatics checks and +1 foot to burst speed. [DSP]",
+    rogue: "Add +1/2 to Acrobatics and Stealth checks. [DSP]",
+    stalker: "Add +1/6 of a new stalker art. [DSP PoW]"
+  },
+  ophiduan: {
+    psion: "Add +1/4 on manifester level checks to overcome power resistance. [DSP]",
+    "psychic warrior": "Add +1/4 to natural armor bonus when using serpentine scale ability. [DSP]",
+    vitalist: "Add +1/2 to Heal checks and transfer wounds healing. [DSP]"
+  },
+  dromite: {
+    psion: "Add +1/2 point of energy damage matching your caste's energy type. [DSP]",
+    aegis: "Add +1/4 to energy resistance granted by astral suit. [DSP]",
+    wilder: "Add +1/2 power point to power point reserve. [DSP]"
+  },
+  "half-giant": {
+    "psychic warrior": "Add +1/2 to damage rolls with oversized weapons. [DSP]",
+    aegis: "Add +1/4 point to the astral suit customization pool. [DSP]",
+    soulknife: "Add +1/2 to mind blade damage when formed as a two-handed weapon. [DSP]",
+    barbarian: "Add +1 to total rage rounds per day. [DSP]",
+    warder: "Add +1 to CMD vs bull rush and overrun. [DSP PoW]"
+  },
+  blue: {
+    psion: "Add +1/2 power point to the psion's power point reserve. [DSP]",
+    cryptic: "Add +1/2 to Stealth and Disable Device checks. [DSP]",
+    rogue: "Add +1/2 to Stealth checks and +1/4 to psionic SLA DC. [DSP]"
+  },
+  duergar: {
+    vitalist: "Treat vitalist level as +1/2 higher when using transfer wounds. [DSP]",
+    "psychic warrior": "Add +1 to CMD vs bull rush or trip. [DSP]",
+    fighter: "Add +1 to CMD vs bull rush or trip. [3PP]",
+    cleric: "Add +1/2 to negative energy channel damage. [3PP]"
+  },
+  forgeborn: {
+    aegis: "Add +1/4 point to the astral suit customization pool. [DSP]",
+    "psychic warrior": "Add +1/2 hit point when repairing/healing yourself. [DSP]",
+    fighter: "Add +1/2 to armor hardness and +1 to CMD vs sunder. [DSP]"
+  },
+  wyrwood: {
+    "psychic warrior": "Add +1/4 to effective psychic warrior level for path maneuvers. [DSP]",
+    wizard: "Add one spell to the spellbook (at least 1 level below max). [3PP]",
+    alchemist: "Add +1/2 to Craft (construct / alchemy) checks. [3PP]"
+  },
+  android: {
+    alchemist: "Add +1/2 to Craft (alchemy) and Knowledge (engineering) checks. [PF/3PP]",
+    wizard: "Add +1/2 to Spellcraft checks and concentration checks. [PF/3PP]",
+    fighter: "Add +1 to CMD vs disarm or trip. [PF/3PP]",
+    rogue: "Add +1/2 to Disable Device and Perception checks. [PF/3PP]"
+  },
+  kasatha: {
+    fighter: "Add +1/4 to dodge bonus to AC against melee attacks. [PF/3PP]",
+    monk: "Add +1/4 point to the monk's ki pool. [PF/3PP]",
+    gunslinger: "Add +1/4 point to the gunslinger's grit pool. [PF/3PP]",
+    ranger: "Add +1/2 to Survival and Stealth checks in desert terrain. [PF/3PP]"
+  },
+  skinwalker: {
+    barbarian: "Add +1 to total rage rounds per day. [PF/3PP]",
+    druid: "Add +1/3 to natural armor bonus while in wild shape or change shape. [PF/3PP]",
+    ranger: "Add +1/2 to Survival tracking checks and wild empathy. [PF/3PP]",
+    shifter: "Add +1/3 to natural attack damage while shifted. [PF/3PP]"
+  },
+  ghoran: {
+    druid: "Add +1/2 to wild empathy checks and Knowledge (nature). [PF/3PP]",
+    bard: "Add +1 to bardic performance rounds per day. [PF/3PP]",
+    paladin: "Add +1/2 to lay on hands healing on self. [PF/3PP]"
+  },
+  wyvaran: {
+    barbarian: "Add +1 to total rage rounds per day. [PF/3PP]",
+    sorcerer: "Add +1/2 point of energy damage matching draconic bloodline. [PF/3PP]",
+    fighter: "Add +1/2 to Fly checks and +1 to CMD vs trip. [PF/3PP]"
+  },
+  duskwalker: {
+    inquisitor: "Add +1/2 to Knowledge (religion) and checks to identify undead. [PF/3PP]",
+    paladin: "Add +1/2 to smite evil damage against undead. [PF/3PP]",
+    cleric: "Add +1/2 to channel energy damage against undead. [PF/3PP]"
+  },
+  ganzi: {
+    bard: "Add +1 to bardic performance rounds per day. [PF/3PP]",
+    sorcerer: "Add +1/2 to the number of daily uses of a bloodline power. [PF/3PP]",
+    rogue: "Add +1/2 to Bluff and Sleight of Hand checks. [PF/3PP]"
+  },
+  aphorite: {
+    monk: "Add +1/4 point to the monk's ki pool. [PF/3PP]",
+    wizard: "Add +1/2 to Spellcraft and Craft checks. [PF/3PP]",
+    paladin: "Add +1/2 to lay on hands healing. [PF/3PP]"
+  },
+  gearforged: {
+    fighter: "Add +1 to CMD vs bull rush or sunder. [Kobold Press]",
+    cleric: "Add +1/2 to Craft checks to repair constructs and gear. [Kobold Press]",
+    wizard: "Add +1/2 to Spellcraft checks to craft magic items. [Kobold Press]"
+  },
+  minotaur: {
+    barbarian: "Add +1 to total rage rounds per day. [3PP]",
+    fighter: "Add +1/2 to gore attack damage on a charge. [3PP]",
+    warder: "Add +1 to CMD vs bull rush and overrun. [3PP]"
+  },
+  lizardfolk: {
+    druid: "Add +1/2 to Swim checks and wild empathy with reptiles. [3PP]",
+    barbarian: "Add +1 to total rage rounds per day. [3PP]",
+    ranger: "Add +1/2 to Stealth and Survival in swamps. [3PP]"
+  },
+  gnoll: {
+    barbarian: "Add +1 to total rage rounds per day. [3PP]",
+    ranger: "Add +1/2 to Survival checks to track and Intimidate checks. [3PP]",
+    fighter: "Add +1/2 to flanking attack damage. [3PP]"
+  }
+};
+
 function _normalizeKey(str) {
   return String(str || "")
     .toLowerCase()
@@ -470,17 +693,21 @@ function _normalizeKey(str) {
 }
 
 /**
- * Resolves all available PF1e Alternate Racial Favored Class Options for a given
- * Race name and Class name (including Half-Elf / Half-Orc heritage inheritance
- * and universal racial options like Kitsune's Magical Tail).
+ * Resolves all available PF1e (and optional 3rd-Party) Racial Alternate Favored Class Options
+ * for a given Race name and Class name, including Half-Elf / Half-Orc heritage inheritance
+ * and universal racial options like Kitsune's Magical Tail.
  */
-export function getAlternateFavoredClassOptions(raceName, className) {
+export function getAlternateFavoredClassOptions(raceName, className, { allow3pp = true } = {}) {
   const rNorm = _normalizeKey(raceName);
   const cNorm = _normalizeKey(className);
   if (!rNorm || !cNorm) return [];
 
-  // Match race key (handles variants like "Half-Elf (Drow-Blooded)", "Aasimar (Angelkin)", "Deep Gnome / Svirfneblin")
-  let raceKey = Object.keys(FAVORED_CLASS_BONUSES).find(k => rNorm === k || rNorm.startsWith(k) || rNorm.includes(k));
+  const allRaceKeys = Array.from(new Set([
+    ...Object.keys(FAVORED_CLASS_BONUSES),
+    ...(allow3pp ? Object.keys(FAVORED_CLASS_BONUSES_3PP) : [])
+  ]));
+
+  let raceKey = allRaceKeys.find(k => rNorm === k || rNorm.startsWith(k) || rNorm.includes(k));
   if (!raceKey && /deep\s*gnome/i.test(rNorm)) raceKey = "svirfneblin";
   if (!raceKey) return [];
 
@@ -490,45 +717,52 @@ export function getAlternateFavoredClassOptions(raceName, className) {
     if (!raceKeysToCheck.includes(inh)) raceKeysToCheck.push(inh);
   }
 
-  // Match class key (handles unchained variants e.g. "Rogue (Unchained)" -> "rogue")
   const cWords = cNorm.split(/\s+/);
   const results = [];
   const seenText = new Set();
 
-  for (const rk of raceKeysToCheck) {
-    const table = FAVORED_CLASS_BONUSES[rk];
-    if (!table) continue;
+  const scanTable = (sourceTable, is3pp) => {
+    for (const rk of raceKeysToCheck) {
+      const table = sourceTable[rk];
+      if (!table) continue;
+      const prettyRace = rk.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join("-");
+      const tag = is3pp ? " [3PP]" : "";
 
-    if (table._universal && !seenText.has(table._universal)) {
-      seenText.add(table._universal);
-      results.push({
-        id: `alt:${rk}:universal`,
-        label: `⭐ ${rk.charAt(0).toUpperCase() + rk.slice(1)} (Universal)`,
-        raceLabel: rk.charAt(0).toUpperCase() + rk.slice(1),
-        description: table._universal
-      });
-    }
-
-    const matchedClassKey = Object.keys(table).find(ck => {
-      if (ck.startsWith("_")) return false;
-      return cNorm === ck || cWords.includes(ck) || cNorm.includes(ck);
-    });
-
-    if (matchedClassKey && table[matchedClassKey]) {
-      const desc = table[matchedClassKey];
-      if (!seenText.has(desc)) {
-        seenText.add(desc);
-        const prettyRace = rk.split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join("-");
-        const prettyClass = matchedClassKey.charAt(0).toUpperCase() + matchedClassKey.slice(1);
+      if (table._universal && !seenText.has(table._universal)) {
+        seenText.add(table._universal);
         results.push({
-          id: `alt:${rk}:${matchedClassKey}`,
-          label: `⭐ ${prettyRace} ${prettyClass}`,
+          id: `alt:${is3pp ? "3pp:" : ""}${rk}:universal`,
+          label: `⭐ ${prettyRace} (Universal)${tag}`,
           raceLabel: prettyRace,
-          description: desc
+          is3pp,
+          description: table._universal
         });
       }
+
+      const matchedClassKey = Object.keys(table).find(ck => {
+        if (ck.startsWith("_")) return false;
+        return cNorm === ck || cWords.includes(ck) || cNorm.includes(ck);
+      });
+
+      if (matchedClassKey && table[matchedClassKey]) {
+        const desc = table[matchedClassKey];
+        if (!seenText.has(desc)) {
+          seenText.add(desc);
+          const prettyClass = matchedClassKey.split(" ").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+          results.push({
+            id: `alt:${is3pp ? "3pp:" : ""}${rk}:${matchedClassKey}`,
+            label: `⭐ ${prettyRace} ${prettyClass}${tag}`,
+            raceLabel: prettyRace,
+            is3pp,
+            description: desc
+          });
+        }
+      }
     }
-  }
+  };
+
+  scanTable(FAVORED_CLASS_BONUSES, false);
+  if (allow3pp) scanTable(FAVORED_CLASS_BONUSES_3PP, true);
 
   return results;
 }

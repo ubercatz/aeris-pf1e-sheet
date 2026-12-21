@@ -24,18 +24,48 @@ export const DEFAULT_CREATOR_GM_CONFIG = {
   allowCustomRace: true,
   allowCustomClass: true,
   allowCustomFeats: true,
+  allow3ppFavoredClass: true,
+  // Race category & individual restrictions
+  allowCoreRaces: true,
+  allowFeaturedRaces: true,
+  allowUncommonRaces: true,
+  disabledRaces: [],
+  // Class category, caster type & individual restrictions
+  allowCoreClasses: true,
+  allowBaseClasses: true,
+  allowHybridClasses: true,
+  allowOccultClasses: true,
+  allowUnchainedClasses: true,
+  allowPrestigeClasses: true,
+  allowNpcClasses: true,
+  allow3ppClasses: true,
+  allowSpellcasters: true,
+  allowArcaneCasters: true,
+  allowDivineCasters: true,
+  allowPsychicCasters: true,
+  disabledClasses: [],
+  // Feat category & individual ban restrictions
+  allowCombatFeats: true,
+  allowMetamagicFeats: true,
+  allowItemCreationFeats: true,
+  allowTeamworkFeats: true,
+  bannedFeatsCsv: "",
   // Allowed ability score generation methods
   allowPointBuy: true,
   allow4d6Drop: true,
   allow3d6: false,
   allow2d6Plus6: true,
   allowStandardArray: true,
+  allowCustomRollFormula: false,
+  customRollFormula: "4d6r1kh3",
   allowManualStats: false,
   defaultStatMethod: "point_buy",
   pointBuyBudget: 20,
   pointBuyMin: 7,
   pointBuyMax: 18,
   maxStatRerolls: 2,
+  rerollOnlyIfLow: false,
+  rerollMinHighestStat: 14,
   standardArrayCsv: "15, 14, 13, 12, 10, 8",
   // Progression & Optional PF1e Rules
   hpRule: "max", // "max" | "half_plus_one" | "average" | "rolled"
@@ -43,6 +73,7 @@ export const DEFAULT_CREATOR_GM_CONFIG = {
   extraStartingFeats: 0,
   startingTraitsCount: 2,
   startingGoldOverride: 0, // 0 = auto PF1e WBL
+  additionalStartingGold: 0, // Bonus GP added on top of WBL or Override
   allowedAlignments: ["lg", "ng", "cg", "ln", "n", "cn", "le", "ne", "ce"],
   // Welcome to the World Presentation
   enableWelcomeScreen: true,
@@ -64,6 +95,12 @@ export function getCreatorGmConfig() {
     return {
       ...DEFAULT_CREATOR_GM_CONFIG,
       ...saved,
+      disabledRaces: Array.isArray(saved.disabledRaces)
+        ? saved.disabledRaces.map(x => String(x || "").toLowerCase().trim()).filter(Boolean)
+        : [],
+      disabledClasses: Array.isArray(saved.disabledClasses)
+        ? saved.disabledClasses.map(x => String(x || "").toLowerCase().trim()).filter(Boolean)
+        : [],
       allowedAlignments: Array.isArray(saved.allowedAlignments) && saved.allowedAlignments.length
         ? saved.allowedAlignments
         : [...DEFAULT_CREATOR_GM_CONFIG.allowedAlignments],
@@ -181,9 +218,154 @@ const STARTER_KITS = [
   }
 ];
 
-function abilityMod(score, isD200 = true) {
-  const base = Math.floor((Number(score || 10) - 10) / 2);
-  return isD200 ? base * 10 : base;
+// ── GM Rule Classification Helpers (Races, Classes, Caster Types, Feats) ──
+
+const CORE_RACES_SET = new Set(["dwarf", "elf", "gnome", "half-elf", "half-orc", "halfling", "human"]);
+const FEATURED_RACES_SET = new Set([
+  "aasimar", "catfolk", "dhampir", "drow", "fetchling", "goblin", "hobgoblin",
+  "ifrit", "kobold", "orc", "oread", "ratfolk", "sylph", "tengu", "tiefling", "undine"
+]);
+
+const CORE_CLASSES_SET = new Set([
+  "barbarian", "bard", "cleric", "druid", "fighter", "monk",
+  "paladin", "ranger", "rogue", "sorcerer", "wizard"
+]);
+const BASE_CLASSES_SET = new Set([
+  "alchemist", "antipaladin", "cavalier", "gunslinger", "inquisitor", "magus",
+  "ninja", "oracle", "samurai", "shifter", "summoner", "vigilante", "witch", "oathbreaker"
+]);
+const HYBRID_CLASSES_SET = new Set([
+  "arcanist", "bloodrager", "brawler", "hunter", "investigator",
+  "shaman", "skald", "slayer", "swashbuckler", "warpriest"
+]);
+const OCCULT_CLASSES_SET = new Set([
+  "kineticist", "medium", "mesmerist", "occultist", "psychic", "spiritualist"
+]);
+const ARCANE_CASTERS_SET = new Set([
+  "wizard", "sorcerer", "bard", "magus", "summoner", "witch",
+  "arcanist", "bloodrager", "skald", "alchemist", "investigator"
+]);
+const DIVINE_CASTERS_SET = new Set([
+  "cleric", "druid", "paladin", "antipaladin", "ranger",
+  "oracle", "inquisitor", "hunter", "shaman", "warpriest"
+]);
+const PSYCHIC_CASTERS_SET = new Set([
+  "psychic", "mesmerist", "occultist", "medium", "spiritualist",
+  "psion", "wilder", "psychic warrior", "vitalist", "tactician", "cryptic", "dread", "marksman"
+]);
+
+function normalizeEntityKey(name) {
+  return String(name || "").toLowerCase().trim();
+}
+
+function stripParensName(name) {
+  return String(name || "").toLowerCase().replace(/\([^)]*\)/g, "").trim();
+}
+
+export function classifyRaceCategory(entry) {
+  const clean = stripParensName(entry?.name);
+  if (CORE_RACES_SET.has(clean)) return "core";
+  if (FEATURED_RACES_SET.has(clean)) return "featured";
+  return "uncommon";
+}
+
+export function isRaceAllowedByGm(entry, gmCfg) {
+  if (!entry) return false;
+  const key = normalizeEntityKey(entry.name);
+  if ((gmCfg.disabledRaces || []).includes(key)) return false;
+  const cat = classifyRaceCategory(entry);
+  if (cat === "core" && gmCfg.allowCoreRaces === false) return false;
+  if (cat === "featured" && gmCfg.allowFeaturedRaces === false) return false;
+  if (cat === "uncommon" && gmCfg.allowUncommonRaces === false) return false;
+  return true;
+}
+
+export function classifyClassEntry(entry) {
+  const full = normalizeEntityKey(entry?.name);
+  const clean = stripParensName(entry?.name);
+  const subType = String(entry?.system?.subType || "").toLowerCase();
+  const isUnchained = /\bunchained\b/i.test(full);
+  const isPrestige = subType === "prestige";
+  const isNpc = subType === "npc" || /\b(adept|aristocrat|commoner|expert|warrior)\b/i.test(clean);
+
+  let category = "3pp";
+  if (isNpc) category = "npc";
+  else if (isPrestige) category = "prestige";
+  else if (CORE_CLASSES_SET.has(clean)) category = "core";
+  else if (BASE_CLASSES_SET.has(clean)) category = "base";
+  else if (HYBRID_CLASSES_SET.has(clean)) category = "hybrid";
+  else if (OCCULT_CLASSES_SET.has(clean)) category = "occult";
+
+  const casting = entry?.system?.casting || {};
+  const castTypeStr = String(casting.type || "").toLowerCase();
+  const hasCasting = Boolean(castTypeStr && castTypeStr !== "none") || Boolean(casting.ability);
+
+  let casterType = "none";
+  if (PSYCHIC_CASTERS_SET.has(clean) || castTypeStr === "psychic") casterType = "psychic";
+  else if (ARCANE_CASTERS_SET.has(clean) || castTypeStr === "arcane") casterType = "arcane";
+  else if (DIVINE_CASTERS_SET.has(clean) || castTypeStr === "divine") casterType = "divine";
+  else if (hasCasting) casterType = "other_caster";
+
+  return { category, isUnchained, isPrestige, isNpc, casterType };
+}
+
+export function isClassAllowedByGm(entry, gmCfg) {
+  if (!entry) return false;
+  const key = normalizeEntityKey(entry.name);
+  if ((gmCfg.disabledClasses || []).includes(key)) return false;
+
+  const info = classifyClassEntry(entry);
+  if (info.isNpc && gmCfg.allowNpcClasses === false) return false;
+  if (info.isPrestige && gmCfg.allowPrestigeClasses === false) return false;
+  if (info.isUnchained && gmCfg.allowUnchainedClasses === false) return false;
+
+  if (info.category === "core" && gmCfg.allowCoreClasses === false) return false;
+  if (info.category === "base" && gmCfg.allowBaseClasses === false) return false;
+  if (info.category === "hybrid" && gmCfg.allowHybridClasses === false) return false;
+  if (info.category === "occult" && gmCfg.allowOccultClasses === false) return false;
+  if (info.category === "3pp" && gmCfg.allow3ppClasses === false) return false;
+
+  if (info.casterType !== "none") {
+    if (gmCfg.allowSpellcasters === false) return false;
+    if (info.casterType === "arcane" && gmCfg.allowArcaneCasters === false) return false;
+    if (info.casterType === "divine" && gmCfg.allowDivineCasters === false) return false;
+    if (info.casterType === "psychic" && gmCfg.allowPsychicCasters === false) return false;
+  }
+  return true;
+}
+
+export function isFeatAllowedByGm(entry, gmCfg) {
+  if (!entry) return false;
+  const nameLow = normalizeEntityKey(entry.name);
+  const banned = String(gmCfg.bannedFeatsCsv || "")
+    .split(/[,\n]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  if (banned.length > 0 && banned.some(b => nameLow === b || stripParensName(nameLow) === b)) {
+    return false;
+  }
+
+  const rawTags = entry?.system?.tags;
+  const tagList = Array.isArray(rawTags)
+    ? rawTags.map(t => String(t || "").toLowerCase())
+    : rawTags instanceof Set
+      ? Array.from(rawTags).map(t => String(t || "").toLowerCase())
+      : [];
+  const subType = String(entry?.system?.subType || "").toLowerCase();
+  const hasTag = (re) => tagList.some(t => re.test(t)) || re.test(subType);
+
+  if (gmCfg.allowCombatFeats === false && hasTag(/combat/i)) return false;
+  if (gmCfg.allowMetamagicFeats === false && (hasTag(/metamagic/i) || /\bmetamagic\b|spell$/i.test(nameLow) && /\b(quicken|empower|maximize|extend|still|silent|heighten|widen|enlarge|persistent|dazing|bouncing|intensified|piercing|selective|toppling|merciful|reach)\s+spell\b/i.test(nameLow))) return false;
+  if (gmCfg.allowItemCreationFeats === false && (hasTag(/item\s*creation/i) || /^(craft\s+|brew\s+potion|scribe\s+scroll|forge\s+ring|inscribe\s+)/i.test(nameLow))) return false;
+  if (gmCfg.allowTeamworkFeats === false && hasTag(/teamwork/i)) return false;
+
+  return true;
+}
+
+function abilityMod(score1x, isD200 = true) {
+  const s = Number(score1x || 10);
+  // Matches main.mjs pf1.utils.getAbilityModifier: floor((score - 100) / 2) in D200 10x mode!
+  return isD200 ? Math.floor((s * 10 - 100) / 2) : Math.floor((s - 10) / 2);
 }
 
 function getChangesList(raw) {
@@ -367,7 +549,12 @@ function calcSaveForClass(isGood, levels) {
  */
 export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
   const isD200 = Boolean(payload.isD200);
+  const scale = isD200 ? 10 : 1;
+  const gmCfg = getCreatorGmConfig();
   const targetUser = game.users.get(ownerUserId);
+
+  // Use base+ASI scores so embedded Race `system.changes` are not double-counted by PF1e!
+  const abSource = payload.basePlusAsiAbilities || payload.finalAbilities || {};
 
   const actorData = {
     name: payload.identity?.name?.trim() || "New Adventurer",
@@ -387,12 +574,12 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     },
     system: {
       abilities: {
-        str: { value: Number(payload.finalAbilities?.str || 10) },
-        dex: { value: Number(payload.finalAbilities?.dex || 10) },
-        con: { value: Number(payload.finalAbilities?.con || 10) },
-        int: { value: Number(payload.finalAbilities?.int || 10) },
-        wis: { value: Number(payload.finalAbilities?.wis || 10) },
-        cha: { value: Number(payload.finalAbilities?.cha || 10) }
+        str: { value: Number(abSource.str || 10) * scale },
+        dex: { value: Number(abSource.dex || 10) * scale },
+        con: { value: Number(abSource.con || 10) * scale },
+        int: { value: Number(abSource.int || 10) * scale },
+        wis: { value: Number(abSource.wis || 10) * scale },
+        cha: { value: Number(abSource.cha || 10) * scale }
       },
       details: {
         alignment: payload.identity?.alignment || "n",
@@ -441,6 +628,25 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         if (doc) {
           const obj = doc.toObject();
           delete obj._id;
+          // Apply Human / Half-Elf / Half-Orc flexible +2 (+20 in D200 via main.mjs change scaler)
+          if (payload.race.hasFlexPlus2 && payload.race.flexAbility) {
+            obj.system = obj.system || {};
+            const existingChanges = getChangesList(obj.system.changes);
+            const alreadyHas = existingChanges.some(c => String(c?.target || c?.subTarget || "").toLowerCase() === payload.race.flexAbility);
+            if (!alreadyHas) {
+              const flexChange = {
+                _id: foundry.utils.randomID(8),
+                formula: "2",
+                target: payload.race.flexAbility,
+                type: "racial"
+              };
+              if (Array.isArray(obj.system.changes)) obj.system.changes.push(flexChange);
+              else obj.system.changes = [...existingChanges, flexChange];
+            }
+          }
+          if (!isD200) {
+            obj.flags = { ...(obj.flags || {}), [MODULE_ID]: { ...(obj.flags?.[MODULE_ID] || {}), disable10x: true } };
+          }
           embeddedToCreate.push(obj);
         }
       } catch (e) {
@@ -469,12 +675,13 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           description: {
             value: `<p>${payload.race.traits || "Custom heritage created via Character Creator."}</p><p><strong>Base Speed:</strong> ${payload.race.speed || 30} ft · <strong>Languages:</strong> ${payload.race.languages || "Common"}</p>`
           }
-        }
+        },
+        ...(!isD200 ? { flags: { [MODULE_ID]: { disable10x: true } } } : {})
       });
     }
   }
 
-  // 2. Aggregated Class documents (per-level multiclass progression + Racial Alternate Favored Class Bonuses!)
+  // 2. Aggregated Class documents (per-level multiclass progression + Racial & 3PP Alternate Favored Class Bonuses!)
   const classSummaryMap = new Map();
   let anySpellcaster = false;
   for (const lvl of (payload.levelPlan || [])) {
@@ -498,7 +705,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     else if (lvl.favoredBonus === "skill") agg.fcSkill += 1;
     else if (String(lvl.favoredBonus || "").startsWith("alt:")) {
       agg.fcAlt += 1;
-      const altOpts = getAlternateFavoredClassOptions(payload.race?.name, lvl.classDef.name);
+      const altOpts = getAlternateFavoredClassOptions(payload.race?.name, lvl.classDef.name, { allow3pp: gmCfg.allow3ppFavoredClass !== false });
       const hit = altOpts.find(o => o.id === lvl.favoredBonus);
       if (hit) agg.fcAltNotes.push(`${hit.label}: ${hit.description}`);
     }
@@ -519,12 +726,15 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           delete obj._id;
           obj.system = obj.system || {};
           obj.system.level = agg.levels;
-          obj.system.hp = agg.hpTotal;
+          obj.system.hp = agg.hpTotal * scale;
           obj.system.fc = {
-            hp: { value: agg.fcHp },
-            skill: { value: agg.fcSkill },
+            hp: { value: agg.fcHp * scale },
+            skill: { value: agg.fcSkill * scale },
             alt: { value: agg.fcAlt, notes: altNotesText }
           };
+          if (!isD200) {
+            obj.flags = { ...(obj.flags || {}), [MODULE_ID]: { ...(obj.flags?.[MODULE_ID] || {}), disable10x: true } };
+          }
           embeddedToCreate.push(obj);
           continue;
         }
@@ -541,7 +751,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         subType: "base",
         level: agg.levels,
         hd: Number(def.hd || 8),
-        hp: agg.hpTotal,
+        hp: agg.hpTotal * scale,
         bab: def.bab || "med",
         skillsPerLevel: Number(def.skillsPerLevel ?? 2),
         savingThrows: {
@@ -554,11 +764,12 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           ? { type: def.castingType || "prepared", ability: def.castingAbility || "int", progression: "high" }
           : { type: "" },
         fc: {
-          hp: { value: agg.fcHp },
-          skill: { value: agg.fcSkill },
+          hp: { value: agg.fcHp * scale },
+          skill: { value: agg.fcSkill * scale },
           alt: { value: agg.fcAlt, notes: altNotesText }
         }
-      }
+      },
+      ...(!isD200 ? { flags: { [MODULE_ID]: { disable10x: true } } } : {})
     });
   }
 
@@ -771,6 +982,7 @@ export class WorldWelcomeApp extends ApplicationV2 {
   constructor(actor = null, options = {}) {
     super(options);
     this.actor = actor;
+    this.previewConfig = options.previewConfig || null;
     this.slideIdx = 0;
   }
 
@@ -789,7 +1001,7 @@ export class WorldWelcomeApp extends ApplicationV2 {
   };
 
   async _prepareContext() {
-    const cfg = getCreatorGmConfig();
+    const cfg = this.previewConfig || getCreatorGmConfig();
     const slides = cfg.welcomeSlides?.length ? cfg.welcomeSlides : DEFAULT_CREATOR_GM_CONFIG.welcomeSlides;
     this.slideIdx = Math.max(0, Math.min(slides.length - 1, this.slideIdx));
     return {
@@ -936,27 +1148,34 @@ export class CharacterCreatorApp extends ApplicationV2 {
     }
     const emptyAssign = () => ({ str: "", dex: "", con: "", int: "", wis: "", cha: "" });
     if (!d.rolledPools || typeof d.rolledPools !== "object") {
-      d.rolledPools = { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [] };
+      d.rolledPools = { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [], custom_roll: [] };
       if (Array.isArray(d.rolledPool) && d.rolledPool.length && d.rolledPools[d.statMethod]) {
         d.rolledPools[d.statMethod] = [...d.rolledPool];
       }
+    } else if (!Array.isArray(d.rolledPools.custom_roll)) {
+      d.rolledPools.custom_roll = [];
     }
     if (!d.rerollsByMethod || typeof d.rerollsByMethod !== "object") {
-      d.rerollsByMethod = { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0 };
+      d.rerollsByMethod = { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0, custom_roll: 0 };
       if (Number(d.rerollsUsed) > 0 && d.rerollsByMethod[d.statMethod] !== undefined) {
         d.rerollsByMethod[d.statMethod] = Number(d.rerollsUsed);
       }
+    } else if (d.rerollsByMethod.custom_roll === undefined) {
+      d.rerollsByMethod.custom_roll = 0;
     }
     if (!d.poolAssignmentsByMethod || typeof d.poolAssignmentsByMethod !== "object") {
       d.poolAssignmentsByMethod = {
         roll_4d6_drop: emptyAssign(),
         roll_2d6_plus_6: emptyAssign(),
         roll_3d6: emptyAssign(),
+        custom_roll: emptyAssign(),
         standard_array: emptyAssign()
       };
       if (d.poolAssignments && d.poolAssignmentsByMethod[d.statMethod]) {
         d.poolAssignmentsByMethod[d.statMethod] = { ...emptyAssign(), ...d.poolAssignments };
       }
+    } else if (!d.poolAssignmentsByMethod.custom_roll) {
+      d.poolAssignmentsByMethod.custom_roll = emptyAssign();
     }
   }
 
@@ -985,12 +1204,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
       },
       statMethod: defaultMethod,
       baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-      rolledPools: { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [] },
-      rerollsByMethod: { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0 },
+      rolledPools: { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [], custom_roll: [] },
+      rerollsByMethod: { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0, custom_roll: 0 },
       poolAssignmentsByMethod: {
         roll_4d6_drop: emptyAssign(),
         roll_2d6_plus_6: emptyAssign(),
         roll_3d6: emptyAssign(),
+        custom_roll: emptyAssign(),
         standard_array: emptyAssign()
       },
       race: null,
@@ -1017,6 +1237,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     if (gmCfg.allow2d6Plus6 !== false) out.push("roll_2d6_plus_6");
     if (gmCfg.allow3d6 === true) out.push("roll_3d6");
     if (gmCfg.allowStandardArray !== false) out.push("standard_array");
+    if (gmCfg.allowCustomRollFormula === true && String(gmCfg.customRollFormula || "").trim()) out.push("custom_roll");
     if (gmCfg.allowManualStats === true) out.push("manual");
     return out.length ? out : ["point_buy"];
   }
@@ -1079,8 +1300,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     // Resolve base abilities depending on method (each roll method has its own isolated pool & assignments!)
     this._normalizeDraftStructure();
+    const allowedMethods = this._getAllowedStatMethods(gmCfg);
+    if (!allowedMethods.includes(st.statMethod)) {
+      st.statMethod = allowedMethods.includes(gmCfg.defaultStatMethod) ? gmCfg.defaultStatMethod : allowedMethods[0];
+    }
     const base = { ...st.baseAbilities };
-    if (["roll_4d6_drop", "roll_3d6", "roll_2d6_plus_6", "standard_array"].includes(st.statMethod)) {
+    if (["roll_4d6_drop", "roll_3d6", "roll_2d6_plus_6", "custom_roll", "standard_array"].includes(st.statMethod)) {
       const pool = st.statMethod === "standard_array"
         ? String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite)
         : (st.rolledPools?.[st.statMethod] || []);
@@ -1106,9 +1331,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
       }
     }
 
+    const basePlusAsi = {};
     const finalAbilities = {};
     const finalMods = {};
     for (const ab of ABILITIES) {
+      basePlusAsi[ab.key] = base[ab.key] + asi[ab.key];
       finalAbilities[ab.key] = base[ab.key] + racial[ab.key] + asi[ab.key];
       finalMods[ab.key] = abilityMod(finalAbilities[ab.key], isD200);
     }
@@ -1121,12 +1348,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     // Class aggregates
     const classCounts = new Map();
-    let totalHp = 0;
+    let totalHpScaled = 0;
     let totalSkillPoints = 0;
     let hasCaster = false;
     const classSkills = new Set();
     const intMod1x = Math.floor((finalAbilities.int - 10) / 2);
-    const conMod1x = Math.floor((finalAbilities.con - 10) / 2);
 
     for (const lvl of st.levelPlan) {
       if (!lvl.classDef) continue;
@@ -1139,8 +1365,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
         if (ok) classSkills.add(sk);
       }
 
-      const hpThis = Math.max(1, Number(lvl.hpGained || this._calcDefaultHpForLevel(lvl.classDef.hd || 8, lvl.level, gmCfg.hpRule)) + conMod1x + (lvl.favoredBonus === "hp" ? 1 : 0));
-      totalHp += hpThis;
+      const hdRoll1x = Number(lvl.hpGained || this._calcDefaultHpForLevel(lvl.classDef.hd || 8, lvl.level, gmCfg.hpRule));
+      const hpThis = Math.max(scale, (hdRoll1x * scale) + finalMods.con + (lvl.favoredBonus === "hp" ? scale : 0));
+      totalHpScaled += hpThis;
 
       const skThis = Math.max(1, Number(lvl.classDef.skillsPerLevel ?? 2) + intMod1x)
         + (lvl.favoredBonus === "skill" ? 1 : 0)
@@ -1182,21 +1409,25 @@ export class CharacterCreatorApp extends ApplicationV2 {
       + fighterBonusFeats
       + Number(gmCfg.extraStartingFeats || 0);
 
-    const baseGold = Number(gmCfg.startingGoldOverride || 0) > 0
+    const wblOrOverride = Number(gmCfg.startingGoldOverride || 0) > 0
       ? Number(gmCfg.startingGoldOverride)
       : (WBL_BY_LEVEL[st.startingLevel] || 150);
+    const bonusGold = Math.max(0, Number(gmCfg.additionalStartingGold || 0));
+    const baseGold = wblOrOverride + bonusGold;
     const kit = STARTER_KITS.find(k => k.id === st.starterKitId) || STARTER_KITS[0];
     const remainingGold = Math.max(0, baseGold - (kit?.cost || 0));
 
     return {
+      scale,
       base,
       racial,
       asi,
+      basePlusAsi,
       finalAbilities,
       finalMods,
       pbSpent,
       pbRemaining: Number(gmCfg.pointBuyBudget || 20) - pbSpent,
-      totalHp: totalHp * scale,
+      totalHp: totalHpScaled,
       bab: bab1x * scale,
       fort: fort1x * scale + finalMods.con,
       ref: ref1x * scale + finalMods.dex,
@@ -1208,6 +1439,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       casterClasses,
       classSummary: Array.from(classCounts.values()).map(c => `${c.def.name} ${c.levels}`).join(" / ") || "None",
       totalFeatSlots,
+      wblOrOverride,
+      bonusGold,
       baseGold,
       remainingGold
     };
@@ -1226,7 +1459,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
     await this._ensureCompendiumsLoaded();
     this._syncLevelPlanLength();
     const gmCfg = getCreatorGmConfig();
+    if (!gmCfg.allowPlayerModeToggle && !game.user.isGM) {
+      this.draft.isD200 = gmCfg.defaultD200Mode !== false;
+    }
     const derived = this._computeDerivedStats(gmCfg);
+    const allowedRaces = this.compendiumRaces.filter(r => isRaceAllowedByGm(r, gmCfg));
+    const allowedClasses = this.compendiumClasses.filter(c => isClassAllowedByGm(c, gmCfg));
+    const allowedFeats = this.compendiumFeats.filter(f => isFeatAllowedByGm(f, gmCfg));
     return {
       gmCfg,
       isGM: game.user.isGM,
@@ -1234,9 +1473,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
       state: this.draft,
       derived,
       allowedStatMethods: this._getAllowedStatMethods(gmCfg),
-      races: this.compendiumRaces,
-      classes: this.compendiumClasses,
-      feats: this.compendiumFeats,
+      races: allowedRaces,
+      totalCompendiumRaces: this.compendiumRaces.length,
+      classes: allowedClasses,
+      totalCompendiumClasses: this.compendiumClasses.length,
+      feats: allowedFeats,
+      totalCompendiumFeats: this.compendiumFeats.length,
       spells: this.compendiumSpells,
       editingLevelIdx: this.editingLevelIdx
     };
@@ -1325,25 +1567,34 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     // ── STEP 2: ABILITY SCORES ──
     else if (step === 2) {
+      const scale = st.isD200 ? 10 : 1;
+      const stdArrayNums = String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite);
+      const stdArrayDisplay = stdArrayNums.map(n => n * scale).join(", ");
       const methodLabels = {
         point_buy: `Point Buy (${gmCfg.pointBuyBudget} pts)`,
         roll_4d6_drop: "Roll 4d6 Drop Lowest",
         roll_2d6_plus_6: "Roll 2d6 + 6 (Heroic)",
         roll_3d6: "Roll 3d6 (Classic)",
-        standard_array: `Standard Array (${gmCfg.standardArrayCsv})`,
+        custom_roll: `GM Custom Formula (${gmCfg.customRollFormula || "4d6r1kh3"})`,
+        standard_array: `Standard Array (${stdArrayDisplay})`,
         manual: "Manual / Custom Entry"
       };
-      const isPoolMethod = ["roll_4d6_drop", "roll_2d6_plus_6", "roll_3d6", "standard_array"].includes(st.statMethod);
+      const isRollMethod = ["roll_4d6_drop", "roll_2d6_plus_6", "roll_3d6", "custom_roll"].includes(st.statMethod);
+      const isPoolMethod = isRollMethod || st.statMethod === "standard_array";
       const methodPool = st.statMethod === "standard_array"
-        ? String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite)
+        ? stdArrayNums
         : (st.rolledPools?.[st.statMethod] || []);
       const methodAssign = st.poolAssignmentsByMethod?.[st.statMethod] || {};
       const methodRerolls = Number(st.rerollsByMethod?.[st.statMethod] || 0);
-      const canRoll = ["roll_4d6_drop", "roll_2d6_plus_6", "roll_3d6"].includes(st.statMethod)
-        && (methodPool.length === 0 || methodRerolls < Number(gmCfg.maxStatRerolls ?? 2) || isGM);
+      const highestRolled = methodPool.length ? Math.max(...methodPool) : 0;
+      const totalMod1x = methodPool.reduce((acc, v) => acc + Math.floor((v - 10) / 2), 0);
+      const lowRollQualifies = !gmCfg.rerollOnlyIfLow || methodPool.length === 0
+        || highestRolled <= Number(gmCfg.rerollMinHighestStat ?? 14) || totalMod1x <= 0;
+      const canRoll = isRollMethod
+        && (methodPool.length === 0 || (methodRerolls < Number(gmCfg.maxStatRerolls ?? 2) && lowRollQualifies) || isGM);
 
       bodyHtml = `
-        <div class="aeris-section-title">Step 2: Ability Score Generation (${st.isD200 ? "D200 10x Modifiers" : "Classic PF1e Modifiers"})</div>
+        <div class="aeris-section-title">Step 2: Ability Score Generation (${st.isD200 ? "D200 10x — Base 100 Scale" : "Classic PF1e — Base 10 Scale"})</div>
         <div class="aeris-card" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
           <div style="min-width:260px;">
             <label class="aeris-field-label">Generation Method (GM Approved)</label>
@@ -1355,19 +1606,20 @@ export class CharacterCreatorApp extends ApplicationV2 {
             <div class="aeris-count-pill" style="font-size:0.95em; padding:6px 14px; color:${derived.pbRemaining < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">
               Points Remaining: ${derived.pbRemaining} / ${gmCfg.pointBuyBudget}
             </div>
-          ` : isPoolMethod && st.statMethod !== "standard_array" ? `
-            <div style="display:flex; align-items:center; gap:8px;">
+          ` : isRollMethod ? `
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <button type="button" id="cc-roll-stats-btn" class="aeris-btn-primary" style="padding:7px 14px;" ${!canRoll ? "disabled" : ""}>
                 🎲 ${methodPool.length ? `Reroll ${methodLabels[st.statMethod]} (${methodRerolls}/${gmCfg.maxStatRerolls})` : `Roll ${methodLabels[st.statMethod]}`}
               </button>
-              ${methodPool.length ? `<span class="aeris-count-pill">Rolled: ${methodPool.join(", ")}</span>` : ""}
+              ${methodPool.length ? `<span class="aeris-count-pill">Rolled${st.isD200 ? " (10x)" : ""}: ${methodPool.map(v => v * scale).join(", ")}</span>` : ""}
+              ${methodPool.length && gmCfg.rerollOnlyIfLow && !lowRollQualifies && !isGM ? `<span style="font-size:0.78em; color:var(--aeris-text-muted);">Rerolls locked (highest roll &gt; ${Number(gmCfg.rerollMinHighestStat ?? 14) * scale})</span>` : ""}
             </div>
           ` : ""}
         </div>
 
         <div class="aeris-card">
-          <div style="display:grid; grid-template-columns: 1.3fr 1.2fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--aeris-border); font-size:0.78em; font-weight:700; color:var(--aeris-text-muted); text-transform:uppercase;">
-            <div>Ability</div><div>Base Score</div><div>Racial</div><div>Level ASI</div><div>Total</div><div>${st.isD200 ? "D200 Mod" : "PF1e Mod"}</div>
+          <div style="display:grid; grid-template-columns: 1.3fr 1.25fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--aeris-border); font-size:0.78em; font-weight:700; color:var(--aeris-text-muted); text-transform:uppercase;">
+            <div>Ability</div><div>Base Score${st.isD200 ? " (10x)" : ""}</div><div>Racial</div><div>Level ASI</div><div>Total${st.isD200 ? " (10x)" : ""}</div><div>${st.isD200 ? "D200 Mod" : "PF1e Mod"}</div>
           </div>
           ${ABILITIES.map(ab => {
             const baseVal = derived.base[ab.key];
@@ -1376,12 +1628,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
             const totVal = derived.finalAbilities[ab.key];
             const modVal = derived.finalMods[ab.key];
 
+            const baseDisp = baseVal * scale;
+            const racDisp = racVal * scale;
+            const asiDisp = asiVal * scale;
+            const totDisp = totVal * scale;
+
             let baseControl = "";
             if (st.statMethod === "point_buy") {
               baseControl = `
                 <div style="display:flex; align-items:center; gap:6px;">
                   <button type="button" class="cc-stat-dec aeris-btn-mini" data-ab="${ab.key}" ${baseVal <= gmCfg.pointBuyMin ? "disabled" : ""}>−</button>
-                  <strong style="min-width:24px; text-align:center;">${baseVal}</strong>
+                  <strong style="min-width:34px; text-align:center;">${baseDisp}</strong>
                   <button type="button" class="cc-stat-inc aeris-btn-mini" data-ab="${ab.key}" ${baseVal >= gmCfg.pointBuyMax ? "disabled" : ""}>+</button>
                   <span style="font-size:0.78em; color:var(--aeris-text-muted);">(${POINT_BUY_COSTS[baseVal] ?? 0} pts)</span>
                 </div>
@@ -1393,21 +1650,21 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <option value="">-- Assign --</option>
                   ${methodPool.map((val, idx) => {
                     const usedByOther = Object.entries(methodAssign).some(([k, v]) => k !== ab.key && String(v) === String(idx));
-                    return `<option value="${idx}" ${String(assignedIdx) === String(idx) ? "selected" : ""} ${usedByOther ? "disabled" : ""}>${val}${usedByOther ? " (Used)" : ""}</option>`;
+                    return `<option value="${idx}" ${String(assignedIdx) === String(idx) ? "selected" : ""} ${usedByOther ? "disabled" : ""}>${val * scale}${usedByOther ? " (Used)" : ""}</option>`;
                   }).join("")}
                 </select>
               `;
             } else {
-              baseControl = `<input type="number" class="cc-manual-stat" data-ab="${ab.key}" value="${baseVal}" min="3" max="30" style="width:80px;">`;
+              baseControl = `<input type="number" class="cc-manual-stat" data-ab="${ab.key}" value="${baseDisp}" min="${3 * scale}" max="${30 * scale}" step="${scale}" style="width:88px;">`;
             }
 
             return `
-              <div style="display:grid; grid-template-columns: 1.3fr 1.2fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
+              <div style="display:grid; grid-template-columns: 1.3fr 1.25fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
                 <strong>${ab.label} (${ab.key.toUpperCase()})</strong>
                 <div>${baseControl}</div>
-                <span style="color:${racVal > 0 ? "var(--aeris-success)" : racVal < 0 ? "var(--aeris-danger)" : "var(--aeris-text-muted)"};">${racVal >= 0 ? `+${racVal}` : racVal}</span>
-                <span style="color:${asiVal > 0 ? "var(--aeris-accent-strong)" : "var(--aeris-text-muted)"};">+${asiVal}</span>
-                <strong style="font-size:1.1em;">${totVal}</strong>
+                <span style="color:${racDisp > 0 ? "var(--aeris-success)" : racDisp < 0 ? "var(--aeris-danger)" : "var(--aeris-text-muted)"};">${racDisp >= 0 ? `+${racDisp}` : racDisp}</span>
+                <span style="color:${asiDisp > 0 ? "var(--aeris-accent-strong)" : "var(--aeris-text-muted)"};">+${asiDisp}</span>
+                <strong style="font-size:1.1em;">${totDisp}</strong>
                 <strong style="font-size:1.1em; color:${modVal >= 0 ? "var(--aeris-success)" : "var(--aeris-danger)"};">${modVal >= 0 ? `+${modVal}` : modVal}</strong>
               </div>
             `;
@@ -1418,17 +1675,21 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     // ── STEP 3: RACE (COMPENDIUM OR CUSTOM) ──
     else if (step === 3) {
+      const scale = st.isD200 ? 10 : 1;
       const term = (this.raceSearch || "").trim().toLowerCase();
       const filteredRaces = term
         ? data.races.filter(r => r.name.toLowerCase().includes(term))
         : data.races;
+      const restrictedRaceNote = data.races.length < data.totalCompendiumRaces
+        ? ` <span style="font-size:0.78em; color:var(--aeris-text-muted); font-weight:400;">(${data.races.length}/${data.totalCompendiumRaces} allowed by GM)</span>`
+        : "";
 
       bodyHtml = `
-        <div class="aeris-section-title">Step 3: Choose Race / Heritage</div>
+        <div class="aeris-section-title">Step 3: Choose Race / Heritage${restrictedRaceNote}</div>
         <div class="aeris-columns" style="min-height:480px;">
           <div class="aeris-col aeris-panel" style="flex:1;">
             <div class="aeris-search-wrap">
-              <input type="text" id="cc-race-search" value="${this.raceSearch}" placeholder="🔍 Search compendium races...">
+              <input type="text" id="cc-race-search" value="${this.raceSearch}" placeholder="🔍 Search GM-allowed races...">
               <span class="aeris-count-pill">${filteredRaces.length}</span>
             </div>
             ${gmCfg.allowCustomRace !== false ? `
@@ -1440,7 +1701,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <img src="${r.img || "icons/svg/mystery-man.svg"}" width="26" height="26" loading="lazy" />
                   <div class="aeris-row-main"><span class="aeris-row-title">${r.name}</span></div>
                 </div>
-              `).join("") || '<div class="aeris-empty-state">No races found.</div>'}
+              `).join("") || '<div class="aeris-empty-state">No allowed races match your search.</div>'}
             </div>
           </div>
 
@@ -1461,16 +1722,16 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 <div><label class="aeris-field-label">Speed (ft)</label><input type="number" id="cc-cr-speed" value="${st.race.speed || 30}" min="10" max="60" step="5"></div>
               </div>
               <div class="aeris-card">
-                <label class="aeris-field-label">Racial Ability Modifiers</label>
+                <label class="aeris-field-label">Racial Ability Modifiers (${st.isD200 ? "D200 10x — e.g. +20 / -20" : "PF1e — e.g. +2 / -2"})</label>
                 <div style="display:grid; grid-template-columns: repeat(6, 1fr); gap:6px;">
                   ${ABILITIES.map(ab => `
-                    <div><label class="aeris-field-label">${ab.key.toUpperCase()}</label><input type="number" class="cc-cr-mod" data-ab="${ab.key}" value="${st.race.mods?.[ab.key] || 0}" min="-6" max="6"></div>
+                    <div><label class="aeris-field-label">${ab.key.toUpperCase()}</label><input type="number" class="cc-cr-mod" data-ab="${ab.key}" value="${(st.race.mods?.[ab.key] || 0) * scale}" min="${-6 * scale}" max="${6 * scale}" step="${scale}"></div>
                   `).join("")}
                 </div>
               </div>
               <div style="display:flex; gap:14px;">
                 <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="cc-cr-bfeat" ${st.race.bonusFeat ? "checked" : ""}> Bonus Feat at L1</label>
-                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="cc-cr-bskill" ${st.race.bonusSkillPerLvl ? "checked" : ""}> +1 Skill Rank / Level</label>
+                <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="cc-cr-bskill" ${st.race.bonusSkillPerLvl ? "checked" : ""}> +${1 * scale} Skill Rank${scale > 1 ? "s" : ""} / Level</label>
               </div>
               <div><label class="aeris-field-label">Languages</label><input type="text" id="cc-cr-lang" value="${st.race.languages || "Common"}"></div>
               <div><label class="aeris-field-label">Racial Traits &amp; Special Abilities</label><textarea id="cc-cr-traits" rows="4" style="width:100%; background:#11141c; color:var(--aeris-text); border:1px solid var(--aeris-border-strong); border-radius:5px; padding:6px;">${st.race.traits || ""}</textarea></div>
@@ -1484,16 +1745,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
               </div>
               ${st.race.hasFlexPlus2 ? `
                 <div class="aeris-callout">
-                  <label class="aeris-field-label" style="color:var(--aeris-accent-strong);">Flexible Racial +2 Ability Bonus</label>
+                  <label class="aeris-field-label" style="color:var(--aeris-accent-strong);">Flexible Racial +${2 * scale} Ability Bonus</label>
                   <select id="cc-race-flex-ab" style="width:100%;">
-                    ${ABILITIES.map(ab => `<option value="${ab.key}" ${st.race.flexAbility === ab.key ? "selected" : ""}>+2 ${ab.label}</option>`).join("")}
+                    ${ABILITIES.map(ab => `<option value="${ab.key}" ${st.race.flexAbility === ab.key ? "selected" : ""}>+${2 * scale} ${ab.label}</option>`).join("")}
                   </select>
                 </div>
               ` : `
                 <div class="aeris-card">
-                  <label class="aeris-field-label">Racial Ability Modifiers</label>
+                  <label class="aeris-field-label">Racial Ability Modifiers${st.isD200 ? " (D200 10x)" : ""}</label>
                   <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                    ${ABILITIES.filter(ab => Number(st.race.mods?.[ab.key] || 0) !== 0).map(ab => `<span class="aeris-price-badge">${ab.key.toUpperCase()} ${st.race.mods[ab.key] > 0 ? "+" : ""}${st.race.mods[ab.key]}</span>`).join("") || '<span style="color:var(--aeris-text-muted);">No fixed modifiers</span>'}
+                    ${ABILITIES.filter(ab => Number(st.race.mods?.[ab.key] || 0) !== 0).map(ab => {
+                      const mv = Number(st.race.mods[ab.key]) * scale;
+                      return `<span class="aeris-price-badge">${ab.key.toUpperCase()} ${mv > 0 ? "+" : ""}${mv}</span>`;
+                    }).join("") || '<span style="color:var(--aeris-text-muted);">No fixed modifiers</span>'}
                   </div>
                 </div>
               `}
@@ -1508,10 +1772,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     // ── STEP 4: PER-LEVEL CLASS PROGRESSION ──
     else if (step === 4) {
+      const scale = st.isD200 ? 10 : 1;
       const term = (this.classSearch || "").trim().toLowerCase();
       const filteredClasses = term
         ? data.classes.filter(c => c.name.toLowerCase().includes(term))
         : data.classes;
+      const restrictedClassNote = data.classes.length < data.totalCompendiumClasses
+        ? ` · ${data.classes.length}/${data.totalCompendiumClasses} GM-allowed`
+        : "";
       const curLvl = st.levelPlan[this.editingLevelIdx] || st.levelPlan[0];
       const existingClasses = [];
       const seenC = new Set();
@@ -1523,7 +1791,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const canMulticlass = gmCfg.allowMulticlassing !== false || this.editingLevelIdx === 0 || existingClasses.length === 0;
 
       bodyHtml = `
-        <div class="aeris-section-title">Step 4: Per-Level Class Progression (${derived.classSummary} · HP ${derived.totalHp} · BAB +${derived.bab})</div>
+        <div class="aeris-section-title">Step 4: Per-Level Class Progression (${derived.classSummary} · HP ${derived.totalHp} · BAB +${derived.bab}${restrictedClassNote})</div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${st.levelPlan.map((l, idx) => `
             <button type="button" class="cc-level-tab aeris-btn-mini ${idx === this.editingLevelIdx ? "selected" : ""}" data-idx="${idx}" style="padding:6px 10px; ${idx === this.editingLevelIdx ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:var(--aeris-bg-selected);" : ""}">
@@ -1544,7 +1812,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
             ` : ""}
             ${canMulticlass ? `
               <div class="aeris-search-wrap">
-                <input type="text" id="cc-class-search" value="${this.classSearch}" placeholder="🔍 Search classes...">
+                <input type="text" id="cc-class-search" value="${this.classSearch}" placeholder="🔍 Search GM-allowed classes...">
                 <span class="aeris-count-pill">${filteredClasses.length}</span>
               </div>
               ${gmCfg.allowCustomClass !== false ? `
@@ -1556,7 +1824,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                     <img src="${c.img || "icons/svg/sword.svg"}" width="26" height="26" loading="lazy" />
                     <div class="aeris-row-main"><span class="aeris-row-title">${c.name}</span></div>
                   </div>
-                `).join("")}
+                `).join("") || '<div class="aeris-empty-state">No allowed classes match your search.</div>'}
               </div>
             ` : `<div class="aeris-callout">Multiclassing is disabled by the GM. Advance your Level 1 class above.</div>`}
           </div>
@@ -1568,7 +1836,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <img src="${curLvl.classDef.img || "icons/svg/sword.svg"}" width="36" height="36" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
                   <div>
                     <strong style="font-size:1.1em; color:var(--aeris-accent-strong);">Level ${curLvl.level}: ${curLvl.classDef.name}</strong>
-                    <div style="font-size:0.82em; color:var(--aeris-text-muted);">d${curLvl.classDef.hd} HD · ${curLvl.classDef.bab.toUpperCase()} BAB · ${curLvl.classDef.skillsPerLevel}+INT Skills · ${curLvl.classDef.isCaster ? `✨ Caster (${curLvl.classDef.castingAbility.toUpperCase()})` : "Non-Caster"}</div>
+                    <div style="font-size:0.82em; color:var(--aeris-text-muted);">d${curLvl.classDef.hd * scale} HD · ${curLvl.classDef.bab.toUpperCase()} BAB · ${curLvl.classDef.skillsPerLevel * scale}+INT Skills · ${curLvl.classDef.isCaster ? `✨ Caster (${curLvl.classDef.castingAbility.toUpperCase()})` : "Non-Caster"}</div>
                   </div>
                 </div>
                 ${st.startingLevel > 1 ? `<button type="button" id="cc-fill-all-levels-btn" class="aeris-btn-mini" title="Apply this class to all remaining levels">Apply to All Lvls</button>` : ""}
@@ -1580,7 +1848,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <div>
                     <label class="aeris-field-label">Hit Die</label>
                     <select id="cc-ccls-hd">
-                      ${[6, 8, 10, 12].map(d => `<option value="${d}" ${Number(curLvl.classDef.hd) === d ? "selected" : ""}>d${d}</option>`).join("")}
+                      ${[6, 8, 10, 12].map(d => `<option value="${d}" ${Number(curLvl.classDef.hd) === d ? "selected" : ""}>d${d * scale}</option>`).join("")}
                     </select>
                   </div>
                   <div>
@@ -1608,51 +1876,51 @@ export class CharacterCreatorApp extends ApplicationV2 {
               ` : ""}
 
               ${(() => {
-                const altFcOpts = getAlternateFavoredClassOptions(st.race?.name, curLvl.classDef.name);
+                const altFcOpts = getAlternateFavoredClassOptions(st.race?.name, curLvl.classDef.name, { allow3pp: gmCfg.allow3ppFavoredClass !== false });
                 const selectedAlt = altFcOpts.find(o => o.id === curLvl.favoredBonus);
                 const timesChosen = selectedAlt
                   ? st.levelPlan.filter(l => l.favoredBonus === selectedAlt.id).length
                   : 0;
                 const selectedDesc = curLvl.favoredBonus === "hp"
-                  ? "Gain +1 Hit Point for this level (+10 HP in D200 mode)."
+                  ? `Gain +${1 * scale} Hit Point${scale > 1 ? "s" : ""} for this level.`
                   : curLvl.favoredBonus === "skill"
-                    ? "Gain +1 Skill Rank to allocate in Step 5."
+                    ? `Gain +${1 * scale} Skill Rank${scale > 1 ? "s" : ""} to allocate in Step 5.`
                     : selectedAlt
-                      ? `${selectedAlt.description}${timesChosen > 1 ? ` (Selected ${timesChosen}× across your levels)` : ""}`
+                      ? `${selectedAlt.is3pp ? `<span class="aeris-price-badge" style="margin-right:5px;">3PP</span>` : ""}${selectedAlt.description}${timesChosen > 1 ? ` (Selected ${timesChosen}× across your levels)` : ""}`
                       : "No standard bonus applied (use for custom house-rule favored class perks).";
                 return `
                   <div class="aeris-card" style="display:grid; grid-template-columns: 0.8fr 1.2fr; gap:10px;">
                     <div>
                       <label class="aeris-field-label">Level ${curLvl.level} Hit Die Gain (Rule: ${gmCfg.hpRule})</label>
                       <div style="display:flex; align-items:center; gap:8px;">
-                        <strong style="font-size:1.15em; color:var(--aeris-success);">+${curLvl.hpGained} HP</strong>
+                        <strong style="font-size:1.15em; color:var(--aeris-success);">+${curLvl.hpGained * scale} HP</strong>
                         ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || isGM) ? `
-                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${curLvl.classDef.hd}</button>
+                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${curLvl.classDef.hd * scale}</button>
                         ` : ""}
                       </div>
                     </div>
                     <div>
                       <label class="aeris-field-label">Favored Class Bonus ${st.race ? `(${st.race.name} ${curLvl.classDef.name})` : "(Choose Race in Step 3 for Racial FCBs)"}</label>
                       <select id="cc-lvl-fc" style="width:100%;">
-                        <option value="hp" ${curLvl.favoredBonus === "hp" ? "selected" : ""}>+1 Hit Point</option>
-                        <option value="skill" ${curLvl.favoredBonus === "skill" ? "selected" : ""}>+1 Skill Rank</option>
-                        ${altFcOpts.map(o => `<option value="${o.id}" ${curLvl.favoredBonus === o.id ? "selected" : ""}>${o.label}</option>`).join("")}
+                        <option value="hp" ${curLvl.favoredBonus === "hp" ? "selected" : ""}>+${1 * scale} Hit Point${scale > 1 ? "s" : ""}</option>
+                        <option value="skill" ${curLvl.favoredBonus === "skill" ? "selected" : ""}>+${1 * scale} Skill Rank${scale > 1 ? "s" : ""}</option>
+                        ${altFcOpts.map(o => `<option value="${o.id}" ${curLvl.favoredBonus === o.id ? "selected" : ""}>${o.is3pp ? "[3PP] " : ""}${o.label}</option>`).join("")}
                         <option value="none" ${curLvl.favoredBonus === "none" ? "selected" : ""}>None / Custom</option>
                       </select>
                     </div>
                   </div>
                   <div class="aeris-callout" style="${selectedAlt ? "border-left-color:var(--aeris-magic);" : ""}">
                     <div><strong>Favored Class Bonus Effect:</strong> ${selectedDesc}</div>
-                    ${altFcOpts.length > 0 && !selectedAlt ? `<div style="margin-top:4px; font-size:0.9em; color:var(--aeris-text-muted);"><strong>Available Racial Option${altFcOpts.length > 1 ? "s" : ""}:</strong> ${altFcOpts.map(o => `<em>${o.label}</em> — ${o.description}`).join(" | ")}</div>` : ""}
+                    ${altFcOpts.length > 0 && !selectedAlt ? `<div style="margin-top:4px; font-size:0.9em; color:var(--aeris-text-muted);"><strong>Available Racial / 3PP Option${altFcOpts.length > 1 ? "s" : ""}:</strong> ${altFcOpts.map(o => `<em>${o.is3pp ? "[3PP] " : ""}${o.label}</em> — ${o.description}`).join(" | ")}</div>` : ""}
                   </div>
                 `;
               })()}
 
               ${curLvl.level % 4 === 0 ? `
                 <div class="aeris-callout">
-                  <label class="aeris-field-label" style="color:var(--aeris-accent-strong);">Level ${curLvl.level} Ability Score Increase (+1)</label>
+                  <label class="aeris-field-label" style="color:var(--aeris-accent-strong);">Level ${curLvl.level} Ability Score Increase (+${1 * scale})</label>
                   <select id="cc-lvl-asi" style="width:100%;">
-                    ${ABILITIES.map(ab => `<option value="${ab.key}" ${curLvl.asiAbility === ab.key ? "selected" : ""}>+1 ${ab.label}</option>`).join("")}
+                    ${ABILITIES.map(ab => `<option value="${ab.key}" ${curLvl.asiAbility === ab.key ? "selected" : ""}>+${1 * scale} ${ab.label}</option>`).join("")}
                   </select>
                 </div>
               ` : ""}
@@ -1668,8 +1936,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const scale = st.isD200 ? 10 : 1;
       bodyHtml = `
         <div class="aeris-section-title">
-          <span>Step 5: Allocate Skill Ranks (Max ${st.startingLevel} ranks per skill)</span>
-          <span class="aeris-count-pill" style="color:${remSkills < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remSkills} / ${derived.totalSkillPoints}</span>
+          <span>Step 5: Allocate Skill Ranks (Max ${st.startingLevel * scale} ranks per skill · Class Skill +${3 * scale})</span>
+          <span class="aeris-count-pill" style="color:${remSkills < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remSkills * scale} / ${derived.totalSkillPoints * scale}</span>
         </div>
 
         <div class="aeris-card" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
@@ -1699,7 +1967,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <span><strong>${cs.group === "profession" ? "Profession" : cs.group === "perform" ? "Perform" : "Craft"} (${cs.name})</strong> <span style="color:var(--aeris-text-muted);">(${abKey.toUpperCase()})</span></span>
                   <div style="display:flex; align-items:center; gap:6px;">
                     <button type="button" class="cc-sub-dec aeris-btn-mini" data-idx="${idx}">−</button>
-                    <strong style="min-width:22px; text-align:center;">${cs.rank}</strong>
+                    <strong style="min-width:28px; text-align:center;">${cs.rank * scale}</strong>
                     <button type="button" class="cc-sub-inc aeris-btn-mini" data-idx="${idx}" ${cs.rank >= st.startingLevel || remSkills <= 0 ? "disabled" : ""}>+</button>
                     <span class="aeris-price-badge" style="min-width:48px; text-align:center;">${totalBonus >= 0 ? `+${totalBonus}` : totalBonus}</span>
                     <button type="button" class="cc-sub-del aeris-btn-mini" data-idx="${idx}" style="color:var(--aeris-danger);">✕</button>
@@ -1723,7 +1991,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 </span>
                 <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                   <button type="button" class="cc-sk-dec aeris-btn-mini" data-id="${sk.id}" ${rank <= 0 ? "disabled" : ""}>−</button>
-                  <strong style="min-width:18px; text-align:center;">${rank}</strong>
+                  <strong style="min-width:26px; text-align:center;">${rank * scale}</strong>
                   <button type="button" class="cc-sk-inc aeris-btn-mini" data-id="${sk.id}" ${rank >= st.startingLevel || remSkills <= 0 ? "disabled" : ""}>+</button>
                   <span class="aeris-price-badge" style="min-width:44px; text-align:center;">${bonus >= 0 ? `+${bonus}` : bonus}</span>
                 </div>
@@ -1878,7 +2146,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       bodyHtml = `
         <div class="aeris-section-title">Step 8: Starting Wealth &amp; Equipment Kit</div>
         <div class="aeris-callout">
-          <strong>Starting Wealth for Level ${st.startingLevel}:</strong> ${derived.baseGold.toLocaleString()} GP · <strong>Remaining Gold After Kit:</strong> <strong style="color:var(--aeris-accent-strong);">${derived.remainingGold.toLocaleString()} GP</strong>
+          <strong>Starting Wealth for Level ${st.startingLevel}:</strong> ${derived.wblOrOverride.toLocaleString()} GP${derived.bonusGold > 0 ? ` + <strong>${derived.bonusGold.toLocaleString()} GP GM Bonus</strong> = <strong>${derived.baseGold.toLocaleString()} GP</strong>` : ""} · <strong>Remaining Gold After Kit:</strong> <strong style="color:var(--aeris-accent-strong);">${derived.remainingGold.toLocaleString()} GP</strong>
         </div>
         <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px;">
           ${STARTER_KITS.map(k => `
@@ -1901,6 +2169,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     // ── STEP 9: REVIEW & FINALIZE ──
     else {
+      const scale = st.isD200 ? 10 : 1;
       const missing = [];
       if (!st.identity.name?.trim()) missing.push("Character Name (Step 1)");
       if (!st.race) missing.push("Race / Heritage (Step 3)");
@@ -1933,7 +2202,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
           <div class="aeris-card" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; text-align:center;">
             <div><div class="aeris-field-label">Total HP</div><strong style="font-size:1.2em; color:var(--aeris-success);">${derived.totalHp}</strong></div>
             <div><div class="aeris-field-label">BAB</div><strong style="font-size:1.2em;">+${derived.bab}</strong></div>
-            <div><div class="aeris-field-label">Gold</div><strong style="font-size:1.2em; color:var(--aeris-accent-strong);">${derived.remainingGold} GP</strong></div>
+            <div><div class="aeris-field-label">Gold</div><strong style="font-size:1.2em; color:var(--aeris-accent-strong);">${derived.remainingGold.toLocaleString()} GP</strong></div>
             <div><div class="aeris-field-label">Fort</div><strong>${derived.fort >= 0 ? `+${derived.fort}` : derived.fort}</strong></div>
             <div><div class="aeris-field-label">Ref</div><strong>${derived.ref >= 0 ? `+${derived.ref}` : derived.ref}</strong></div>
             <div><div class="aeris-field-label">Will</div><strong>${derived.will >= 0 ? `+${derived.will}` : derived.will}</strong></div>
@@ -1944,7 +2213,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
           ${ABILITIES.map(ab => `
             <div style="background:#11141c; padding:6px; border-radius:5px; border:1px solid var(--aeris-border);">
               <div class="aeris-field-label">${ab.key.toUpperCase()}</div>
-              <strong style="font-size:1.2em;">${derived.finalAbilities[ab.key]}</strong>
+              <strong style="font-size:1.2em;">${derived.finalAbilities[ab.key] * scale}</strong>
               <div style="font-size:0.82em; color:var(--aeris-accent-strong);">${derived.finalMods[ab.key] >= 0 ? `+${derived.finalMods[ab.key]}` : derived.finalMods[ab.key]}</div>
             </div>
           `).join("")}
@@ -1956,7 +2225,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
             <div style="font-size:0.84em;">${st.feats.map(f => f.name).join(", ") || "None selected"}</div>
           </div>
           <div class="aeris-card">
-            <label class="aeris-field-label">Spells (${st.spells.length}) &amp; Skills (${derived.totalSkillSpent}/${derived.totalSkillPoints} ranks)</label>
+            <label class="aeris-field-label">Spells (${st.spells.length}) &amp; Skills (${derived.totalSkillSpent * scale}/${derived.totalSkillPoints * scale} ranks)</label>
             <div style="font-size:0.84em;">${st.spells.length ? st.spells.map(s => s.name).join(", ") : "No spells selected"}</div>
           </div>
         </div>
@@ -2135,7 +2404,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
     root.querySelectorAll(".cc-manual-stat").forEach(inp => inp.addEventListener("change", () => {
-      this.draft.baseAbilities[inp.dataset.ab] = Math.max(3, Math.min(30, parseInt(inp.value, 10) || 10));
+      const raw = parseInt(inp.value, 10) || (this.draft.isD200 ? 100 : 10);
+      const val1x = this.draft.isD200 ? Math.round(raw / 10) : raw;
+      this.draft.baseAbilities[inp.dataset.ab] = Math.max(3, Math.min(30, val1x));
       this.render();
     }));
     root.querySelectorAll(".cc-pool-assign").forEach(sel => sel.addEventListener("change", () => {
@@ -2150,12 +2421,18 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const m = this.draft.statMethod;
       const formula = m === "roll_4d6_drop" ? "4d6kh3"
         : m === "roll_2d6_plus_6" ? "2d6 + 6"
-          : "3d6";
+          : m === "custom_roll" ? (String(gmCfg.customRollFormula || "4d6kh3").trim() || "4d6kh3")
+            : "3d6";
       const results = [];
       for (let i = 0; i < 6; i++) {
-        const r = await new Roll(formula).evaluate();
-        const val = r.total > 25 ? Math.round(r.total / 10) : r.total;
-        results.push(Math.max(3, Math.min(18, val)));
+        try {
+          const r = await new Roll(formula).evaluate();
+          const val = r.total > 25 ? Math.round(r.total / 10) : r.total;
+          results.push(Math.max(3, Math.min(20, val)));
+        } catch (err) {
+          ui.notifications.error(`Invalid roll formula "${formula}": ${err.message}`);
+          return;
+        }
       }
       if ((this.draft.rolledPools[m] || []).length > 0) {
         this.draft.rerollsByMethod[m] = Number(this.draft.rerollsByMethod[m] || 0) + 1;
@@ -2216,7 +2493,10 @@ export class CharacterCreatorApp extends ApplicationV2 {
     root.querySelector("#cc-cr-size")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.size = e.target.value; });
     root.querySelector("#cc-cr-speed")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.speed = parseInt(e.target.value, 10) || 30; });
     root.querySelectorAll(".cc-cr-mod").forEach(inp => inp.addEventListener("change", () => {
-      if (this.draft.race) this.draft.race.mods[inp.dataset.ab] = parseInt(inp.value, 10) || 0;
+      if (this.draft.race) {
+        const raw = parseInt(inp.value, 10) || 0;
+        this.draft.race.mods[inp.dataset.ab] = this.draft.isD200 ? Math.round(raw / 10) : raw;
+      }
     }));
     root.querySelector("#cc-cr-bfeat")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.bonusFeat = e.target.checked; });
     root.querySelector("#cc-cr-bskill")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.bonusSkillPerLvl = e.target.checked; });
@@ -2436,6 +2716,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
       const payload = {
         ...foundry.utils.deepClone(this.draft),
+        basePlusAsiAbilities: derived.basePlusAsi,
         finalAbilities: derived.finalAbilities,
         remainingGold: derived.remainingGold
       };
@@ -2488,47 +2769,102 @@ export class CharacterCreatorApp extends ApplicationV2 {
 }
 
 /**
- * Scrollable GM Control Center for Character Creator Rules, Stat Generation,
- * Welcome-to-the-World Slide Editor, and Pending Offline Player Submissions.
+ * Dedicated, Strictly GM-Only Character Creator Rules Control Center (ApplicationV2).
+ * Registered both in Foundry Module Settings (`restricted: true`) and accessible from
+ * the GM sidebar button inside CharacterCreatorApp & `game.aeris.openCharacterCreatorSettings()`.
  */
-export function openCharacterCreatorGmSettings(onSaveCallback = null) {
-  if (!game.user.isGM) return ui.notifications.warn("Only the GM can configure Character Creator rules.");
-  const cfg = getCreatorGmConfig();
-  let workingSlides = foundry.utils.deepClone(cfg.welcomeSlides || DEFAULT_CREATOR_GM_CONFIG.welcomeSlides);
+export class CharacterCreatorGmRulesApp extends ApplicationV2 {
+  constructor(options = {}) {
+    super(options);
+    this.onSaveCallback = typeof options.onSaveCallback === "function" ? options.onSaveCallback : null;
+    this.cfg = foundry.utils.deepClone(getCreatorGmConfig());
+    this.activeTab = "general";
+    this.raceFilter = "";
+    this.classFilter = "";
+    this.compendiumRaces = [];
+    this.compendiumClasses = [];
+    this._packsLoaded = false;
+  }
 
-  const pendingSubmissions = game.users
-    .map(u => ({ user: u, sub: u.getFlag(MODULE_ID, "pendingCharacterSubmission") }))
-    .filter(x => Boolean(x.sub?.payload));
+  static DEFAULT_OPTIONS = {
+    id: "aeris-creator-gm-rules",
+    window: {
+      title: "⚙️ GM Character Creator Rules & Welcome Screen",
+      icon: "fas fa-hat-wizard",
+      resizable: true
+    },
+    position: {
+      width: 960,
+      height: 800
+    },
+    classes: ["aeris-workshop-app", "aeris-settings-dialog"]
+  };
 
-  const renderSlidesEditorHtml = () => workingSlides.map((sl, i) => `
-    <div class="aeris-card cc-gm-slide-card" data-idx="${i}" style="display:flex; flex-direction:column; gap:6px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-        <strong style="color:var(--aeris-accent-strong);">Slide ${i + 1}</strong>
-        ${workingSlides.length > 1 ? `<button type="button" class="cc-gm-del-slide aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">Remove</button>` : ""}
-      </div>
-      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
-        <div><label class="aeris-field-label">Slide Title</label><input type="text" class="cc-gm-slide-title" value="${(sl.title || "").replace(/"/g, "&quot;")}"></div>
-        <div><label class="aeris-field-label">Slide Banner Image URL (Optional)</label><input type="text" class="cc-gm-slide-img" value="${(sl.img || "").replace(/"/g, "&quot;")}" placeholder="Leave blank to use main banner"></div>
-      </div>
-      <div>
-        <label class="aeris-field-label">Slide Content (HTML or plain text)</label>
-        <textarea class="cc-gm-slide-body" rows="3" style="width:100%; background:#11141c; color:var(--aeris-text); border:1px solid var(--aeris-border-strong); border-radius:5px; padding:6px;">${sl.body || ""}</textarea>
-      </div>
-    </div>
-  `).join("");
+  async _ensurePacks() {
+    if (this._packsLoaded) return;
+    const racePacks = CompendiumCache.resolvePacks(["pf1.races"], p => /race/i.test(`${p.collection} ${p.metadata.label}`));
+    const classPacks = CompendiumCache.resolvePacks(["pf1.classes"], p => /class/i.test(`${p.collection} ${p.metadata.label}`) && !/abilit/i.test(p.collection));
+    const [races, classes] = await Promise.all([
+      CompendiumCache.getFilteredItems("creator:races", racePacks, e => e.type === "race"),
+      CompendiumCache.getFilteredItems("creator:classes", classPacks, e => e.type === "class")
+    ]);
+    this.compendiumRaces = races.sort((a, b) => a.name.localeCompare(b.name));
+    this.compendiumClasses = classes.sort((a, b) => a.name.localeCompare(b.name));
+    this._packsLoaded = true;
+  }
 
-  const gmCreatorDialog = new DialogV2({
-    window: { title: "⚙️ GM Character Creator Rules & Welcome Screen Designer", icon: "fas fa-hat-wizard", resizable: true },
-    position: { width: 780, height: 780 },
-    classes: ["aeris-workshop-app", "aeris-settings-dialog"],
-    content: `
-      <form class="aeris-dialog-form">
+  async _prepareContext() {
+    if (!game.user.isGM) return { forbidden: true };
+    await this._ensurePacks();
+    const pendingSubmissions = game.users
+      .map(u => ({ user: u, sub: u.getFlag(MODULE_ID, "pendingCharacterSubmission") }))
+      .filter(x => Boolean(x.sub?.payload));
+    return {
+      forbidden: false,
+      cfg: this.cfg,
+      activeTab: this.activeTab,
+      races: this.compendiumRaces,
+      classes: this.compendiumClasses,
+      pendingSubmissions
+    };
+  }
+
+  async _renderHTML(data) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "aeris-app-shell";
+
+    if (data.forbidden) {
+      wrapper.innerHTML = `<div class="aeris-callout" style="border-left-color:var(--aeris-danger);">Only the Gamemaster can configure Character Creator rules.</div>`;
+      return wrapper;
+    }
+
+    const { cfg, activeTab, races, classes, pendingSubmissions } = data;
+    const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+    const allowedRaceCount = races.filter(r => isRaceAllowedByGm(r, cfg)).length;
+    const allowedClassCount = classes.filter(c => isClassAllowedByGm(c, cfg)).length;
+    const bannedFeatCount = String(cfg.bannedFeatsCsv || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean).length;
+
+    const tabs = [
+      { id: "general", label: `🛡️ General & Gold${pendingSubmissions.length ? ` (${pendingSubmissions.length})` : ""}` },
+      { id: "races", label: `🧬 Races (${allowedRaceCount}/${races.length})` },
+      { id: "classes", label: `⚔️ Classes (${allowedClassCount}/${classes.length})` },
+      { id: "feats", label: `🏅 Feats & FCB${bannedFeatCount ? ` (${bannedFeatCount} banned)` : ""}` },
+      { id: "rolls", label: `🎲 Stat Rolls & Rerolls` },
+      { id: "welcome", label: `🌍 Welcome Screen (${(cfg.welcomeSlides || []).length})` }
+    ];
+
+    let tabBody = "";
+
+    // ── TAB 1: GENERAL, ACCESS, LEVEL, GOLD & ALIGNMENTS ──
+    if (activeTab === "general") {
+      tabBody = `
         ${pendingSubmissions.length > 0 ? `
           <div class="aeris-card" style="border-color:var(--aeris-accent);">
-            <div class="aeris-section-title" style="margin-bottom:6px;">📨 Pending Player Submissions (${pendingSubmissions.length})</div>
+            <div class="aeris-section-title" style="margin-bottom:6px;">📨 Pending Offline Player Submissions (${pendingSubmissions.length})</div>
             ${pendingSubmissions.map(p => `
               <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.06);">
-                <span><strong>${p.sub.payload.identity?.name || "Unnamed"}</strong> by <em>${p.user.name}</em> (Lvl ${p.sub.payload.startingLevel})</span>
+                <span><strong>${esc(p.sub.payload.identity?.name || "Unnamed")}</strong> by <em>${esc(p.user.name)}</em> (Lvl ${p.sub.payload.startingLevel})</span>
                 <button type="button" class="cc-approve-sub-btn aeris-btn-primary" data-uid="${p.user.id}" style="padding:4px 10px; font-size:0.82em;">✅ Approve &amp; Create</button>
               </div>
             `).join("")}
@@ -2536,187 +2872,486 @@ export function openCharacterCreatorGmSettings(onSaveCallback = null) {
         ` : ""}
 
         <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">1. Access, Ruleset Mode &amp; Creation Permissions</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:8px;">
-            <label><input type="checkbox" id="ccg-enabled" ${cfg.enabled !== false ? "checked" : ""}> Enable Character Creator (incl. GM Socket Relay)</label>
-            <label><input type="checkbox" id="ccg-autoopen" ${cfg.autoOpenForNewPlayers !== false ? "checked" : ""}> Auto-Open on Login if Player Has No Character</label>
-            <label><input type="checkbox" id="ccg-d200def" ${cfg.defaultD200Mode !== false ? "checked" : ""}> Default to D200 10x Granularity Mode</label>
-            <label><input type="checkbox" id="ccg-modetoggle" ${cfg.allowPlayerModeToggle !== false ? "checked" : ""}> Allow Players to Toggle D200 / Classic PF1e</label>
-            <label><input type="checkbox" id="ccg-multi" ${cfg.allowMulticlassing !== false ? "checked" : ""}> Allow Multiclassing (Per-Level Choice)</label>
-            <label><input type="checkbox" id="ccg-crace" ${cfg.allowCustomRace !== false ? "checked" : ""}> Allow Custom Races</label>
-            <label><input type="checkbox" id="ccg-cclass" ${cfg.allowCustomClass !== false ? "checked" : ""}> Allow Custom Classes</label>
-            <label><input type="checkbox" id="ccg-cfeat" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Feats &amp; Traits</label>
+          <div class="aeris-section-title" style="margin-bottom:8px;">Access, Ruleset Mode &amp; Custom Content</div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+            <label><input type="checkbox" data-cfg-bool="enabled" ${cfg.enabled !== false ? "checked" : ""}> Enable Character Creator (incl. GM Socket Relay)</label>
+            <label><input type="checkbox" data-cfg-bool="autoOpenForNewPlayers" ${cfg.autoOpenForNewPlayers !== false ? "checked" : ""}> Auto-Open on Login if Player Has No Character</label>
+            <label><input type="checkbox" data-cfg-bool="defaultD200Mode" ${cfg.defaultD200Mode !== false ? "checked" : ""}> Default to D200 10x Values (100-Base Abilities, d80 HD)</label>
+            <label><input type="checkbox" data-cfg-bool="allowPlayerModeToggle" ${cfg.allowPlayerModeToggle !== false ? "checked" : ""}> Allow Players to Toggle D200 10x / Classic PF1e</label>
+            <label><input type="checkbox" data-cfg-bool="allowMulticlassing" ${cfg.allowMulticlassing !== false ? "checked" : ""}> Allow Per-Level Multiclassing</label>
+            <label><input type="checkbox" data-cfg-bool="allow3ppFavoredClass" ${cfg.allow3ppFavoredClass !== false ? "checked" : ""}> Allow 3rd-Party (3PP) Favored Class Bonuses</label>
+            <label><input type="checkbox" data-cfg-bool="allowCustomRace" ${cfg.allowCustomRace !== false ? "checked" : ""}> Allow Custom Races</label>
+            <label><input type="checkbox" data-cfg-bool="allowCustomClass" ${cfg.allowCustomClass !== false ? "checked" : ""}> Allow Custom Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Feats &amp; Traits</label>
+            <label><input type="checkbox" data-cfg-bool="enableBackgroundSkills" ${cfg.enableBackgroundSkills ? "checked" : ""}> Enable Background Skills (+2 / +20 per lvl)</label>
           </div>
-          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
-            <div><label class="aeris-field-label">Min Start Lvl</label><input type="number" id="ccg-minlvl" value="${cfg.minStartingLevel}" min="1" max="20"></div>
-            <div><label class="aeris-field-label">Max Start Lvl</label><input type="number" id="ccg-maxlvl" value="${cfg.maxStartingLevel}" min="1" max="20"></div>
-            <div><label class="aeris-field-label">Extra Feats</label><input type="number" id="ccg-xfeats" value="${cfg.extraStartingFeats || 0}" min="0" max="5"></div>
-            <div><label class="aeris-field-label">Starting Traits</label><input type="number" id="ccg-traits" value="${cfg.startingTraitsCount ?? 2}" min="0" max="5"></div>
-          </div>
-        </div>
-
-        <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">2. Ability Score Generation Methods &amp; Restrictions</div>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:8px;">
-            <label><input type="checkbox" id="ccg-m-pb" ${cfg.allowPointBuy !== false ? "checked" : ""}> Point Buy</label>
-            <label><input type="checkbox" id="ccg-m-4d6" ${cfg.allow4d6Drop !== false ? "checked" : ""}> 4d6 Drop Lowest</label>
-            <label><input type="checkbox" id="ccg-m-2d6" ${cfg.allow2d6Plus6 !== false ? "checked" : ""}> 2d6 + 6 Heroic</label>
-            <label><input type="checkbox" id="ccg-m-3d6" ${cfg.allow3d6 === true ? "checked" : ""}> 3d6 Classic</label>
-            <label><input type="checkbox" id="ccg-m-arr" ${cfg.allowStandardArray !== false ? "checked" : ""}> Standard Array</label>
-            <label><input type="checkbox" id="ccg-m-man" ${cfg.allowManualStats === true ? "checked" : ""}> Manual Free Entry</label>
-          </div>
-          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
-            <div><label class="aeris-field-label">Point Buy Budget</label><input type="number" id="ccg-pbbudget" value="${cfg.pointBuyBudget ?? 20}" min="5" max="60"></div>
-            <div><label class="aeris-field-label">PB Min / Max</label><div style="display:flex; gap:4px;"><input type="number" id="ccg-pbmin" value="${cfg.pointBuyMin ?? 7}" min="7" max="10"><input type="number" id="ccg-pbmax" value="${cfg.pointBuyMax ?? 18}" min="14" max="18"></div></div>
-            <div><label class="aeris-field-label">Max Stat Rerolls</label><input type="number" id="ccg-rerolls" value="${cfg.maxStatRerolls ?? 2}" min="0" max="10"></div>
-            <div><label class="aeris-field-label">Standard Array</label><input type="text" id="ccg-stdarr" value="${cfg.standardArrayCsv || "15, 14, 13, 12, 10, 8"}"></div>
-          </div>
-        </div>
-
-        <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">3. HP, Skills, Wealth &amp; Alignment Rules</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-bottom:8px; align-items:end;">
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
+            <div><label class="aeris-field-label">Min Starting Level</label><input type="number" data-cfg-int="minStartingLevel" value="${cfg.minStartingLevel ?? 1}" min="1" max="20"></div>
+            <div><label class="aeris-field-label">Max Starting Level</label><input type="number" data-cfg-int="maxStartingLevel" value="${cfg.maxStartingLevel ?? 1}" min="1" max="20"></div>
             <div>
-              <label class="aeris-field-label">HP After Level 1</label>
-              <select id="ccg-hprule">
+              <label class="aeris-field-label">HP Progression After Level 1</label>
+              <select data-cfg-str="hpRule" style="width:100%;">
                 <option value="max" ${cfg.hpRule === "max" ? "selected" : ""}>Max HD Every Level</option>
                 <option value="half_plus_one" ${cfg.hpRule === "half_plus_one" ? "selected" : ""}>Half HD + 1 (PFS)</option>
                 <option value="average" ${cfg.hpRule === "average" ? "selected" : ""}>Average (Rounded Up)</option>
                 <option value="rolled" ${cfg.hpRule === "rolled" ? "selected" : ""}>Rolled per Level</option>
               </select>
             </div>
-            <div>
-              <label class="aeris-field-label">Starting Gold Override (0 = Auto WBL)</label>
-              <input type="number" id="ccg-gold" value="${cfg.startingGoldOverride || 0}" min="0">
-            </div>
-            <label style="padding-bottom:5px;"><input type="checkbox" id="ccg-bgskills" ${cfg.enableBackgroundSkills ? "checked" : ""}> Background Skills (+2/lvl)</label>
           </div>
-          <div>
-            <label class="aeris-field-label">Allowed Alignments</label>
-            <div style="display:flex; gap:10px; flex-wrap:wrap;">
-              ${ALIGNMENTS.map(a => `<label><input type="checkbox" class="ccg-align-cb" value="${a.key}" ${cfg.allowedAlignments.includes(a.key) ? "checked" : ""}> ${a.key.toUpperCase()}</label>`).join("")}
+        </div>
+
+        <div class="aeris-card">
+          <div class="aeris-section-title" style="margin-bottom:8px;">Starting Wealth &amp; Additional Bonus Gold</div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
+            <div>
+              <label class="aeris-field-label">Starting Gold Override (0 = Auto PF1e WBL by Level)</label>
+              <input type="number" data-cfg-int="startingGoldOverride" value="${cfg.startingGoldOverride || 0}" min="0" step="10">
+              <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-top:3px;">Set &gt; 0 to replace standard WBL (e.g. 200 GP for all Level 1 characters).</div>
+            </div>
+            <div>
+              <label class="aeris-field-label">Additional Bonus Starting Gold (+GP)</label>
+              <input type="number" data-cfg-int="additionalStartingGold" value="${cfg.additionalStartingGold || 0}" min="0" step="10">
+              <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-top:3px;">Always added ON TOP of WBL or the override above (e.g. +100 GP stipend).</div>
             </div>
           </div>
         </div>
 
         <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">4. Custom "Welcome to the World" Presentation &amp; Slides</div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <label><input type="checkbox" id="ccg-wel-en" ${cfg.enableWelcomeScreen !== false ? "checked" : ""}> Show Welcome Screen After Character Creation</label>
-            <button type="button" id="ccg-preview-welcome-btn" class="aeris-btn-mini">👁️ Preview Welcome Screen</button>
+          <div class="aeris-section-title" style="margin-bottom:8px;">Allowed Alignments</div>
+          <div style="display:flex; gap:14px; flex-wrap:wrap;">
+            ${ALIGNMENTS.map(a => `
+              <label style="display:flex; align-items:center; gap:5px; cursor:pointer;">
+                <input type="checkbox" class="ccg-align-cb" value="${a.key}" ${(cfg.allowedAlignments || []).includes(a.key) ? "checked" : ""}>
+                ${a.label} (${a.key.toUpperCase()})
+              </label>
+            `).join("")}
           </div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-bottom:8px;">
-            <div><label class="aeris-field-label">World Title</label><input type="text" id="ccg-wel-title" value="${(cfg.welcomeTitle || "").replace(/"/g, "&quot;")}"></div>
-            <div><label class="aeris-field-label">Subtitle</label><input type="text" id="ccg-wel-sub" value="${(cfg.welcomeSubtitle || "").replace(/"/g, "&quot;")}"></div>
-            <div><label class="aeris-field-label">Main Banner Image URL</label><input type="text" id="ccg-wel-img" value="${(cfg.welcomeBannerImg || "").replace(/"/g, "&quot;")}" placeholder="e.g. worlds/.../banner.webp"></div>
+        </div>
+      `;
+    }
+
+    // ── TAB 2: RACES (CATEGORIES & INDIVIDUAL ALLOW/DISABLE) ──
+    else if (activeTab === "races") {
+      const term = (this.raceFilter || "").trim().toLowerCase();
+      const visibleRaces = term ? races.filter(r => r.name.toLowerCase().includes(term)) : races;
+      const disabledSet = new Set(cfg.disabledRaces || []);
+      const catLabels = { core: "Core", featured: "Featured", uncommon: "Uncommon/3PP" };
+
+      tabBody = `
+        <div class="aeris-card">
+          <div class="aeris-section-title" style="margin-bottom:8px;">Race Category Master Switches</div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+            <label><input type="checkbox" data-cfg-bool="allowCoreRaces" ${cfg.allowCoreRaces !== false ? "checked" : ""}> Allow Core Races (Human, Elf, Dwarf...)</label>
+            <label><input type="checkbox" data-cfg-bool="allowFeaturedRaces" ${cfg.allowFeaturedRaces !== false ? "checked" : ""}> Allow Featured Races (Aasimar, Tiefling, Goblin...)</label>
+            <label><input type="checkbox" data-cfg-bool="allowUncommonRaces" ${cfg.allowUncommonRaces !== false ? "checked" : ""}> Allow Uncommon / Exotic / 3PP Races</label>
           </div>
-          <div id="ccg-slides-container" style="display:flex; flex-direction:column; gap:8px;">
-            ${renderSlidesEditorHtml()}
+        </div>
+
+        <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="ccg-race-filter" value="${esc(this.raceFilter)}" placeholder="🔍 Search races to enable/disable individually..." style="flex:1; min-width:220px;">
+            <button type="button" id="ccg-races-enable-vis" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">✓ Enable Visible</button>
+            <button type="button" id="ccg-races-disable-vis" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">✕ Disable Visible</button>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; max-height:420px; overflow-y:auto; padding-right:4px;">
+            ${visibleRaces.map(r => {
+              const key = normalizeEntityKey(r.name);
+              const cat = classifyRaceCategory(r);
+              const catOff = (cat === "core" && cfg.allowCoreRaces === false)
+                || (cat === "featured" && cfg.allowFeaturedRaces === false)
+                || (cat === "uncommon" && cfg.allowUncommonRaces === false);
+              const isEnabled = !disabledSet.has(key);
+              return `
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 8px; border-radius:5px; background:#11141c; border:1px solid ${isEnabled && !catOff ? "var(--aeris-border)" : "rgba(242,108,108,0.45)"}; opacity:${catOff ? "0.45" : "1"}; cursor:pointer; font-size:0.84em;">
+                  <span style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    <input type="checkbox" class="ccg-race-cb" data-key="${esc(key)}" ${isEnabled ? "checked" : ""}>
+                    <span>${esc(r.name)}</span>
+                  </span>
+                  <span style="font-size:0.74em; color:var(--aeris-text-muted); flex-shrink:0;">${catLabels[cat]}</span>
+                </label>
+              `;
+            }).join("") || '<div class="aeris-empty-state">No races match your filter.</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    // ── TAB 3: CLASSES (CATEGORIES, SPELLCASTERS, PSYCHICS & INDIVIDUAL TOGGLES) ──
+    else if (activeTab === "classes") {
+      const term = (this.classFilter || "").trim().toLowerCase();
+      const visibleClasses = term ? classes.filter(c => c.name.toLowerCase().includes(term)) : classes;
+      const disabledSet = new Set(cfg.disabledClasses || []);
+
+      tabBody = `
+        <div class="aeris-card">
+          <div class="aeris-section-title" style="margin-bottom:8px;">Class Categories &amp; Spellcaster / Psychic Master Switches</div>
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
+            <label><input type="checkbox" data-cfg-bool="allowCoreClasses" ${cfg.allowCoreClasses !== false ? "checked" : ""}> Core Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowBaseClasses" ${cfg.allowBaseClasses !== false ? "checked" : ""}> Base / APG Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowHybridClasses" ${cfg.allowHybridClasses !== false ? "checked" : ""}> Hybrid / ACG Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowOccultClasses" ${cfg.allowOccultClasses !== false ? "checked" : ""}> Occult / Psychic Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowUnchainedClasses" ${cfg.allowUnchainedClasses !== false ? "checked" : ""}> Unchained Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowPrestigeClasses" ${cfg.allowPrestigeClasses !== false ? "checked" : ""}> Prestige Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allowNpcClasses" ${cfg.allowNpcClasses !== false ? "checked" : ""}> NPC Classes</label>
+            <label><input type="checkbox" data-cfg-bool="allow3ppClasses" ${cfg.allow3ppClasses !== false ? "checked" : ""}> 3rd-Party / Custom Pack Classes</label>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; padding-top:8px; border-top:1px solid var(--aeris-border);">
+            <label style="font-weight:700; color:var(--aeris-accent-strong);"><input type="checkbox" data-cfg-bool="allowSpellcasters" ${cfg.allowSpellcasters !== false ? "checked" : ""}> ✨ Allow ALL Spellcasters</label>
+            <label><input type="checkbox" data-cfg-bool="allowArcaneCasters" ${cfg.allowArcaneCasters !== false ? "checked" : ""}> Arcane Casters</label>
+            <label><input type="checkbox" data-cfg-bool="allowDivineCasters" ${cfg.allowDivineCasters !== false ? "checked" : ""}> Divine Casters</label>
+            <label><input type="checkbox" data-cfg-bool="allowPsychicCasters" ${cfg.allowPsychicCasters !== false ? "checked" : ""}> Psychic / Psionic Casters</label>
+          </div>
+        </div>
+
+        <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <input type="text" id="ccg-class-filter" value="${esc(this.classFilter)}" placeholder="🔍 Search classes to enable/disable individually..." style="flex:1; min-width:220px;">
+            <button type="button" id="ccg-classes-enable-vis" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">✓ Enable Visible</button>
+            <button type="button" id="ccg-classes-disable-vis" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">✕ Disable Visible</button>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; max-height:380px; overflow-y:auto; padding-right:4px;">
+            ${visibleClasses.map(c => {
+              const key = normalizeEntityKey(c.name);
+              const info = classifyClassEntry(c);
+              const allowedOverall = isClassAllowedByGm(c, cfg);
+              const isIndivEnabled = !disabledSet.has(key);
+              const catOff = isIndivEnabled && !allowedOverall;
+              const tag = [info.category.toUpperCase(), info.casterType !== "none" ? info.casterType : ""].filter(Boolean).join(" · ");
+              return `
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 8px; border-radius:5px; background:#11141c; border:1px solid ${allowedOverall ? "var(--aeris-border)" : "rgba(242,108,108,0.45)"}; opacity:${catOff ? "0.45" : "1"}; cursor:pointer; font-size:0.84em;">
+                  <span style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    <input type="checkbox" class="ccg-class-cb" data-key="${esc(key)}" ${isIndivEnabled ? "checked" : ""}>
+                    <span>${esc(c.name)}</span>
+                  </span>
+                  <span style="font-size:0.72em; color:var(--aeris-text-muted); flex-shrink:0;">${tag}</span>
+                </label>
+              `;
+            }).join("") || '<div class="aeris-empty-state">No classes match your filter.</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    // ── TAB 4: FEATS, TRAITS & FAVORED CLASS OPTIONS ──
+    else if (activeTab === "feats") {
+      const quickBans = ["Leadership", "Sacred Geometry", "Craft Construct", "Sacred Summons", "Noble Scion", "Create Demiplane"];
+      tabBody = `
+        <div class="aeris-card">
+          <div class="aeris-section-title" style="margin-bottom:8px;">Feat &amp; Trait Slots and Category Toggles</div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+            <div><label class="aeris-field-label">Bonus Starting Feats (House Rule)</label><input type="number" data-cfg-int="extraStartingFeats" value="${cfg.extraStartingFeats || 0}" min="0" max="5"></div>
+            <div><label class="aeris-field-label">Starting Character Traits Allowed</label><input type="number" data-cfg-int="startingTraitsCount" value="${cfg.startingTraitsCount ?? 2}" min="0" max="5"></div>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:8px;">
+            <label><input type="checkbox" data-cfg-bool="allowCombatFeats" ${cfg.allowCombatFeats !== false ? "checked" : ""}> Allow Combat Feats</label>
+            <label><input type="checkbox" data-cfg-bool="allowMetamagicFeats" ${cfg.allowMetamagicFeats !== false ? "checked" : ""}> Allow Metamagic Feats</label>
+            <label><input type="checkbox" data-cfg-bool="allowItemCreationFeats" ${cfg.allowItemCreationFeats !== false ? "checked" : ""}> Allow Item Creation Feats</label>
+            <label><input type="checkbox" data-cfg-bool="allowTeamworkFeats" ${cfg.allowTeamworkFeats !== false ? "checked" : ""}> Allow Teamwork Feats</label>
+            <label><input type="checkbox" data-cfg-bool="allow3ppFavoredClass" ${cfg.allow3ppFavoredClass !== false ? "checked" : ""}> Allow 3rd-Party (3PP) Favored Class Bonuses</label>
+            <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Player Feats &amp; Traits</label>
+          </div>
+        </div>
+
+        <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="aeris-section-title" style="margin-bottom:2px;">Banned Individual Feats (Comma or Newline Separated)</div>
+          <textarea data-cfg-str="bannedFeatsCsv" rows="4" placeholder="e.g. Leadership, Sacred Geometry, Craft Construct" style="width:100%; background:#11141c; color:var(--aeris-text); border:1px solid var(--aeris-border-strong); border-radius:5px; padding:8px;">${esc(cfg.bannedFeatsCsv || "")}</textarea>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span style="font-size:0.8em; color:var(--aeris-text-muted);">Quick-ban common house-rule bans:</span>
+            ${quickBans.map(fb => `<button type="button" class="ccg-quickban-btn aeris-btn-mini" data-feat="${esc(fb)}">+ ${esc(fb)}</button>`).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    // ── TAB 5: ABILITY SCORE ROLL RULES & REROLLS ──
+    else if (activeTab === "rolls") {
+      tabBody = `
+        <div class="aeris-card">
+          <div class="aeris-section-title" style="margin-bottom:8px;">Allowed Ability Score Generation Methods</div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:12px;">
+            <label><input type="checkbox" data-cfg-bool="allowPointBuy" ${cfg.allowPointBuy !== false ? "checked" : ""}> Point Buy</label>
+            <label><input type="checkbox" data-cfg-bool="allow4d6Drop" ${cfg.allow4d6Drop !== false ? "checked" : ""}> 4d6 Drop Lowest</label>
+            <label><input type="checkbox" data-cfg-bool="allow2d6Plus6" ${cfg.allow2d6Plus6 !== false ? "checked" : ""}> 2d6 + 6 (Heroic)</label>
+            <label><input type="checkbox" data-cfg-bool="allow3d6" ${cfg.allow3d6 === true ? "checked" : ""}> 3d6 (Classic)</label>
+            <label><input type="checkbox" data-cfg-bool="allowStandardArray" ${cfg.allowStandardArray !== false ? "checked" : ""}> Standard Array</label>
+            <label><input type="checkbox" data-cfg-bool="allowCustomRollFormula" ${cfg.allowCustomRollFormula === true ? "checked" : ""}> GM Custom Roll Formula</label>
+            <label><input type="checkbox" data-cfg-bool="allowManualStats" ${cfg.allowManualStats === true ? "checked" : ""}> Manual Free Entry</label>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+            <div>
+              <label class="aeris-field-label">Default Method for New Players</label>
+              <select data-cfg-str="defaultStatMethod" style="width:100%;">
+                <option value="point_buy" ${cfg.defaultStatMethod === "point_buy" ? "selected" : ""}>Point Buy</option>
+                <option value="roll_4d6_drop" ${cfg.defaultStatMethod === "roll_4d6_drop" ? "selected" : ""}>4d6 Drop Lowest</option>
+                <option value="roll_2d6_plus_6" ${cfg.defaultStatMethod === "roll_2d6_plus_6" ? "selected" : ""}>2d6 + 6 (Heroic)</option>
+                <option value="roll_3d6" ${cfg.defaultStatMethod === "roll_3d6" ? "selected" : ""}>3d6 (Classic)</option>
+                <option value="standard_array" ${cfg.defaultStatMethod === "standard_array" ? "selected" : ""}>Standard Array</option>
+                <option value="custom_roll" ${cfg.defaultStatMethod === "custom_roll" ? "selected" : ""}>GM Custom Roll Formula</option>
+                <option value="manual" ${cfg.defaultStatMethod === "manual" ? "selected" : ""}>Manual Entry</option>
+              </select>
+            </div>
+            <div>
+              <label class="aeris-field-label">GM Custom Roll Formula (rolled 6×)</label>
+              <input type="text" data-cfg-str="customRollFormula" value="${esc(cfg.customRollFormula || "4d6r1kh3")}" placeholder="e.g. 4d6r1kh3 or 5d6kh3">
+            </div>
+          </div>
+        </div>
+
+        <div class="aeris-card">
+          <div class="aeris-section-title" style="margin-bottom:8px;">Point Buy, Standard Array &amp; Reroll Rules</div>
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:10px;">
+            <div><label class="aeris-field-label">Point Buy Budget</label><input type="number" data-cfg-int="pointBuyBudget" value="${cfg.pointBuyBudget ?? 20}" min="5" max="60"></div>
+            <div><label class="aeris-field-label">Point Buy Min (1x)</label><input type="number" data-cfg-int="pointBuyMin" value="${cfg.pointBuyMin ?? 7}" min="7" max="10"></div>
+            <div><label class="aeris-field-label">Point Buy Max (1x)</label><input type="number" data-cfg-int="pointBuyMax" value="${cfg.pointBuyMax ?? 18}" min="14" max="18"></div>
+            <div><label class="aeris-field-label">Max Rerolls per Method</label><input type="number" data-cfg-int="maxStatRerolls" value="${cfg.maxStatRerolls ?? 2}" min="0" max="10"></div>
+          </div>
+          <div style="display:grid; grid-template-columns: 1.2fr 1fr; gap:10px; align-items:end;">
+            <div>
+              <label class="aeris-field-label">Standard Array (6 values, 1x — auto-scales ×10 in D200)</label>
+              <input type="text" data-cfg-str="standardArrayCsv" value="${esc(cfg.standardArrayCsv || "15, 14, 13, 12, 10, 8")}">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              <label><input type="checkbox" data-cfg-bool="rerollOnlyIfLow" ${cfg.rerollOnlyIfLow ? "checked" : ""}> Only Allow Reroll if Highest Stat ≤ Threshold (or total mod ≤ 0)</label>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:0.8em; color:var(--aeris-text-muted);">Threshold (1x):</span>
+                <input type="number" data-cfg-int="rerollMinHighestStat" value="${cfg.rerollMinHighestStat ?? 14}" min="10" max="17" style="width:76px;">
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ── TAB 6: WELCOME TO THE WORLD PRESENTATION & SLIDES ──
+    else {
+      const slides = cfg.welcomeSlides?.length ? cfg.welcomeSlides : DEFAULT_CREATOR_GM_CONFIG.welcomeSlides;
+      tabBody = `
+        <div class="aeris-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <label style="font-weight:700;"><input type="checkbox" data-cfg-bool="enableWelcomeScreen" ${cfg.enableWelcomeScreen !== false ? "checked" : ""}> Show Welcome Screen After Character Creation</label>
+            <button type="button" id="ccg-preview-welcome-btn" class="aeris-btn-mini" style="padding:6px 12px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">👁️ Preview Welcome Screen</button>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-bottom:10px;">
+            <div><label class="aeris-field-label">World Title</label><input type="text" data-cfg-str="welcomeTitle" value="${esc(cfg.welcomeTitle || "")}"></div>
+            <div><label class="aeris-field-label">Subtitle</label><input type="text" data-cfg-str="welcomeSubtitle" value="${esc(cfg.welcomeSubtitle || "")}"></div>
+            <div><label class="aeris-field-label">Main Banner Image URL</label><input type="text" data-cfg-str="welcomeBannerImg" value="${esc(cfg.welcomeBannerImg || "")}" placeholder="e.g. worlds/.../banner.webp"></div>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px;">
+            ${slides.map((sl, i) => `
+              <div class="aeris-card cc-gm-slide-card" data-idx="${i}" style="display:flex; flex-direction:column; gap:6px; background:#11141c;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong style="color:var(--aeris-accent-strong);">Slide ${i + 1}</strong>
+                  ${slides.length > 1 ? `<button type="button" class="cc-gm-del-slide aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">Remove</button>` : ""}
+                </div>
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                  <div><label class="aeris-field-label">Slide Title</label><input type="text" class="cc-gm-slide-title" data-idx="${i}" value="${esc(sl.title || "")}"></div>
+                  <div><label class="aeris-field-label">Slide Banner Image URL (Optional)</label><input type="text" class="cc-gm-slide-img" data-idx="${i}" value="${esc(sl.img || "")}" placeholder="Leave blank for main banner"></div>
+                </div>
+                <div>
+                  <label class="aeris-field-label">Slide Content (HTML or plain text)</label>
+                  <textarea class="cc-gm-slide-body" data-idx="${i}" rows="3" style="width:100%; background:#0c0f15; color:var(--aeris-text); border:1px solid var(--aeris-border-strong); border-radius:5px; padding:6px;">${sl.body || ""}</textarea>
+                </div>
+              </div>
+            `).join("")}
           </div>
           <button type="button" id="ccg-add-slide-btn" class="aeris-btn-mini" style="margin-top:8px;">+ Add Welcome Slide</button>
         </div>
-      </form>
-    `,
-    buttons: [
-      {
-        action: "save",
-        label: "Save Creator Rules & Welcome Slides",
-        default: true,
-        callback: async (event, button, dialog) => {
-          const el = dialog.element;
-          const ck = (s) => Boolean(el.querySelector(s)?.checked);
-          const ni = (s, d) => { const v = parseInt(el.querySelector(s)?.value, 10); return Number.isFinite(v) ? v : d; };
+      `;
+    }
 
-          const minLvl = Math.max(1, Math.min(20, ni("#ccg-minlvl", 1)));
-          const maxLvl = Math.max(minLvl, Math.min(20, ni("#ccg-maxlvl", minLvl)));
+    wrapper.innerHTML = `
+      <div style="display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--aeris-border); padding-bottom:8px;">
+        ${tabs.map(t => `
+          <button type="button" class="ccg-tab-btn aeris-tab-btn ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}" style="padding:7px 12px; font-size:0.84em;">${t.label}</button>
+        `).join("")}
+      </div>
 
-          const slidesOut = Array.from(el.querySelectorAll(".cc-gm-slide-card")).map(card => ({
-            title: card.querySelector(".cc-gm-slide-title")?.value?.trim() || "Welcome",
-            img: card.querySelector(".cc-gm-slide-img")?.value?.trim() || "",
-            body: card.querySelector(".cc-gm-slide-body")?.value || ""
-          }));
+      <div class="aeris-col-scroll" style="flex:1; display:flex; flex-direction:column; gap:10px; padding-right:4px;">
+        ${tabBody}
+      </div>
 
-          const allowedAligns = Array.from(el.querySelectorAll(".ccg-align-cb:checked")).map(cb => cb.value);
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:8px; border-top:1px solid var(--aeris-border);">
+        <button type="button" id="ccg-reset-defaults-btn" class="aeris-btn-mini" style="padding:8px 12px; color:var(--aeris-danger);">↺ Reset All to Defaults</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="ccg-cancel-btn" class="aeris-btn-mini" style="padding:8px 14px;">Cancel</button>
+          <button type="button" id="ccg-save-all-btn" class="aeris-btn-primary" style="padding:8px 20px;">💾 Save Character Creator Rules</button>
+        </div>
+      </div>
+    `;
+    return wrapper;
+  }
 
-          await game.settings.set(MODULE_ID, "characterCreatorConfig", {
-            ...cfg,
-            enabled: ck("#ccg-enabled"),
-            autoOpenForNewPlayers: ck("#ccg-autoopen"),
-            defaultD200Mode: ck("#ccg-d200def"),
-            allowPlayerModeToggle: ck("#ccg-modetoggle"),
-            minStartingLevel: minLvl,
-            maxStartingLevel: maxLvl,
-            allowMulticlassing: ck("#ccg-multi"),
-            allowCustomRace: ck("#ccg-crace"),
-            allowCustomClass: ck("#ccg-cclass"),
-            allowCustomFeats: ck("#ccg-cfeat"),
-            allowPointBuy: ck("#ccg-m-pb"),
-            allow4d6Drop: ck("#ccg-m-4d6"),
-            allow2d6Plus6: ck("#ccg-m-2d6"),
-            allow3d6: ck("#ccg-m-3d6"),
-            allowStandardArray: ck("#ccg-m-arr"),
-            allowManualStats: ck("#ccg-m-man"),
-            pointBuyBudget: ni("#ccg-pbbudget", 20),
-            pointBuyMin: ni("#ccg-pbmin", 7),
-            pointBuyMax: ni("#ccg-pbmax", 18),
-            maxStatRerolls: ni("#ccg-rerolls", 2),
-            standardArrayCsv: el.querySelector("#ccg-stdarr")?.value?.trim() || "15, 14, 13, 12, 10, 8",
-            hpRule: el.querySelector("#ccg-hprule")?.value || "max",
-            startingGoldOverride: ni("#ccg-gold", 0),
-            enableBackgroundSkills: ck("#ccg-bgskills"),
-            extraStartingFeats: ni("#ccg-xfeats", 0),
-            startingTraitsCount: ni("#ccg-traits", 2),
-            allowedAlignments: allowedAligns.length ? allowedAligns : ["ng"],
-            enableWelcomeScreen: ck("#ccg-wel-en"),
-            welcomeTitle: el.querySelector("#ccg-wel-title")?.value?.trim() || "Welcome to the Realm",
-            welcomeSubtitle: el.querySelector("#ccg-wel-sub")?.value?.trim() || "",
-            welcomeBannerImg: el.querySelector("#ccg-wel-img")?.value?.trim() || "",
-            welcomeSlides: slidesOut.length ? slidesOut : DEFAULT_CREATOR_GM_CONFIG.welcomeSlides
-          });
+  _replaceHTML(result, content) {
+    const activeEl = document.activeElement;
+    if (activeEl && content.contains(activeEl) && activeEl.id) {
+      this._restoreFocusId = activeEl.id;
+      this._restoreSelectionStart = typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+    } else {
+      this._restoreFocusId = null;
+    }
+    content.replaceChildren(result);
+  }
 
-          ui.notifications.info("Saved Character Creator Rules & Welcome Presentation!");
-          if (typeof onSaveCallback === "function") onSaveCallback();
+  _onRender() {
+    const root = this.element;
+    if (!root || !game.user.isGM) return;
+
+    if (this._restoreFocusId) {
+      const target = root.querySelector(`#${CSS.escape(this._restoreFocusId)}`);
+      if (target && typeof target.focus === "function") {
+        target.focus();
+        if (this._restoreSelectionStart !== null && typeof target.setSelectionRange === "function") {
+          try { target.setSelectionRange(this._restoreSelectionStart, this._restoreSelectionStart); } catch (e) {}
         }
       }
-    ]
-  });
+      this._restoreFocusId = null;
+    }
 
-  gmCreatorDialog.addEventListener("render", () => {
-    const el = gmCreatorDialog.element;
-    if (!el) return;
-
-    const syncSlidesFromDom = () => {
-      workingSlides = Array.from(el.querySelectorAll(".cc-gm-slide-card")).map(card => ({
-        title: card.querySelector(".cc-gm-slide-title")?.value || "",
-        img: card.querySelector(".cc-gm-slide-img")?.value || "",
-        body: card.querySelector(".cc-gm-slide-body")?.value || ""
-      }));
-    };
-
-    const rebindSlides = () => {
-      const container = el.querySelector("#ccg-slides-container");
-      if (!container) return;
-      container.innerHTML = renderSlidesEditorHtml();
-      container.querySelectorAll(".cc-gm-del-slide").forEach(btn => {
-        btn.addEventListener("click", () => {
-          syncSlidesFromDom();
-          workingSlides.splice(Number(btn.dataset.idx), 1);
-          rebindSlides();
-        });
+    // Tab switching
+    root.querySelectorAll(".ccg-tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.activeTab = btn.dataset.tab;
+        this.render();
       });
-    };
-
-    el.querySelector("#ccg-add-slide-btn")?.addEventListener("click", () => {
-      syncSlidesFromDom();
-      workingSlides.push({ title: `Slide ${workingSlides.length + 1}`, img: "", body: "<p>Write your world lore or onboarding instructions here...</p>" });
-      rebindSlides();
     });
 
-    el.querySelector("#ccg-preview-welcome-btn")?.addEventListener("click", () => {
-      new WorldWelcomeApp(null).render({ force: true });
+    // Generic bound config fields
+    root.querySelectorAll("[data-cfg-bool]").forEach(cb => {
+      cb.addEventListener("change", () => {
+        this.cfg[cb.dataset.cfgBool] = cb.checked;
+        if (["races", "classes"].includes(this.activeTab)) this.render();
+      });
+    });
+    root.querySelectorAll("[data-cfg-int]").forEach(inp => {
+      inp.addEventListener("change", () => {
+        const v = parseInt(inp.value, 10);
+        if (Number.isFinite(v)) this.cfg[inp.dataset.cfgInt] = v;
+      });
+    });
+    root.querySelectorAll("[data-cfg-str]").forEach(inp => {
+      const ev = inp.tagName === "SELECT" ? "change" : "input";
+      inp.addEventListener(ev, () => {
+        this.cfg[inp.dataset.cfgStr] = inp.value;
+      });
     });
 
-    el.querySelectorAll(".cc-approve-sub-btn").forEach(btn => {
+    // Alignments
+    root.querySelectorAll(".ccg-align-cb").forEach(cb => {
+      cb.addEventListener("change", () => {
+        const checked = Array.from(root.querySelectorAll(".ccg-align-cb:checked")).map(x => x.value);
+        this.cfg.allowedAlignments = checked.length ? checked : ["ng"];
+      });
+    });
+
+    // Races filter & individual toggles
+    root.querySelector("#ccg-race-filter")?.addEventListener("input", e => {
+      this.raceFilter = e.target.value;
+      this.render();
+    });
+    root.querySelectorAll(".ccg-race-cb").forEach(cb => {
+      cb.addEventListener("change", () => {
+        const key = cb.dataset.key;
+        const set = new Set(this.cfg.disabledRaces || []);
+        if (cb.checked) set.delete(key);
+        else set.add(key);
+        this.cfg.disabledRaces = Array.from(set);
+        this.render();
+      });
+    });
+    root.querySelector("#ccg-races-enable-vis")?.addEventListener("click", () => {
+      const set = new Set(this.cfg.disabledRaces || []);
+      root.querySelectorAll(".ccg-race-cb").forEach(cb => set.delete(cb.dataset.key));
+      this.cfg.disabledRaces = Array.from(set);
+      this.render();
+    });
+    root.querySelector("#ccg-races-disable-vis")?.addEventListener("click", () => {
+      const set = new Set(this.cfg.disabledRaces || []);
+      root.querySelectorAll(".ccg-race-cb").forEach(cb => set.add(cb.dataset.key));
+      this.cfg.disabledRaces = Array.from(set);
+      this.render();
+    });
+
+    // Classes filter & individual toggles
+    root.querySelector("#ccg-class-filter")?.addEventListener("input", e => {
+      this.classFilter = e.target.value;
+      this.render();
+    });
+    root.querySelectorAll(".ccg-class-cb").forEach(cb => {
+      cb.addEventListener("change", () => {
+        const key = cb.dataset.key;
+        const set = new Set(this.cfg.disabledClasses || []);
+        if (cb.checked) set.delete(key);
+        else set.add(key);
+        this.cfg.disabledClasses = Array.from(set);
+        this.render();
+      });
+    });
+    root.querySelector("#ccg-classes-enable-vis")?.addEventListener("click", () => {
+      const set = new Set(this.cfg.disabledClasses || []);
+      root.querySelectorAll(".ccg-class-cb").forEach(cb => set.delete(cb.dataset.key));
+      this.cfg.disabledClasses = Array.from(set);
+      this.render();
+    });
+    root.querySelector("#ccg-classes-disable-vis")?.addEventListener("click", () => {
+      const set = new Set(this.cfg.disabledClasses || []);
+      root.querySelectorAll(".ccg-class-cb").forEach(cb => set.add(cb.dataset.key));
+      this.cfg.disabledClasses = Array.from(set);
+      this.render();
+    });
+
+    // Feats quick-ban chips
+    root.querySelectorAll(".ccg-quickban-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const name = btn.dataset.feat;
+        const list = String(this.cfg.bannedFeatsCsv || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean);
+        if (!list.some(x => x.toLowerCase() === name.toLowerCase())) {
+          list.push(name);
+          this.cfg.bannedFeatsCsv = list.join(", ");
+          this.render();
+        }
+      });
+    });
+
+    // Welcome Slides live bindings
+    root.querySelectorAll(".cc-gm-slide-title").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const sl = this.cfg.welcomeSlides?.[Number(inp.dataset.idx)];
+        if (sl) sl.title = inp.value;
+      });
+    });
+    root.querySelectorAll(".cc-gm-slide-img").forEach(inp => {
+      inp.addEventListener("input", () => {
+        const sl = this.cfg.welcomeSlides?.[Number(inp.dataset.idx)];
+        if (sl) sl.img = inp.value;
+      });
+    });
+    root.querySelectorAll(".cc-gm-slide-body").forEach(ta => {
+      ta.addEventListener("input", () => {
+        const sl = this.cfg.welcomeSlides?.[Number(ta.dataset.idx)];
+        if (sl) sl.body = ta.value;
+      });
+    });
+    root.querySelector("#ccg-add-slide-btn")?.addEventListener("click", () => {
+      this.cfg.welcomeSlides = this.cfg.welcomeSlides || [];
+      this.cfg.welcomeSlides.push({
+        title: `Slide ${this.cfg.welcomeSlides.length + 1}`,
+        img: "",
+        body: "<p>Write your world lore or onboarding instructions here...</p>"
+      });
+      this.render();
+    });
+    root.querySelectorAll(".cc-gm-del-slide").forEach(btn => {
+      btn.addEventListener("click", () => {
+        this.cfg.welcomeSlides.splice(Number(btn.dataset.idx), 1);
+        this.render();
+      });
+    });
+    root.querySelector("#ccg-preview-welcome-btn")?.addEventListener("click", () => {
+      new WorldWelcomeApp(null, { previewConfig: foundry.utils.deepClone(this.cfg) }).render({ force: true });
+    });
+
+    // Offline Pending Submissions approval
+    root.querySelectorAll(".cc-approve-sub-btn").forEach(btn => {
       btn.addEventListener("click", async () => {
         const uid = btn.dataset.uid;
         const u = game.users.get(uid);
@@ -2726,7 +3361,7 @@ export function openCharacterCreatorGmSettings(onSaveCallback = null) {
         try {
           const actor = await finalizeActorCreationFromPayload(sub.payload, uid);
           ui.notifications.info(`Approved & created "${actor.name}" for ${u.name}!`);
-          btn.textContent = "✔️ Created";
+          this.render();
         } catch (err) {
           ui.notifications.error(`Failed: ${err.message}`);
           btn.disabled = false;
@@ -2734,8 +3369,37 @@ export function openCharacterCreatorGmSettings(onSaveCallback = null) {
       });
     });
 
-    rebindSlides();
-  });
+    // Footer buttons
+    root.querySelector("#ccg-cancel-btn")?.addEventListener("click", () => this.close());
+    root.querySelector("#ccg-reset-defaults-btn")?.addEventListener("click", async () => {
+      const ok = await DialogV2.confirm({
+        window: { title: "Reset Character Creator Rules?" },
+        content: "<p>Reset all Character Creator rules, race/class restrictions, roll limits, and welcome slides back to defaults?</p>"
+      });
+      if (!ok) return;
+      this.cfg = foundry.utils.deepClone(DEFAULT_CREATOR_GM_CONFIG);
+      this.render();
+    });
+    root.querySelector("#ccg-save-all-btn")?.addEventListener("click", async () => {
+      const minLvl = Math.max(1, Math.min(20, Number(this.cfg.minStartingLevel || 1)));
+      const maxLvl = Math.max(minLvl, Math.min(20, Number(this.cfg.maxStartingLevel || minLvl)));
+      this.cfg.minStartingLevel = minLvl;
+      this.cfg.maxStartingLevel = maxLvl;
+      this.cfg.additionalStartingGold = Math.max(0, Number(this.cfg.additionalStartingGold || 0));
+      this.cfg.startingGoldOverride = Math.max(0, Number(this.cfg.startingGoldOverride || 0));
+      if (!Array.isArray(this.cfg.welcomeSlides) || !this.cfg.welcomeSlides.length) {
+        this.cfg.welcomeSlides = foundry.utils.deepClone(DEFAULT_CREATOR_GM_CONFIG.welcomeSlides);
+      }
 
-  gmCreatorDialog.render({ force: true });
+      await game.settings.set(MODULE_ID, "characterCreatorConfig", foundry.utils.deepClone(this.cfg));
+      ui.notifications.info("💾 Saved Character Creator Rules & Welcome Presentation!");
+      if (typeof this.onSaveCallback === "function") this.onSaveCallback();
+      await this.close();
+    });
+  }
+}
+
+export function openCharacterCreatorGmSettings(onSaveCallback = null) {
+  if (!game.user.isGM) return ui.notifications.warn("Only the GM can configure Character Creator rules.");
+  new CharacterCreatorGmRulesApp({ onSaveCallback }).render({ force: true });
 }

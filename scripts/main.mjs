@@ -8,6 +8,7 @@ import {
   DEFAULT_CREATOR_GM_CONFIG,
   getCreatorGmConfig,
   CharacterCreatorApp,
+  CharacterCreatorGmRulesApp,
   WorldWelcomeApp,
   openCharacterCreatorGmSettings,
   initCharacterCreatorSocket
@@ -344,6 +345,15 @@ Hooks.once("init", () => {
     config: false,
     type: Object,
     default: DEFAULT_CREATOR_GM_CONFIG
+  });
+
+  game.settings.registerMenu(MODULE_ID, "characterCreatorRulesMenu", {
+    name: "Character Creator: GM Rules & Welcome Screen",
+    label: "Open GM Creator Rules",
+    hint: "GM-only control center to enable/disable races, classes, class categories (Occult/Psychics, Spellcasters, 3PP), banned feats, stat roll rules & rerolls, additional starting gold, and Welcome slides.",
+    icon: "fas fa-hat-wizard",
+    type: CharacterCreatorGmRulesApp,
+    restricted: true
   });
 
   apply10xConfig();
