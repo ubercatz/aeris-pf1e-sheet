@@ -6,10 +6,17 @@
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
 import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
 import {
+  DEFAULT_WORKSHOP_GM_CONFIG,
+  getWorkshopGmConfig,
+  PF1E_CRAFTING_ABILITY_RULES,
   WORKBENCH_STATION_RULES,
   evaluateActorTradeTool,
   buildToolBlueprintsForDiscipline,
   evaluateActorCraftingAbilities,
+  isMagicOrWondrousItem,
+  classifyWondrousCategory,
+  doesWondrousFitCraftDiscipline,
+  evaluateActorWondrousPrereq,
   checkCraftingStationProximity,
   tagSelectedPlaceableAsStation,
   ensureArtisanToolsCompendium
@@ -228,6 +235,14 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     this.isRushedMagic = false;
     this.applyLimitBreak = false;
 
+    this.wondrousItems = [];
+    this.selectedWondrousItem = null;
+    this.wondrousCategory = "all";
+    this.wondrousSearchTerm = "";
+    this.wondrousOnlyCraftable = false;
+    this.wondrousRushed = false;
+    this.wondrousMissingPrereqs = 0;
+
     this.selectedRepairItem = null;
     this.waiveRepairMaterials = false;
   }
@@ -285,16 +300,141 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   }
 
   _getRequiredToolTierForRecipe(item, isMasterwork = false) {
+    const gmConfig = getWorkshopGmConfig();
     if (!item) return "standard";
     if (item.isRefiningRecipe) return "none";
     if (item.isToolBlueprint) return item.requiredToolTier || "none";
+    if (gmConfig.enforceTieredTools === false) return "standard";
     return isMasterwork ? "masterwork" : "standard";
   }
 
   _getRequiredMagicToolTier(totalEquivalentBonus = 1) {
+    const gmConfig = getWorkshopGmConfig();
+    if (gmConfig.enforceTieredTools === false) return "standard";
     if (totalEquivalentBonus >= 6) return "magic";
     if (totalEquivalentBonus >= 3) return "masterwork";
     return "standard";
+  }
+
+  _computeWondrousMetrics(item, { rushed = false, missingPrereqs = 0 } = {}) {
+    const gmConfig = getWorkshopGmConfig();
+    const priceGp = Math.max(10, getItemPrice(item) || 100);
+    const rawCl = Number(item?.system?.cl || 0);
+    const estCl = rawCl > 0 ? rawCl : Math.max(1, Math.min(20, Math.ceil(Math.sqrt(priceGp / 100))));
+    const baseDc = gmConfig.wondrousBaseDc ?? 150;
+    const clStep = gmConfig.wondrousClStep ?? 10;
+    const rushDc = rushed ? (gmConfig.magicRushedDc ?? 50) : 0;
+    const prereqDc = Math.max(0, Number(missingPrereqs) || 0) * (gmConfig.wondrousMissingPrereqDc ?? 50);
+    return {
+      cl: estCl,
+      priceGp,
+      dc: baseDc + (estCl * clStep) + rushDc + prereqDc,
+      baseDc,
+      rushDc,
+      prereqDc,
+      category: classifyWondrousCategory(item)
+    };
+  }
+
+  _calculateWondrousIngredients(item, invSnapshot = null) {
+    const inventory = invSnapshot || this._getCraftInventorySnapshot();
+    const priceGp = Math.max(10, getItemPrice(item) || 100);
+    const cat = classifyWondrousCategory(item);
+    const slot = String(item?.system?.slot || "").toLowerCase();
+    const name = String(item?.name || "").toLowerCase();
+
+    const residueQty = Math.max(1, Math.min(20, Math.ceil(Math.sqrt(priceGp / 250))));
+    const reqs = [
+      {
+        label: "Arcane Residue",
+        pattern: /(arcane residue|enchanting dust|arcane dust)/i,
+        qty: residueQty,
+        unitWeight: 0.1
+      }
+    ];
+
+    if (cat === "potion") {
+      reqs.push({
+        label: "Alchemical Reagents / Glass Vial",
+        pattern: /(reagent|extract|herb|vial|flask|glass|solvent|salt)/i,
+        qty: 1,
+        unitWeight: 0.2
+      });
+    } else if (cat === "scroll") {
+      reqs.push({
+        label: "Parchment / Arcane Ink",
+        pattern: /(parchment|paper|vellum|ink|quill|reagent|extract)/i,
+        qty: 1,
+        unitWeight: 0.1
+      });
+    } else if (cat === "ring" || ["neck", "eyes"].includes(slot) || /\b(ring|amulet|necklace|crown|circlet|gem|crystal|ioun|pearl|rod|lens|mirror)\b/i.test(name)) {
+      reqs.push({
+        label: "Refined Metal / Gem Setting",
+        pattern: /(metal|steel|iron|silver|gold|mithral|ingot|gem|ruby|sapphire|emerald|diamond|quartz|crystal|opal)/i,
+        qty: 1,
+        unitWeight: 0.5
+      });
+    } else if (["feet", "hands", "belt", "wrists"].includes(slot) || /\b(boot|glove|gauntlet|belt|bracer|bag|haversack|pack|pouch|quiver)\b/i.test(name)) {
+      reqs.push({
+        label: "Treated Leather / Hide",
+        pattern: /(leather|hide|pelt|skin|scale)/i,
+        qty: 1,
+        unitWeight: 1.0
+      });
+    } else if (["body", "chest", "shoulders", "head", "headband"].includes(slot) || /\b(cloak|robe|mantle|hat|headband|vest|carpet|scarf|mask)\b/i.test(name)) {
+      reqs.push({
+        label: "Fine Cloth / Treated Leather",
+        pattern: /(cloth|silk|linen|wool|velvet|canvas|thread|leather|hide)/i,
+        qty: 1,
+        unitWeight: 0.5
+      });
+    } else {
+      reqs.push({
+        label: "Artisan Base Stock (Metal / Timber / Crystal)",
+        pattern: /(steel|iron|metal|ingot|wood|timber|leather|crystal|quartz|glass|gem|reagent)/i,
+        qty: 1,
+        unitWeight: 1.0
+      });
+    }
+
+    const resolved = reqs.map(req => {
+      const matchingItems = inventory.filter(invItem => req.pattern.test(invItem.name));
+      const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
+      return {
+        ...req,
+        available: totalAvailable,
+        satisfied: totalAvailable >= req.qty,
+        matchingItemIds: matchingItems.map(m => m.id)
+      };
+    });
+
+    return {
+      list: resolved,
+      allSatisfied: resolved.every(r => r.satisfied)
+    };
+  }
+
+  async _loadWondrousCompendiumItems() {
+    const savedPacksMap = getSafeSetting("craftCompendiums", {});
+    const packKeys = savedPacksMap.wondrous?.length ? savedPacksMap.wondrous : null;
+    const targetPacks = CompendiumCache.resolvePacks(packKeys, (p) => {
+      const hay = `${p.collection} ${p.metadata.label}`.toLowerCase();
+      return /(item|magic|wondrous|equipment|consumable|loot|treasure|potion|scroll|ring|rod|wand|staff)/i.test(hay)
+        && !/(race|feat|spell|class|buff|template|trait|skill|monster|weapon|armor|shield)/i.test(hay);
+    });
+
+    return CompendiumCache.getFilteredItems(
+      "workshop:wondrous:all",
+      targetPacks,
+      (entry) => isMagicOrWondrousItem(entry),
+      (entry) => {
+        const metrics = this._computeWondrousMetrics(entry);
+        entry.computedDc = metrics.dc;
+        entry.wondrousCategory = metrics.category;
+        entry.wondrousCl = metrics.cl;
+        return entry;
+      }
+    );
   }
 
   _getAvailableCraftDisciplines() {
@@ -648,6 +788,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       };
     }
 
+    if (baseItem.isWondrousCrossover || isMagicOrWondrousItem(baseItem)) {
+      return this._calculateWondrousIngredients(baseItem, inventory);
+    }
+
     if (baseItem.isToolBlueprint) {
       const resolved = (baseItem.toolIngredients || []).map(req => {
         const matchingItems = inventory.filter(invItem => req.pattern.test(invItem.name));
@@ -810,28 +954,50 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     return { list: resolved, allSatisfied, residueNeeded };
   }
 
-  async _loadCompendiumItemsForDiscipline(disciplineType) {
+  async _loadCompendiumItemsForDiscipline(disciplineType, actorRank = 0) {
+    const gmConfig = getWorkshopGmConfig();
+    const allowWondrousCrossover = gmConfig.enableWondrousCrafting !== false
+      && disciplineType !== "general"
+      && actorRank >= (gmConfig.wondrousCrossoverMinRank ?? 50);
+
     const savedPacksMap = getSafeSetting("craftCompendiums", {});
-    const packKeys = savedPacksMap[disciplineType] || SMART_DISCIPLINE_CATEGORIES[disciplineType]?.packs;
+    const defaultPacks = SMART_DISCIPLINE_CATEGORIES[disciplineType]?.packs || [];
+    const packKeys = savedPacksMap[disciplineType]?.length
+      ? savedPacksMap[disciplineType]
+      : (allowWondrousCrossover ? Array.from(new Set([...defaultPacks, "pf1.items"])) : defaultPacks);
 
     const targetPacks = CompendiumCache.resolvePacks(packKeys, (p) => {
-      if (["weapon", "bow", "firearm"].includes(disciplineType)) {
+      if (!allowWondrousCrossover && ["weapon", "bow", "firearm"].includes(disciplineType)) {
         return p.collection.includes("weapon") || p.metadata.label.toLowerCase().includes("weapon");
       }
-      if (disciplineType === "armor") {
+      if (!allowWondrousCrossover && disciplineType === "armor") {
         return p.collection.includes("armor") || p.metadata.label.toLowerCase().includes("armor");
       }
       const hay = `${p.collection} ${p.metadata.label}`.toLowerCase();
-      return /(weapon|armor|shield|equipment|item|consumable|loot|gear|alchemy|poison|ammo)/i.test(hay)
-        && !/(race|feat|spell|class|buff|template|trait|skill)/i.test(hay);
+      return /(weapon|armor|shield|equipment|item|consumable|loot|gear|alchemy|poison|ammo|magic|wondrous)/i.test(hay)
+        && !/(race|feat|spell|class|buff|template|trait|skill|monster)/i.test(hay);
     });
 
     return CompendiumCache.getFilteredItems(
-      `workshop:${disciplineType}`,
+      `workshop:${disciplineType}:${allowWondrousCrossover ? "w1" : "w0"}`,
       targetPacks,
-      (entry) => this._filterItemByDiscipline(entry, disciplineType),
       (entry) => {
-        entry.computedDc = this._computeItemCraftMetrics(entry).dc;
+        if (isMagicOrWondrousItem(entry)) {
+          return allowWondrousCrossover && doesWondrousFitCraftDiscipline(entry, disciplineType);
+        }
+        return this._filterItemByDiscipline(entry, disciplineType);
+      },
+      (entry) => {
+        if (isMagicOrWondrousItem(entry)) {
+          const wm = this._computeWondrousMetrics(entry);
+          entry.isWondrousCrossover = true;
+          entry.computedDc = wm.dc;
+          entry.wondrousCl = wm.cl;
+          entry.wondrousCategory = wm.category;
+        } else {
+          entry.isWondrousCrossover = false;
+          entry.computedDc = this._computeItemCraftMetrics(entry).dc;
+        }
         return entry;
       }
     );
@@ -1001,11 +1167,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
     const currentDiscipline = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
 
+    const gmConfig = getWorkshopGmConfig();
     const magicPrereqs = this._checkMagicCraftPrerequisites();
     const limitBreakInfo = this._getLimitBreakAvailability();
-    const buffInfo = this._getActorBuffModifiers(this.activeTab === "magic" ? "magic" : currentDiscipline.type);
+    const buffTrade = (this.activeTab === "magic" || this.activeTab === "wondrous") ? "magic" : currentDiscipline.type;
+    const buffInfo = this._getActorBuffModifiers(buffTrade);
     const suppliesGrid = this._getInventorySuppliesGrid();
-    const gmConfig = getSafeSetting("workshopGmConfig", {});
     const requireTradeTools = getSafeSetting("requireTradeTools", true) !== false;
     const requiredToolTier = this._getRequiredToolTierForRecipe(this.selectedBaseItem, this.isMasterwork);
     const toolTradeTarget = this.selectedBaseItem?.isToolBlueprint
@@ -1014,6 +1181,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const toolInfo = evaluateActorTradeTool(this.actor, toolTradeTarget, requiredToolTier);
     const stationInfo = checkCraftingStationProximity(this.actor, currentDiscipline.type);
     const magicStationInfo = checkCraftingStationProximity(this.actor, "magic");
+    const spellcraftSkill = this._getSpellcraftSkill();
 
     const magicBaseDc = gmConfig.magicBaseDc ?? 220;
     const magicLinear = gmConfig.magicLinear ?? 15;
@@ -1027,7 +1195,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     let combinedItems = [];
     if (this.activeTab === "bench") {
-      this.compendiumItems = await this._loadCompendiumItemsForDiscipline(currentDiscipline.type);
+      this.compendiumItems = await this._loadCompendiumItemsForDiscipline(currentDiscipline.type, currentDiscipline.rank);
 
       const availableTools = buildToolBlueprintsForDiscipline(currentDiscipline.type, currentDiscipline.rank);
       const availableRefining = REFINING_RECIPES.filter(r => currentDiscipline.rank >= r.minRanks).map(r => ({
@@ -1050,6 +1218,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       combinedItems = [...availableTools, ...availableRefining, ...this.compendiumItems];
     }
     this.combinedItems = combinedItems;
+
+    let wondrousItems = [];
+    if (this.activeTab === "wondrous") {
+      wondrousItems = await this._loadWondrousCompendiumItems();
+    }
+    this.wondrousItems = wondrousItems;
+
+    let wondrousMetrics = null;
+    let wondrousIngredients = { list: [], allSatisfied: false };
+    let wondrousPrereq = null;
+    if (this.selectedWondrousItem) {
+      wondrousMetrics = this._computeWondrousMetrics(this.selectedWondrousItem, {
+        rushed: this.wondrousRushed,
+        missingPrereqs: this.wondrousMissingPrereqs
+      });
+      wondrousIngredients = this._calculateWondrousIngredients(this.selectedWondrousItem);
+      wondrousPrereq = evaluateActorWondrousPrereq(this.actor, this.selectedWondrousItem);
+    }
 
     const validMaterials = this._getValidMaterialsForItem(this.selectedBaseItem);
     if (!validMaterials[this.selectedMaterial]) {
@@ -1113,17 +1299,33 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     };
 
     const compoundingMagicDc = magicBaseDc + (magicLinear * totalEquivalentBonus) + (magicQuad * Math.pow(totalEquivalentBonus, 2)) + (this.isRushedMagic ? rushedPenalty : 0);
-    const baseItemMetrics = this.selectedBaseItem ? this._computeItemCraftMetrics(this.selectedBaseItem) : { dc: 150, costMult: 1.0 };
+    const isSelectedBaseWondrous = Boolean(this.selectedBaseItem && (this.selectedBaseItem.isWondrousCrossover || isMagicOrWondrousItem(this.selectedBaseItem)));
+    const baseItemMetrics = this.selectedBaseItem
+      ? (isSelectedBaseWondrous ? this._computeWondrousMetrics(this.selectedBaseItem) : this._computeItemCraftMetrics(this.selectedBaseItem))
+      : { dc: 150, costMult: 1.0 };
 
     return {
       actor: this.actor,
       isGM: game.user.isGM,
+      gmConfig,
       activeTab: this.activeTab,
       disciplines,
       selectedDiscipline: this.selectedDiscipline,
       currentDiscipline,
+      spellcraftSkill,
       items: combinedItems,
       selectedBaseItem: this.selectedBaseItem,
+      isSelectedBaseWondrous,
+      wondrousItems,
+      selectedWondrousItem: this.selectedWondrousItem,
+      wondrousCategory: this.wondrousCategory,
+      wondrousSearchTerm: this.wondrousSearchTerm,
+      wondrousOnlyCraftable: this.wondrousOnlyCraftable,
+      wondrousRushed: this.wondrousRushed,
+      wondrousMissingPrereqs: this.wondrousMissingPrereqs,
+      wondrousMetrics,
+      wondrousIngredients,
+      wondrousPrereq,
       selectedMaterial: this.selectedMaterial,
       isMasterwork: this.isMasterwork,
       validMaterials,
@@ -1227,12 +1429,13 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const selectedId = this.selectedBaseItem?._id;
     mountWindowedList(listEl, filtered, (i) => {
       const ready = hasMaterialsFor(i);
+      const isWondrousCross = Boolean(i.isWondrousCrossover);
       return `
-        <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" data-tool="${i.isToolBlueprint ? "true" : "false"}">
+        <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" data-tool="${i.isToolBlueprint ? "true" : "false"}" data-wondrous="${isWondrousCross ? "true" : "false"}">
           <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" />
           <div class="aeris-row-main">
             <span class="aeris-row-title">${i.name}</span>
-            <span class="aeris-row-sub">DC ${i.computedDc || 150}${i.isToolBlueprint ? ` · ${i.toolTier === "magic" ? "Runeforged Tool" : i.toolTier === "masterwork" ? "MW Tool" : "Base Tool"}` : ""}${ready ? ' · <span style="color:var(--aeris-success); font-weight:700;">✓ Ready</span>' : ""}</span>
+            <span class="aeris-row-sub">DC ${i.computedDc || 150}${i.isToolBlueprint ? ` · ${i.toolTier === "magic" ? "Runeforged Tool" : i.toolTier === "masterwork" ? "MW Tool" : "Base Tool"}` : isWondrousCross ? ' · <span style="color:var(--aeris-magic); font-weight:700;">✨ Wondrous</span>' : ""}${ready ? ' · <span style="color:var(--aeris-success); font-weight:700;">✓ Ready</span>' : ""}</span>
           </div>
           <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
         </div>
@@ -1243,6 +1446,60 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       emptyHtml: this.onlyCraftable
         ? `<div class="aeris-empty-state">No blueprints match your current inventory materials. Try switching material, unchecking Masterwork, or disabling "Have Materials Only".</div>`
         : `<div class="aeris-empty-state">No matching blueprints. Use ⚙️ Settings to configure source compendiums.</div>`
+    });
+  }
+
+  _renderWondrousList(root) {
+    const listEl = root?.querySelector("#workshop-wondrous-list");
+    if (!listEl) return;
+    const countEl = root.querySelector("#workshop-wondrous-count");
+    const term = (this.wondrousSearchTerm || "").trim().toLowerCase();
+    const invSnapshot = this._getCraftInventorySnapshot();
+
+    const readinessMap = new Map();
+    const hasMatsFor = (entry) => {
+      const key = `${entry._packCollection || "w"}:${entry._id}`;
+      if (readinessMap.has(key)) return readinessMap.get(key);
+      const ready = this._calculateWondrousIngredients(entry, invSnapshot).allSatisfied;
+      readinessMap.set(key, ready);
+      return ready;
+    };
+
+    let filtered = (this.wondrousItems || []).filter(i => {
+      if (this.wondrousCategory !== "all" && i.wondrousCategory !== this.wondrousCategory) return false;
+      if (term && !(i._searchName ?? String(i.name || "").toLowerCase()).includes(term)) return false;
+      return true;
+    });
+
+    if (this.wondrousOnlyCraftable) {
+      filtered = filtered.filter(hasMatsFor);
+    }
+
+    if (this.recipeSortBy === "name_asc") filtered.sort((a, b) => a.name.localeCompare(b.name));
+    else if (this.recipeSortBy === "dc_asc") filtered.sort((a, b) => (a.computedDc || 180) - (b.computedDc || 180));
+    else if (this.recipeSortBy === "dc_desc") filtered.sort((a, b) => (b.computedDc || 180) - (a.computedDc || 180));
+    else if (this.recipeSortBy === "price_asc") filtered.sort((a, b) => getItemPrice(a) - getItemPrice(b));
+    else if (this.recipeSortBy === "price_desc") filtered.sort((a, b) => getItemPrice(b) - getItemPrice(a));
+
+    const selectedId = this.selectedWondrousItem?._id || this.selectedWondrousItem?.id;
+    mountWindowedList(listEl, filtered, (i) => {
+      const ready = hasMatsFor(i);
+      return `
+        <div class="aeris-list-row wondrous-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}">
+          <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">${i.name}</span>
+            <span class="aeris-row-sub">DC ${i.computedDc || 180} · CL ${i.wondrousCl || 1}${ready ? ' · <span style="color:var(--aeris-success); font-weight:700;">✓ Ready</span>' : ""}</span>
+          </div>
+          <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
+        </div>
+      `;
+    }, {
+      pageSize: 80,
+      countEl,
+      emptyHtml: this.wondrousOnlyCraftable
+        ? `<div class="aeris-empty-state">No Wondrous/Arcane items match your current inventory materials.</div>`
+        : `<div class="aeris-empty-state">No matching Wondrous Items, Rings, Potions, or Scrolls found. Configure Wondrous compendiums in ⚙️ GM Control Center.</div>`
     });
   }
 
@@ -1414,8 +1671,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       ? (data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem))
       : 0;
     const selectedGoalGp = data.selectedBaseItem
-      ? ((data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint)
-        ? (data.selectedBaseItem.targetPrice || 50)
+      ? ((data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint || data.isSelectedBaseWondrous)
+        ? (data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem) || 50)
         : (getItemPrice(data.selectedBaseItem) || 10) + (data.isMasterwork ? 300 : 0))
       : 0;
 
@@ -1425,13 +1682,19 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       <nav class="aeris-tab-bar">
         <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Recipe Bench</button>
         <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic">✨ Magic Enchanting</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair">🔧 Repair & Restoration (${data.repairableInventoryItems.length})</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Active Projects (${data.projects.length})</button>
+        ${data.gmConfig.enableWondrousCrafting !== false ? `
+          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "wondrous" ? "active" : ""}" data-tab="wondrous">🔮 Wondrous &amp; Arcane</button>
+        ` : ""}
+        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair">🔧 Repair (${data.repairableInventoryItems.length})</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Projects (${data.projects.length})</button>
+        <button type="button" id="workshop-reference-btn" class="aeris-icon-btn" title="PF1e Crafting Abilities & Rules Guide">
+          <i class="fas fa-book-open"></i>
+        </button>
         <button type="button" id="workshop-refresh-cache-btn" class="aeris-icon-btn" title="Refresh Compendium Cache">
           <i class="fas fa-sync-alt"></i>
         </button>
         ${data.isGM ? `
-          <button type="button" id="workshop-gm-settings-btn" class="aeris-icon-btn" title="GM Workshop Settings & Source Compendiums">
+          <button type="button" id="workshop-gm-settings-btn" class="aeris-icon-btn" title="GM Workshop Control Center (All Rules, Toggles & Compendiums)">
             <i class="fas fa-cog"></i>
           </button>
         ` : ""}
@@ -1486,7 +1749,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                   </div>
                 </div>
 
-                ${(!data.selectedBaseItem.isRefiningRecipe && !data.selectedBaseItem.isToolBlueprint) ? `
+                ${(!data.selectedBaseItem.isRefiningRecipe && !data.selectedBaseItem.isToolBlueprint && !data.isSelectedBaseWondrous) ? `
                   <div style="display:flex; gap:8px;">
                     <div style="flex:1;">
                       <label class="aeris-field-label">Special Material</label>
@@ -1506,6 +1769,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
                     <span>Masterwork Quality (Requires Masterwork Tool &amp; Refined Stock, +300 GP)</span>
                   </label>
+                ` : data.isSelectedBaseWondrous ? `
+                  <div class="aeris-callout callout-magic">
+                    <div><strong>✨ High-Rank Craft Crossover (Wondrous Item · CL ${data.baseItemMetrics.cl || 1}):</strong> Unlocked because your <strong>${data.currentDiscipline.label}</strong> reached ${data.gmConfig.wondrousCrossoverMinRank ?? 50}+ ranks!</div>
+                    <div style="margin-top:3px; color:var(--aeris-text-muted);">Crafted directly with your Craft skill + Arcane Residue at ${data.gmConfig.wondrousBaseGpPerHr ?? 125} GP/hr.</div>
+                  </div>
                 ` : data.selectedBaseItem.isToolBlueprint ? `
                   <div class="aeris-callout">
                     <div><strong>Artisan Tool Blueprint (${data.selectedBaseItem.toolTier === "magic" ? "Runeforged · +50 Check & 1.25× Speed" : data.selectedBaseItem.toolTier === "masterwork" ? "Masterwork · +20 Check & Unlocks MW Crafting" : "Standard · Unlocks Trade Crafting"}):</strong> ${data.selectedBaseItem.toolDesc || ""}</div>
@@ -1736,6 +2004,152 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             </div>
           `}
         </div>
+      ` : data.activeTab === "wondrous" ? `
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <label class="aeris-field-label">Item Category</label>
+                <select id="workshop-wondrous-cat" style="width:100%;">
+                  <option value="all" ${data.wondrousCategory === "all" ? "selected" : ""}>All Wondrous &amp; Arcane</option>
+                  <option value="wondrous" ${data.wondrousCategory === "wondrous" ? "selected" : ""}>Wondrous Items</option>
+                  <option value="ring" ${data.wondrousCategory === "ring" ? "selected" : ""}>Rings</option>
+                  <option value="potion" ${data.wondrousCategory === "potion" ? "selected" : ""}>Potions &amp; Elixirs</option>
+                  <option value="scroll" ${data.wondrousCategory === "scroll" ? "selected" : ""}>Scrolls</option>
+                  <option value="wand_rod_staff" ${data.wondrousCategory === "wand_rod_staff" ? "selected" : ""}>Wands, Rods &amp; Staffs</option>
+                </select>
+              </div>
+              <div style="flex:0.8;">
+                <label class="aeris-field-label">Sort By</label>
+                <select id="workshop-wondrous-sort" style="width:100%;">
+                  <option value="name_asc" ${data.recipeSortBy === "name_asc" ? "selected" : ""}>Name (A-Z)</option>
+                  <option value="dc_asc" ${data.recipeSortBy === "dc_asc" ? "selected" : ""}>DC (Lowest)</option>
+                  <option value="dc_desc" ${data.recipeSortBy === "dc_desc" ? "selected" : ""}>DC (Highest)</option>
+                  <option value="price_asc" ${data.recipeSortBy === "price_asc" ? "selected" : ""}>Price (Lowest)</option>
+                  <option value="price_desc" ${data.recipeSortBy === "price_desc" ? "selected" : ""}>Price (Highest)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="aeris-search-wrap">
+              <input type="text" id="workshop-wondrous-search" value="${data.wondrousSearchTerm}" placeholder="🔍 Search wondrous items, rings, potions, scrolls...">
+              <span id="workshop-wondrous-count" class="aeris-count-pill">${data.wondrousItems.length} items</span>
+            </div>
+
+            <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:0.78em; color:var(--aeris-text-muted); cursor:pointer; padding:2px 2px 0;">
+              <span style="display:flex; align-items:center; gap:6px; font-weight:600; color:var(--aeris-text);">
+                <input type="checkbox" id="workshop-wondrous-have-mats" ${data.wondrousOnlyCraftable ? "checked" : ""}>
+                <span>✅ Have Materials Only</span>
+              </span>
+              <span>Spellcraft: ${data.spellcraftSkill.mod >= 0 ? "+" : ""}${data.spellcraftSkill.mod} (${data.spellcraftSkill.rank} Ranks)</span>
+            </label>
+
+            <div id="workshop-wondrous-list" class="aeris-list"></div>
+          </div>
+
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+            <div class="aeris-section-title" style="color:var(--aeris-magic);">🔮 Wondrous &amp; Arcane Creation (PF1e Spellcraft Method)</div>
+
+            ${data.selectedWondrousItem && data.wondrousMetrics ? `
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
+                <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                  <img src="${data.selectedWondrousItem.img || "icons/svg/item-bag.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-magic);" />
+                  <div style="min-width:0; flex:1;">
+                    <strong style="font-size:1.05em; color:var(--aeris-accent-strong); display:block;">${data.selectedWondrousItem.name}</strong>
+                    <span style="color:var(--aeris-text-muted); font-size:0.9em;">Market Value: ${formatGp(data.wondrousMetrics.priceGp)} GP · Caster Level ${data.wondrousMetrics.cl} · Category: ${data.wondrousMetrics.category}</span>
+                  </div>
+                </div>
+
+                <div style="display:flex; gap:8px; align-items:end;">
+                  <div style="flex:1;">
+                    <label class="aeris-field-label">Missing Spell Prereqs (+${data.gmConfig.wondrousMissingPrereqDc ?? 50} DC each)</label>
+                    <select id="wondrous-missing-prereqs" style="width:100%;">
+                      <option value="0" ${data.wondrousMissingPrereqs === 0 ? "selected" : ""}>0 — All Spells Known (+0 DC)</option>
+                      <option value="1" ${data.wondrousMissingPrereqs === 1 ? "selected" : ""}>1 Missing Spell (+${data.gmConfig.wondrousMissingPrereqDc ?? 50} DC)</option>
+                      <option value="2" ${data.wondrousMissingPrereqs === 2 ? "selected" : ""}>2 Missing Spells (+${(data.gmConfig.wondrousMissingPrereqDc ?? 50) * 2} DC)</option>
+                      <option value="3" ${data.wondrousMissingPrereqs === 3 ? "selected" : ""}>3 Missing Spells (+${(data.gmConfig.wondrousMissingPrereqDc ?? 50) * 3} DC)</option>
+                    </select>
+                  </div>
+                  <label style="display:flex; align-items:center; gap:6px; cursor:pointer; padding-bottom:6px;">
+                    <input type="checkbox" id="wondrous-rushed-cb" ${data.wondrousRushed ? "checked" : ""}>
+                    <span><strong>Rushed (+${data.rushedPenalty} DC, 2× Speed)</strong></span>
+                  </label>
+                </div>
+
+                <div>
+                  <label class="aeris-field-label">Item Creation Prerequisite &amp; Station</label>
+                  <div class="aeris-req-list">
+                    <div class="aeris-req-row ${data.wondrousPrereq?.satisfied ? "ok" : "missing"}">
+                      <span>${data.wondrousPrereq?.satisfied ? "✔️" : "❌"} ${data.wondrousPrereq?.reason || "Checking prerequisites..."}</span>
+                      <span>${data.wondrousPrereq?.hasMasterCraftsman ? "Master Craftsman" : "Spellcraft"}</span>
+                    </div>
+                    ${data.magicStationInfo?.enforced ? `
+                      <div class="aeris-req-row ${data.magicStationInfo.allowed ? "ok" : "missing"}">
+                        <span>${data.magicStationInfo.allowed ? "✔️" : "❌"} Workbench: ${data.magicStationInfo.allowed ? data.magicStationInfo.matchedStation : `${data.magicStationInfo.requiredLabel} (${data.magicStationInfo.maxFeet} ft)`}</span>
+                        <span>${data.magicStationInfo.allowed ? "In Range" : "Out of Range"}</span>
+                      </div>
+                    ` : ""}
+                  </div>
+                </div>
+
+                <div>
+                  <label class="aeris-field-label">Required Arcane Residue &amp; Base Materials</label>
+                  <div class="aeris-req-list">
+                    ${data.wondrousIngredients.list.map(ing => `
+                      <div class="aeris-req-row ${ing.satisfied ? "ok" : "missing"}">
+                        <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}× ${ing.label}</span>
+                        <span>(Have: ${ing.available})</span>
+                      </div>
+                    `).join("")}
+                    ${data.deductCraftingGold ? (() => {
+                      const rawGp = Math.max(1, Math.round(data.wondrousMetrics.priceGp * 0.5));
+                      const gpCost = Math.max(1, Math.round(rawGp * (1 - (data.buffInfo.goldDiscount || 0))));
+                      const hasGp = data.actorTotalGp >= gpCost;
+                      return `
+                        <div class="aeris-req-row ${hasGp ? "ok" : "missing"}">
+                          <span>${hasGp ? "✔️" : "❌"} ${formatGp(gpCost)} GP Creation Materials (½ Market${data.buffInfo.goldDiscount ? `, -${Math.round(data.buffInfo.goldDiscount * 100)}% Trait` : ""})</span>
+                          <span>(Have: ${formatGp(Math.floor(data.actorTotalGp))} GP)</span>
+                        </div>
+                      `;
+                    })() : ""}
+                  </div>
+                </div>
+
+                <div class="aeris-callout callout-magic">
+                  <div><strong>PF1e 10x Formula:</strong> Base ${data.wondrousMetrics.baseDc} + CL (${data.wondrousMetrics.cl} × ${data.gmConfig.wondrousClStep ?? 10})${data.wondrousMetrics.prereqDc ? ` + Missing Prereq (+${data.wondrousMetrics.prereqDc})` : ""}${data.wondrousMetrics.rushDc ? ` + Rush (+${data.wondrousMetrics.rushDc})` : ""} = <strong style="color:var(--aeris-magic);">Total DC ${data.wondrousMetrics.dc}</strong></div>
+                  <div><strong>Base Pace:</strong> ${data.gmConfig.wondrousBaseGpPerHr ?? 125} GP/hr (${(data.gmConfig.wondrousBaseGpPerHr ?? 125) * 8} GP/day${data.wondrousRushed ? " × 2.0 Rushed" : ""}) · +${data.buffInfo.totalCheckMod} Check · ${data.buffInfo.totalSpeedMult}× Speed</div>
+                  ${data.buffInfo.activeAbilities?.length ? `<div style="color:var(--aeris-magic); margin-top:2px;"><strong>✨ PF1e Abilities:</strong> ${data.buffInfo.activeAbilities.join(" · ")}</div>` : ""}
+                </div>
+              </div>
+
+              ${(() => {
+                const stationBlocked = data.magicStationInfo?.enforced && !data.magicStationInfo.allowed;
+                const prereqBlocked = !data.wondrousPrereq?.satisfied;
+                const matBlocked = !data.wondrousIngredients.allSatisfied;
+                const rawGp = data.deductCraftingGold ? Math.max(1, Math.round(data.wondrousMetrics.priceGp * 0.5)) : 0;
+                const gpCost = rawGp > 0 ? Math.max(1, Math.round(rawGp * (1 - (data.buffInfo.goldDiscount || 0)))) : 0;
+                const gpBlocked = gpCost > 0 && data.actorTotalGp < gpCost;
+                const disabled = stationBlocked || prereqBlocked || matBlocked || gpBlocked;
+                const lbl = stationBlocked
+                  ? `⚠️ Must Be Near ${data.magicStationInfo.requiredLabel}`
+                  : prereqBlocked
+                    ? `⚠️ ${data.wondrousPrereq.featName} or ${data.wondrousPrereq.fallbackRank}+ Spellcraft Required`
+                    : matBlocked
+                      ? "⚠️ Missing Required Residue or Materials"
+                      : gpBlocked
+                        ? `⚠️ Insufficient Gold (Need ${formatGp(gpCost)} GP)`
+                        : gpCost > 0
+                          ? `🔮 Spend ${formatGp(gpCost)} GP + Materials & Begin Creation`
+                          : "🔮 Begin Wondrous / Arcane Creation Project";
+                return `
+                  <button type="button" id="start-wondrous-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="margin-top:auto;">
+                    ${lbl}
+                  </button>
+                `;
+              })()}
+            ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a Wondrous Item, Ring, Potion, Scroll, Wand, Rod, or Staff on the left to inspect its Spellcraft DC and materials.</div>'}
+          </div>
+        </div>
       ` : data.activeTab === "repair" ? `
         <div class="aeris-columns">
           <div class="aeris-col aeris-panel" style="flex:1.05;">
@@ -1809,6 +2223,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const root = this.element;
     if (!root) return;
 
+    root.querySelector("#workshop-reference-btn")?.addEventListener("click", () => {
+      this._openWorkshopReferenceDialog();
+    });
+
     root.querySelector("#workshop-refresh-cache-btn")?.addEventListener("click", () => {
       CompendiumCache.invalidate();
       ui.notifications.info("Compendium cache refreshed.");
@@ -1845,6 +2263,167 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
       this._pendingScrollTop = 0;
     }
+
+    if (this.activeTab === "wondrous") {
+      this._renderWondrousList(root);
+    }
+
+    root.querySelector("#workshop-wondrous-cat")?.addEventListener("change", e => {
+      this.wondrousCategory = e.target.value;
+      this._renderWondrousList(root);
+    });
+
+    root.querySelector("#workshop-wondrous-sort")?.addEventListener("change", e => {
+      this.recipeSortBy = e.target.value;
+      this._renderWondrousList(root);
+    });
+
+    root.querySelector("#workshop-wondrous-search")?.addEventListener("input", e => {
+      this.wondrousSearchTerm = e.target.value;
+      this._renderWondrousList(root);
+    });
+
+    root.querySelector("#workshop-wondrous-have-mats")?.addEventListener("change", e => {
+      this.wondrousOnlyCraftable = e.target.checked;
+      this._renderWondrousList(root);
+    });
+
+    root.querySelector("#wondrous-missing-prereqs")?.addEventListener("change", e => {
+      this.wondrousMissingPrereqs = parseInt(e.target.value, 10) || 0;
+      this.render();
+    });
+
+    root.querySelector("#wondrous-rushed-cb")?.addEventListener("change", e => {
+      this.wondrousRushed = e.target.checked;
+      this.render();
+    });
+
+    root.querySelector("#workshop-wondrous-list")?.addEventListener("click", async e => {
+      const row = e.target.closest(".wondrous-item-row");
+      if (!row) return;
+      const doc = await CompendiumCache.getDocument(row.dataset.pack, row.dataset.id);
+      if (doc) {
+        this.selectedWondrousItem = doc;
+        this.render();
+      }
+    });
+
+    root.querySelector("#start-wondrous-project-btn")?.addEventListener("click", async () => {
+      if (!this.selectedWondrousItem) return;
+
+      const magicStation = checkCraftingStationProximity(this.actor, "magic");
+      if (!magicStation.allowed) {
+        return ui.notifications.warn(`🔮 ${magicStation.reason}`);
+      }
+
+      const prereq = evaluateActorWondrousPrereq(this.actor, this.selectedWondrousItem);
+      if (!prereq.satisfied) {
+        return ui.notifications.error(prereq.reason);
+      }
+
+      const ingredientsInfo = this._calculateWondrousIngredients(this.selectedWondrousItem);
+      if (!ingredientsInfo.allSatisfied) {
+        return ui.notifications.error("Missing required Arcane Residue or base materials!");
+      }
+
+      const gmSettings = getWorkshopGmConfig();
+      const metrics = this._computeWondrousMetrics(this.selectedWondrousItem, {
+        rushed: this.wondrousRushed,
+        missingPrereqs: this.wondrousMissingPrereqs
+      });
+      const buffInfo = this._getActorBuffModifiers("magic");
+
+      if (gmSettings.deductCraftingGold) {
+        const rawGp = Math.max(1, Math.round(metrics.priceGp * 0.5));
+        const gpCost = Math.max(1, Math.round(rawGp * (1 - (buffInfo.goldDiscount || 0))));
+        const paid = await this._deductActorGp(gpCost);
+        if (!paid) {
+          return ui.notifications.error(`Insufficient gold! Need ${formatGp(gpCost)} GP (½ market value) to begin creation.`);
+        }
+      }
+
+      let totalWeightAccumulator = Number(this.selectedWondrousItem.system?.weight?.value || 1.0);
+      for (const ing of ingredientsInfo.list) {
+        let needed = ing.qty;
+        totalWeightAccumulator += (ing.unitWeight || 0.2) * ing.qty;
+        for (const itemId of ing.matchingItemIds) {
+          if (needed <= 0) break;
+          const invItem = this.actor.items.get(itemId);
+          if (!invItem) continue;
+          const currentQty = invItem.system?.quantity ?? 1;
+          if (currentQty <= needed) {
+            needed -= currentQty;
+            await invItem.delete();
+          } else {
+            await invItem.update({ "system.quantity": currentQty - needed });
+            needed = 0;
+          }
+        }
+      }
+
+      const baseGpHr = gmSettings.wondrousBaseGpPerHr ?? 125;
+      const estGpHr = baseGpHr * (this.wondrousRushed ? 2.0 : 1.0) * buffInfo.totalSpeedMult;
+      const requiredRolls = Math.max(1, Math.ceil(metrics.priceGp / estGpHr));
+      const baseStrikes = gmSettings.strikeThresholdType === "dynamic"
+        ? Math.max(2, Math.floor(requiredRolls / 3))
+        : (gmSettings.fixedStrikes || 3);
+      const maxStrikes = baseStrikes + (buffInfo.extraStrikes || 0);
+
+      const rawBaseData = typeof this.selectedWondrousItem.toObject === "function"
+        ? this.selectedWondrousItem.toObject()
+        : foundry.utils.deepClone(this.selectedWondrousItem);
+      const projectId = foundry.utils.randomID();
+      const projectName = this.selectedWondrousItem.name;
+
+      const [projectItemDoc] = await this.actor.createEmbeddedDocuments("Item", [{
+        name: `Work in Progress: ${projectName}`,
+        type: "loot",
+        img: this.selectedWondrousItem.img || "icons/commodities/materials/rune-slate-blue.webp",
+        system: {
+          quantity: 1,
+          price: 0,
+          weight: { value: Math.max(0.5, Math.round(totalWeightAccumulator * 100) / 100) },
+          description: { value: `<p>An active wondrous / arcane creation project for <strong>${projectName}</strong>.</p>` }
+        },
+        flags: { [MODULE_ID]: { isCraftingProjectItem: true, projectId } }
+      }]);
+
+      const newProject = {
+        id: projectId,
+        projectItemId: projectItemDoc.id,
+        name: projectName,
+        baseItemId: this.selectedWondrousItem.id || this.selectedWondrousItem._id,
+        baseItemData: rawBaseData,
+        disciplineKey: this.selectedDiscipline || "general",
+        disciplineType: "magic",
+        material: "base",
+        isMasterwork: false,
+        isRefining: false,
+        isToolBlueprint: false,
+        isWondrous: true,
+        isWondrousCrossover: false,
+        isMagic: false,
+        isRushed: this.wondrousRushed,
+        failMode: gmSettings.failMode || "strikes",
+        maxAllowedStrikes: maxStrikes,
+        limitBreakApplied: false,
+        targetGp: metrics.priceGp,
+        currentGp: 0,
+        dc: metrics.dc,
+        requiredRolls,
+        failedChecks: 0,
+        shiftsLogged: [],
+        consumedIngredients: ingredientsInfo.list.map(i => ({ label: i.label, qty: i.qty }))
+      };
+
+      const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
+      projects.push(newProject);
+      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+
+      ui.notifications.info(`Started Wondrous / Arcane project: ${projectName}!`);
+      this.activeTab = "active";
+      this.render();
+    });
 
     root.querySelector("#workshop-search-input")?.addEventListener("input", e => {
       this.searchTerm = e.target.value;
@@ -2032,6 +2611,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const isRefining = this.selectedBaseItem.isRefiningRecipe === true;
       const isToolBp = this.selectedBaseItem.isToolBlueprint === true;
+      const isWondrousCross = Boolean(this.selectedBaseItem.isWondrousCrossover || isMagicOrWondrousItem(this.selectedBaseItem));
       const disciplinesPre = this._getAvailableCraftDisciplines();
       const currentDiscPre = disciplinesPre.find(d => d.key === this.selectedDiscipline) || disciplinesPre[0];
 
@@ -2041,7 +2621,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
 
       const requireTools = getSafeSetting("requireTradeTools", true) !== false;
-      const reqToolTier = this._getRequiredToolTierForRecipe(this.selectedBaseItem, this.isMasterwork);
+      const reqToolTier = this._getRequiredToolTierForRecipe(this.selectedBaseItem, isWondrousCross ? true : this.isMasterwork);
       const toolTradeTarget = isToolBp
         ? (this.selectedBaseItem.toolTradeKey === "magic" ? currentDiscPre.type : this.selectedBaseItem.toolTradeKey)
         : currentDiscPre.type;
@@ -2057,18 +2637,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         return ui.notifications.error("You do not have all required ingredients in inventory!");
       }
 
-      const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
+      const gmSettings = getWorkshopGmConfig();
       const buffPre = this._getActorBuffModifiers(currentDiscPre.type);
-      const baseMetrics = this._computeItemCraftMetrics(this.selectedBaseItem);
-      const basePrice = (isRefining || isToolBp) ? (this.selectedBaseItem.targetPrice || 50) : (getItemPrice(this.selectedBaseItem) || 10);
-      const targetGp = (isRefining || isToolBp) ? (this.selectedBaseItem.targetPrice || 50) : basePrice + (this.isMasterwork ? 300 : 0);
+      const baseMetrics = isWondrousCross ? this._computeWondrousMetrics(this.selectedBaseItem) : this._computeItemCraftMetrics(this.selectedBaseItem);
+      const basePrice = (isRefining || isToolBp || isWondrousCross) ? (this.selectedBaseItem.targetPrice || getItemPrice(this.selectedBaseItem) || 50) : (getItemPrice(this.selectedBaseItem) || 10);
+      const targetGp = (isRefining || isToolBp || isWondrousCross) ? basePrice : basePrice + (this.isMasterwork ? 300 : 0);
 
       if (gmSettings.deductCraftingGold && !isRefining) {
-        const rawGpCost = Math.max(1, Math.round(targetGp / 3));
+        const rawGpCost = Math.max(1, Math.round(targetGp * (isWondrousCross ? 0.5 : (1 / 3))));
         const gpCost = Math.max(1, Math.round(rawGpCost * (1 - (buffPre.goldDiscount || 0))));
         const paid = await this._deductActorGp(gpCost);
         if (!paid) {
-          return ui.notifications.error(`Insufficient gold! Need ${formatGp(gpCost)} GP (⅓ market value) to begin crafting.`);
+          return ui.notifications.error(`Insufficient gold! Need ${formatGp(gpCost)} GP to begin crafting.`);
         }
       }
 
@@ -2095,11 +2675,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
 
       const currentDisc = currentDiscPre;
-      const dc = (isRefining || isToolBp) ? this.selectedBaseItem.dc : baseMetrics.dc + this.acceleratedDcBonus;
-      const estSpeedMult = Math.min(3.0, 1.0 + ((currentDisc.rank || 0) / 60)) * buffPre.totalSpeedMult;
-      const estGpPerHr = Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / 1500) * estSpeedMult);
+      const dc = (isRefining || isToolBp) ? this.selectedBaseItem.dc : isWondrousCross ? baseMetrics.dc : baseMetrics.dc + this.acceleratedDcBonus;
+      const maxMastery = gmSettings.maxRankMasteryMult ?? 3.0;
+      const speedDiv = Math.max(200, gmSettings.mundaneSpeedDivisor ?? 1500);
+      const estSpeedMult = Math.min(maxMastery, 1.0 + ((currentDisc.rank || 0) / 60)) * buffPre.totalSpeedMult;
+      const estGpPerHr = isWondrousCross
+        ? Math.max(25, (gmSettings.wondrousBaseGpPerHr ?? 125) * buffPre.totalSpeedMult)
+        : Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / speedDiv) * estSpeedMult);
       const requiredRolls = Math.max(1, Math.ceil(targetGp / estGpPerHr));
-      const prefixLabel = (isRefining || isToolBp) ? "" : this.isMasterwork ? "Masterwork " : "";
+      const prefixLabel = (isRefining || isToolBp || isWondrousCross) ? "" : this.isMasterwork ? "Masterwork " : "";
 
       const rawBaseData = (isRefining || isToolBp) ? { ...this.selectedBaseItem } : (typeof this.selectedBaseItem.toObject === "function" ? this.selectedBaseItem.toObject() : foundry.utils.deepClone(this.selectedBaseItem));
 
@@ -2148,6 +2732,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         isMasterwork: isToolBp ? (this.selectedBaseItem.toolTier !== "standard") : this.isMasterwork,
         isRefining,
         isToolBlueprint: isToolBp,
+        isWondrous: isWondrousCross,
+        isWondrousCrossover: isWondrousCross,
         isMagic: false,
         failMode: gmSettings.failMode || "strikes",
         maxAllowedStrikes: maxStrikes,
@@ -2340,24 +2926,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const executeShiftRoll = async (proj) => {
       // Lock rolls to the project's original discipline & trade tool (prevents skill-swapping exploit & applies Masterwork/Runeforged tool bonuses)
       const currentDisc = this._resolveProjectDiscipline(proj);
-      const tradeType = proj.isMagic ? "magic" : (proj.disciplineType || currentDisc.type);
+      const tradeType = (proj.isMagic || (proj.isWondrous && !proj.isWondrousCrossover)) ? "magic" : (proj.disciplineType || currentDisc.type);
       const buffInfo = this._getActorBuffModifiers(tradeType);
-      const gmConfig = getSafeSetting("workshopGmConfig", {
-        flawBoonEnabled: true, flawBoonMagnitude: 1,
-        backlashSeverityMult: 1.0, hardnessSoakEnabled: true,
-        successStepMos: 50, failureStepMof: 40
-      });
+      const gmConfig = getWorkshopGmConfig();
 
       const spellcraft = this._getSpellcraftSkill();
       const baseSkillMod = proj.isMagic
         ? Math.max(currentDisc.mod, spellcraft.mod)
-        : currentDisc.mod;
+        : (proj.isWondrous && !proj.isWondrousCrossover)
+          ? (buffInfo.activeAbilities?.some(a => /master\s*craftsman/i.test(a)) ? Math.max(currentDisc.mod, spellcraft.mod) : spellcraft.mod)
+          : currentDisc.mod;
       const totalMod = baseSkillMod + buffInfo.totalCheckMod;
       const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
 
       const flavorText = proj.isMagic
         ? `✨ <strong>${this.actor.name}</strong> channels arcane weave for 1 hour on <em>${proj.name}</em> (DC ${proj.dc})`
-        : `⚒️ <strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`;
+        : proj.isWondrous
+          ? `🔮 <strong>${this.actor.name}</strong> crafts 1 hour on wondrous item <em>${proj.name}</em> (${proj.isWondrousCrossover ? currentDisc.label : "Spellcraft"}, DC ${proj.dc})`
+          : `⚒️ <strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`;
 
       await roll.toMessage({
         speaker: ChatMessage.getSpeaker({ actor: this.actor }),
@@ -2373,17 +2959,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const isNatBoon = gmConfig.flawBoonEnabled && (dieResult >= (buffInfo.boonThreshold || 191));
 
       let shiftProgress = 0;
-      if (proj.isMagic) {
-        // PF1e-anchored magic rate (1,000 GP / 8h day = 125 GP/hr), smoothly scaled by roll accuracy, rush, & arcane tools
+      if (proj.isMagic || proj.isWondrous) {
+        const baseGpHr = proj.isWondrous ? (gmConfig.wondrousBaseGpPerHr ?? 125) : (gmConfig.magicBaseGpPerHr ?? 125);
         const skillEfficiency = 0.85 + (Math.min(1.5, Math.max(0.5, totalRoll / Math.max(1, proj.dc))) * 0.3);
         const rushMult = proj.isRushed ? 2.0 : 1.0;
-        shiftProgress = 125 * skillEfficiency * rushMult * buffInfo.totalSpeedMult;
+        shiftProgress = baseGpHr * skillEfficiency * rushMult * buffInfo.totalSpeedMult;
       } else {
-        // Pathfinder-rooted downtime pace: smooth mastery curve (1.0x at rank 0 -> 3.0x cap at rank 120+) with no cliff exploits
         const rank = currentDisc.rank || 0;
-        const masteryMult = Math.min(3.0, 1.0 + (rank / 60));
+        const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
+        const speedDiv = Math.max(200, gmConfig.mundaneSpeedDivisor ?? 1500);
+        const masteryMult = Math.min(maxMastery, 1.0 + (rank / 60));
         const effectiveRoll = Math.max(proj.dc * 0.5, totalRoll);
-        shiftProgress = ((effectiveRoll * proj.dc) / 1500) * masteryMult * buffInfo.totalSpeedMult;
+        shiftProgress = ((effectiveRoll * proj.dc) / speedDiv) * masteryMult * buffInfo.totalSpeedMult;
       }
 
       const sStep = gmConfig.successStepMos || 50;
@@ -2404,30 +2991,31 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const shiftPctMod = Number((shiftTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
 
       const totalShiftsSoFar = proj.shiftsLogged.length;
-      let phaseLabel = proj.isMagic ? "Attunement & Scribing" : "Smelting & Ingot Prep";
-      let targetFacet = proj.isMagic ? "Aetheric Matrix" : "Hardness & HP";
+      let phaseLabel = (proj.isMagic || proj.isWondrous) ? "Attunement & Scribing" : "Smelting & Ingot Prep";
+      let targetFacet = (proj.isMagic || proj.isWondrous) ? "Aetheric Matrix" : "Hardness & HP";
       if (totalShiftsSoFar >= Math.floor(proj.requiredRolls * 2 / 3)) {
-        phaseLabel = proj.isMagic ? "Resonance & Sealing" : "Honing & Edge Finishing";
-        targetFacet = proj.isMagic ? "Harmonic Focus" : "Precision & Threat";
+        phaseLabel = (proj.isMagic || proj.isWondrous) ? "Resonance & Sealing" : "Honing & Edge Finishing";
+        targetFacet = (proj.isMagic || proj.isWondrous) ? "Harmonic Focus" : "Precision & Threat";
       } else if (totalShiftsSoFar >= Math.floor(proj.requiredRolls / 3)) {
-        phaseLabel = proj.isMagic ? "Weave Binding" : "Forging & Geometry";
-        targetFacet = proj.isMagic ? "Runic Matrix" : "Physical AC & Weight";
+        phaseLabel = (proj.isMagic || proj.isWondrous) ? "Weave Binding" : "Forging & Geometry";
+        targetFacet = (proj.isMagic || proj.isWondrous) ? "Runic Matrix" : "Physical AC & Weight";
       }
 
-      // 3-Band Outcome System:
-      // 1) Clean Success (mos >= 0 or Nat Boon): 100% progress (150% on Eureka Boon!), positive quality tier
-      // 2) Marginal / Rough Work (-50 < mos < 0, not Nat Flaw): 40% progress, 0 strikes, negative quality tier (-1/-2) -> allows flawed finished items!
-      // 3) Major Failure / Botch (mos <= -50 or Nat Flaw): +1 Strike, -15% progress setback, severe negative tier, Arcane Backlash on magic
+      const roughEnabled = gmConfig.enableRoughWork !== false;
+      const roughThresh = Math.max(5, Number(gmConfig.roughWorkThreshold ?? 50));
+      const roughPct = Math.min(0.95, Math.max(0.05, (Number(gmConfig.roughWorkProgressPct ?? 40) / 100)));
+      const eurekaMult = Math.max(1.0, Number(gmConfig.eurekaSpeedMult ?? 1.5));
+
       if (mos >= 0 || isNatBoon) {
-        const gain = isNatBoon ? (shiftProgress * 1.5) : shiftProgress;
+        const gain = isNatBoon ? (shiftProgress * eurekaMult) : shiftProgress;
         proj.currentGp += gain;
         proj.shiftsLogged.push({
           roll: totalRoll, dieResult, mos, success: true, outcome: "success", phaseLabel, targetFacet,
           isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
-          modifierText: isNatBoon ? `+${gain.toFixed(1)} GP (🌟 1.5× Eureka Boon +1 Tier!)` : `+${gain.toFixed(1)} GP`
+          modifierText: isNatBoon ? `+${gain.toFixed(1)} GP (🌟 ${eurekaMult}× Eureka Boon +1 Tier!)` : `+${gain.toFixed(1)} GP`
         });
-      } else if (mos > -50 && !isNatFlaw) {
-        const roughGain = shiftProgress * 0.4;
+      } else if (roughEnabled && mos > -roughThresh && !isNatFlaw) {
+        const roughGain = shiftProgress * roughPct;
         const roughTier = Math.max(minTierCap, Math.min(-1, shiftTier));
         const roughPctMod = Number((roughTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
         proj.currentGp += roughGain;
@@ -2833,14 +3421,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const facetRollBreakdown = [];
 
     const lockedDisc = this._resolveProjectDiscipline(proj);
-    const tradeType = proj.isMagic ? "magic" : (proj.disciplineType || lockedDisc.type);
+    const tradeType = (proj.isMagic || (proj.isWondrous && !proj.isWondrousCrossover)) ? "magic" : (proj.disciplineType || lockedDisc.type);
     const buffInfo = this._getActorBuffModifiers(tradeType);
     const spellcraft = this._getSpellcraftSkill();
-    const facetMod = (proj.isMagic ? Math.max(lockedDisc.mod, spellcraft.mod) : lockedDisc.mod) + buffInfo.totalCheckMod;
-    const gmConfig = getSafeSetting("workshopGmConfig", { flawBoonEnabled: true, successStepMos: 50, failureStepMof: 40 });
+    const facetMod = (proj.isMagic
+      ? Math.max(lockedDisc.mod, spellcraft.mod)
+      : (proj.isWondrous && !proj.isWondrousCrossover)
+        ? (buffInfo.activeAbilities?.some(a => /master\s*craftsman/i.test(a)) ? Math.max(lockedDisc.mod, spellcraft.mod) : spellcraft.mod)
+        : lockedDisc.mod) + buffInfo.totalCheckMod;
+    const gmConfig = getWorkshopGmConfig();
     const maxTierCap = proj.limitBreakApplied ? 5 : 4;
     const minTierCap = proj.limitBreakApplied ? -5 : -4;
     const tierStepMult = proj.limitBreakApplied ? 0.07 : 0.0625;
+    const independentFacetsOn = gmConfig.enableIndependentFacets !== false;
+    const cfgOwnWeight = Math.min(0.95, Math.max(0.1, Number(gmConfig.facetOwnRollWeight ?? 65) / 100));
 
     // Partition logged work shifts into 3 phases to anchor the corresponding stat groups
     const shifts = proj.shiftsLogged || [];
@@ -2873,8 +3467,16 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     };
 
     // Roll an honest, independent 1d200 + mod check for each stat facet (kept inside the single completion card!).
-    // Blends 65% own roll + 35% phase shift work (75%/25% on fast 1-2 shift crafts) so every stat varies independently.
+    // Respects GM toggle `enableIndependentFacets` and blend weight `facetOwnRollWeight`.
     const rollIndependentFacet = async (label, phaseArr) => {
+      const phaseAvg = getPhaseAvgTier(phaseArr);
+      if (!independentFacetsOn && phaseAvg !== null) {
+        let tier = Math.round(phaseAvg);
+        if (tier === 0) tier = phaseAvg >= 0 ? 1 : -1;
+        tier = Math.max(minTierCap, Math.min(maxTierCap, tier));
+        return { mult: 1.0 + (tier * tierStepMult), tier, isNatBoon: false, isNatFlaw: false, rollTotal: 0, dieRes: 0 };
+      }
+
       const r = await new Roll("1d200 + @mod", { mod: facetMod }).evaluate();
       const dieRes = r.terms[0]?.results?.[0]?.result ?? (r.total - facetMod);
       const mos = r.total - proj.dc;
@@ -2889,8 +3491,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       if (isNatBoon) ownTier = Math.min(maxTierCap, Math.max(1, ownTier) + 1);
       if (isNatFlaw) ownTier = Math.max(minTierCap, Math.min(-1, ownTier) - 1);
 
-      const phaseAvg = getPhaseAvgTier(phaseArr);
-      const ownWeight = totalShifts >= 3 ? 0.65 : 0.75;
+      const ownWeight = totalShifts >= 3 ? cfgOwnWeight : Math.min(0.9, cfgOwnWeight + 0.1);
       const blended = phaseAvg === null ? ownTier : ((ownTier * ownWeight) + (phaseAvg * (1 - ownWeight)));
 
       let tier = Math.round(blended);
@@ -2912,6 +3513,93 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     };
 
     const fmtTier = (t) => (t > 0 ? `+${t}` : `${t}`);
+
+    // Dedicated completion branch for Wondrous / Rings / Potions / Scrolls / Wands / Rods / Staffs
+    if (proj.isWondrous) {
+      const stabilityEval = await rollIndependentFacet("Aetheric Stability (Durability)", phase1);
+      const resonanceEval = await rollIndependentFacet("Arcane Resonance (Quality)", phase3);
+      const rawAvg = (stabilityEval.tier + resonanceEval.tier) / 2;
+      let wOverall = Math.round(rawAvg);
+      if (wOverall === 0) wOverall = rawAvg >= 0 ? 1 : -1;
+      const wPrefix = CRAFT_TIER_PREFIXES[`${wOverall}`] || (wOverall < 0 ? "Flawed" : "Serviceable");
+
+      const rawPrice = getItemPrice(itemData);
+      if (rawPrice > 0) {
+        const valMult = wOverall <= -3 ? 0.6 : wOverall === -2 ? 0.75 : wOverall === -1 ? 0.9 : wOverall >= 4 ? 1.25 : wOverall === 3 ? 1.15 : 1.0;
+        const adjPrice = Math.max(1, Math.round(rawPrice * valMult));
+        if (itemData.system?.price && typeof itemData.system.price === "object") {
+          itemData.system.price.base = adjPrice;
+          itemData.system.price.unit = "gp";
+        } else {
+          itemData.system.price = adjPrice;
+        }
+      }
+
+      const baseHp = Math.max(10, Number(itemData.system?.hp?.base ?? itemData.system?.hp?.max ?? 20));
+      itemData.system.hp = { base: Math.max(10, Math.round(baseHp * stabilityEval.mult)), offset: 0 };
+      itemData.system.identified = true;
+      itemData.flags = itemData.flags || {};
+      itemData.flags[MODULE_ID] = { ...(itemData.flags[MODULE_ID] || {}), is10xScaled: true, disable10xSheet: true, disable10xCard: true };
+
+      const wTags = [
+        "Wondrous Crafted",
+        proj.isWondrousCrossover ? `Craft Crossover (${lockedDisc.label})` : "Spellcraft Creation",
+        `Aetheric Stability: Tier ${fmtTier(stabilityEval.tier)}`,
+        `Arcane Resonance: Tier ${fmtTier(resonanceEval.tier)}`
+      ];
+      itemData.system.tags = Array.from(new Set([...toArray(itemData.system?.tags), ...wTags]));
+
+      const tagHtml = wTags.map(t => `<span style="background:#2f3542;color:#fff;padding:2px 6px;border-radius:3px;font-size:0.75em;margin:2px;display:inline-block;">${t}</span>`).join(" ");
+      let cleanDesc = itemData.system?.description?.value || "";
+      cleanDesc = cleanDesc.replace(/<hr\s*\/?>\s*<h3>Arcane Creation Notes[\s\S]*$/i, "").trim();
+      itemData.system.description = itemData.system.description || {};
+      itemData.system.description.value = `${cleanDesc}<hr/><h3>Arcane Creation Notes</h3><p>Created by <strong>${this.actor.name}</strong> (${wPrefix} quality — Stability Tier ${fmtTier(stabilityEval.tier)}, Resonance Tier ${fmtTier(resonanceEval.tier)}).</p><p>${tagHtml}</p>`;
+
+      await this.actor.createEmbeddedDocuments("Item", [itemData]);
+      projects.splice(idx, 1);
+      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+
+      const rollsHtml = facetRollBreakdown.length > 0 ? `
+        <div style="margin-bottom:6px; border:1px solid #d1d8e0; border-radius:4px; overflow:hidden;">
+          <div style="background:#dfe4ea; padding:3px 6px; font-size:0.8em; font-weight:700; color:#2f3542;">🎲 Independent Arcane Variance Rolls (vs DC ${proj.dc})</div>
+          <div style="padding:4px 6px; font-size:0.78em;">
+            ${facetRollBreakdown.map(fr => `
+              <div style="display:flex; justify-content:space-between; border-bottom:1px dashed #eceff4; padding:1px 0;">
+                <span><strong>${fr.label}</strong>${fr.isNatBoon ? " 🌟" : fr.isNatFlaw ? " 💀" : ""}</span>
+                <span><code style="background:#f1f2f6; padding:1px 4px; border-radius:3px;">d200(${fr.dieRes}) + ${facetMod} = ${fr.total}</code> <strong style="color:${fr.tier < 0 ? "#c0392b" : "#8e44ad"};">Tier ${fmtTier(fr.tier)}</strong></span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : "";
+
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+        content: `
+          <div class="aeris-craft-completion-card" style="border:1px solid #747d8c; border-radius:6px; overflow:hidden; background:#fff; font-family:var(--font-primary); box-shadow:0 2px 6px rgba(0,0,0,0.15);">
+            <div style="background:linear-gradient(135deg, #4a235a, #1e272e); color:#fff; padding:8px 10px; display:flex; align-items:center; gap:8px;">
+              <img src="${itemData.img || "icons/svg/item-bag.svg"}" width="32" height="32" style="border-radius:4px;" />
+              <div>
+                <strong style="font-size:1.05em; display:block;">🔮 ${itemData.name}</strong>
+                <span style="font-size:0.75em; color:#e8daef;">${proj.isWondrousCrossover ? `Craft Crossover (${lockedDisc.label})` : "Wondrous & Arcane Creation"} by ${this.actor.name}</span>
+              </div>
+            </div>
+            <div style="padding:8px 10px; font-size:0.82em; color:#2f3542;">
+              <div style="background:#f1f2f6; border-radius:4px; padding:6px; margin-bottom:6px; display:grid; grid-template-columns:1fr 1fr; gap:4px;">
+                <div><strong>Quality:</strong> <span style="color:${wOverall < 0 ? "#c0392b" : "#8e44ad"}; font-weight:700;">${wPrefix}</span></div>
+                <div><strong>Appraised Value:</strong> ${formatGp(getItemPrice(itemData))} GP</div>
+              </div>
+              ${rollsHtml}
+              <div>${tagHtml}</div>
+            </div>
+          </div>
+        `
+      });
+
+      ui.notifications.info(`Completed wondrous / arcane item: ${itemData.name}!`);
+      this.render();
+      return;
+    }
 
     let prefix = "Serviceable";
     let tierSign = "+1";
@@ -3213,70 +3901,158 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     this.render();
   }
 
-  _openGmWorkshopSettingsDialog() {
-    const gmSettings = getSafeSetting("workshopGmConfig", {
-      failMode: "strikes", strikeThresholdType: "fixed", fixedStrikes: 3,
-      flawBoonEnabled: true, limitBreakMinRank: 100, limitBreakMaxDaily: 1,
-      simpleMundaneDc: 120, martialMundaneDc: 150, exoticMundaneDc: 180,
-      magicBaseDc: 220, magicLinear: 15, magicQuad: 5, magicRushedDc: 50,
-      backlashSeverityMult: 1.0, hardnessSoakEnabled: true,
-      successStepMos: 50, failureStepMof: 40,
-      enable1HourShift: true, enable4HourShift: true, enable8HourShift: true, enableWeeklyShift: true,
-      rankEnhancementCaps: { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 }
+  _openWorkshopReferenceDialog() {
+    const gmCfg = getWorkshopGmConfig();
+    const disabledMap = gmCfg.disabledAbilities || {};
+    const actorAbilitiesAll = evaluateActorCraftingAbilities(this.actor, "general", true);
+    const actorItemNames = new Set((this.actor?.items?.contents || []).map(i => String(i.name || "").toLowerCase()));
+    const actorHasRule = (rule) => (this.actor?.items?.contents || []).some(it => {
+      if (rule.itemTypes && !rule.itemTypes.includes(it.type)) return false;
+      return rule.pattern.test(String(it.name || ""));
     });
+
+    const rowsHtml = PF1E_CRAFTING_ABILITY_RULES.map(r => {
+      const enabled = gmCfg.enablePf1eAbilities !== false && disabledMap[r.id] !== true;
+      const owned = actorHasRule(r);
+      return `
+        <div class="aeris-card" style="padding:7px 9px; border-left:3px solid ${!enabled ? "#636e72" : owned ? "var(--aeris-success)" : "var(--aeris-accent)"}; opacity:${enabled ? "1" : "0.6"};">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:2px;">
+            <strong>${r.label} <span style="color:var(--aeris-text-muted); font-weight:400;">(${r.source})</span></strong>
+            <span style="font-size:0.78em; font-weight:700; color:${!enabled ? "var(--aeris-danger)" : owned ? "var(--aeris-success)" : "var(--aeris-text-muted)"};">
+              ${!enabled ? "Disabled by GM" : owned ? "✓ Active on Character" : r.scopeLabel}
+            </span>
+          </div>
+          <div style="font-size:0.86em; color:var(--aeris-text);">${r.summary}</div>
+        </div>
+      `;
+    }).join("");
+
+    new DialogV2({
+      window: { title: "📖 PF1e D200 Master — Workshop & Class Abilities Reference", icon: "fas fa-book-open", resizable: true },
+      position: { width: 720, height: 700 },
+      classes: ["aeris-workshop-app", "aeris-settings-dialog"],
+      content: `
+        <div class="aeris-dialog-form">
+          <div class="aeris-callout">
+            <div><strong>Active Stacking Caps (Anti-Abuse):</strong> Max Additive Ability Speed <strong>+${Number(gmCfg.abilityMaxSpeedBonus ?? 1.5).toFixed(2)}×</strong> (up to ${(1 + Number(gmCfg.abilityMaxSpeedBonus ?? 1.5)).toFixed(2)}×) · Max GP Sink Discount <strong>-${gmCfg.abilityMaxGoldDiscountPct ?? 15}%</strong> · Max Extra Strikes <strong>+${gmCfg.abilityMaxExtraStrikes ?? 2}</strong> · Max Boon Range Bonus <strong>+${gmCfg.abilityMaxBoonBonus ?? 10}</strong>.</div>
+            <div style="margin-top:4px;"><strong>Tip:</strong> Opening any matching Feat, Class Feature, or Trait on your character sheet also displays its live Workshop effect directly at the top of that ability's sheet.</div>
+          </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Wondrous &amp; Arcane Creation Rules</div>
+            <div style="font-size:0.86em; line-height:1.45;">
+              • <strong>Base Method (🔮 Wondrous &amp; Arcane Tab):</strong> Uses <strong>Spellcraft</strong> (or Craft with <em>Master Craftsman</em>) + matching Item Creation Feat (or fallback Spellcraft ranks) at DC <strong>${gmCfg.wondrousBaseDc ?? 150} + (CL × ${gmCfg.wondrousClStep ?? 10})</strong> and <strong>${gmCfg.wondrousBaseGpPerHr ?? 125} GP/hr</strong>.<br/>
+              • <strong>High-Rank Craft Crossover (📐 Recipe Bench):</strong> At <strong>${gmCfg.wondrousCrossoverMinRank ?? 50}+ ranks</strong> in a matching Craft/Profession skill (e.g. Cobbler/Leather for Boots &amp; Bags, Tailor for Cloaks &amp; Robes, Jeweler for Rings &amp; Amulets), fitting Wondrous Items unlock directly in your Recipe Bench!
+            </div>
+          </div>
+
+          <div class="aeris-section-title">Pathfinder 1e Crafting Feats, Class Features &amp; Traits (${PF1E_CRAFTING_ABILITY_RULES.length})</div>
+          ${rowsHtml}
+        </div>
+      `,
+      buttons: [{ action: "close", label: "Close Reference", default: true }]
+    }).render({ force: true });
+  }
+
+  _openGmWorkshopSettingsDialog() {
+    const gmSettings = getWorkshopGmConfig();
+    const disabledMap = gmSettings.disabledAbilities || {};
     const savedPacksMap = getSafeSetting("craftCompendiums", {});
     const disciplines = this._getAvailableCraftDisciplines();
     const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
     const activePacks = new Set(savedPacksMap[currentDisc.type] || []);
+    const activeWondrousPacks = new Set(savedPacksMap.wondrous || []);
     const allItemPacks = game.packs.filter(p => p.documentName === "Item");
 
     const nonEquipRegex = /(class|spell|feat|buff|race|racial|template|skill|monster-abil|companion|mythic)/i;
     const primaryPacks = allItemPacks.filter(p => !nonEquipRegex.test(`${p.collection} ${p.metadata.label}`));
     const otherPacks = allItemPacks.filter(p => nonEquipRegex.test(`${p.collection} ${p.metadata.label}`));
 
-    const renderPackCb = (p) => `
+    const renderPackCb = (p, cls = "gm-pack-cb", setRef = activePacks) => `
       <label class="aeris-pack-item" title="${p.metadata.label} (${p.collection})">
-        <input type="checkbox" class="gm-pack-cb" value="${p.collection}" ${activePacks.has(p.collection) ? "checked" : ""}>
+        <input type="checkbox" class="${cls}" value="${p.collection}" ${setRef.has(p.collection) ? "checked" : ""}>
         <span>${p.metadata.label} <code>(${p.collection})</code></span>
       </label>
     `;
 
+    const abilityTogglesHtml = PF1E_CRAFTING_ABILITY_RULES.map(r => `
+      <label class="aeris-pack-item" title="${r.summary}">
+        <input type="checkbox" class="gm-ability-cb" value="${r.id}" ${disabledMap[r.id] !== true ? "checked" : ""}>
+        <span><strong>${r.label}</strong> <code>(${r.source})</code></span>
+      </label>
+    `).join("");
+
     new DialogV2({
-      window: { title: `⚙️ Workshop Settings — ${currentDisc.label}`, icon: "fas fa-cog", resizable: true },
-      position: { width: 680, height: 680 },
+      window: { title: `⚙️ GM Workshop Control Center — ${currentDisc.label}`, icon: "fas fa-sliders-h", resizable: true },
+      position: { width: 780, height: 760 },
       classes: ["aeris-workshop-app", "aeris-settings-dialog"],
       content: `
         <form class="aeris-dialog-form">
           <div class="aeris-card">
-            <div class="aeris-section-title" style="margin-bottom:6px;">Allowed Shift Increments</div>
-            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px;">
+            <div class="aeris-section-title" style="margin-bottom:6px;">1. Master Feature Toggles (Enable / Disable Modules)</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-facets" ${gmSettings.enableIndependentFacets !== false ? "checked" : ""}> Per-Stat Independent Variance Rolls</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-rough" ${gmSettings.enableRoughWork !== false ? "checked" : ""}> 3-Band Rough Work (Flawed Gear on Low Skill)</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-flaw-boon-cb" ${gmSettings.flawBoonEnabled !== false ? "checked" : ""}> Nat 1–10 Flaws &amp; Nat 191–200 Eureka Boons</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-abilities" ${gmSettings.enablePf1eAbilities !== false ? "checked" : ""}> PF1e Class / Feat / Trait Crafting Bonuses</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wondrous" ${gmSettings.enableWondrousCrafting !== false ? "checked" : ""}> Wondrous &amp; Arcane Tab + Craft Crossover</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-deduct-gold" ${gmSettings.deductCraftingGold ? "checked" : ""}> Deduct Raw Crafting Gold (⅓ Mundane / ½ Magic GP)</label>
+            </div>
+          </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">2. Allowed Shift Increments &amp; Downtime Speed Tuning</div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; margin-bottom:8px;">
               <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-1h" ${gmSettings.enable1HourShift !== false ? "checked" : ""}> 1 Hour</label>
               <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-4h" ${gmSettings.enable4HourShift !== false ? "checked" : ""}> 4 Hours</label>
               <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-8h" ${gmSettings.enable8HourShift !== false ? "checked" : ""}> 8 Hours</label>
               <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-56h" ${gmSettings.enableWeeklyShift !== false ? "checked" : ""}> Weekly (56h)</label>
             </div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+              <div><label class="aeris-field-label">Mundane Divisor</label><input type="number" id="gm-mundane-div" value="${gmSettings.mundaneSpeedDivisor ?? 1500}" min="200" step="50"></div>
+              <div><label class="aeris-field-label">Max Rank Mastery ×</label><input type="number" step="0.1" id="gm-max-mastery" value="${gmSettings.maxRankMasteryMult ?? 3.0}" min="1.0" max="10.0"></div>
+              <div><label class="aeris-field-label">Magic Base GP/hr</label><input type="number" id="gm-magic-gphr" value="${gmSettings.magicBaseGpPerHr ?? 125}" min="10"></div>
+              <div><label class="aeris-field-label">Wondrous GP/hr</label><input type="number" id="gm-wondrous-gphr" value="${gmSettings.wondrousBaseGpPerHr ?? 125}" min="10"></div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
+              <div><label class="aeris-field-label">Rough Margin (&lt;MoF)</label><input type="number" id="gm-rough-thresh" value="${gmSettings.roughWorkThreshold ?? 50}" min="5" max="150"></div>
+              <div><label class="aeris-field-label">Rough Progress %</label><input type="number" id="gm-rough-pct" value="${gmSettings.roughWorkProgressPct ?? 40}" min="5" max="95"></div>
+              <div><label class="aeris-field-label">Eureka Speed ×</label><input type="number" step="0.1" id="gm-eureka-mult" value="${gmSettings.eurekaSpeedMult ?? 1.5}" min="1.0" max="5.0"></div>
+              <div><label class="aeris-field-label">Facet Roll Weight %</label><input type="number" id="gm-facet-weight" value="${gmSettings.facetOwnRollWeight ?? 65}" min="10" max="95"></div>
+            </div>
           </div>
 
           <div class="aeris-card">
-            <div class="aeris-section-title" style="margin-bottom:6px;">Degrees of Success & Mundane Base DCs</div>
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+            <div class="aeris-section-title" style="margin-bottom:6px;">3. Degrees of Success, Mundane DCs &amp; Tool DCs</div>
+            <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:8px;">
               <div><label class="aeris-field-label">Success Step (MoS per +1 Tier)</label><input type="number" id="gm-step-mos" value="${gmSettings.successStepMos ?? 50}"></div>
               <div><label class="aeris-field-label">Failure Step (MoF per -1 Tier)</label><input type="number" id="gm-step-mof" value="${gmSettings.failureStepMof ?? 40}"></div>
             </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:8px;">
+              <div><label class="aeris-field-label">Simple Item DC</label><input type="number" id="gm-dc-simple" value="${gmSettings.simpleMundaneDc ?? 120}"></div>
+              <div><label class="aeris-field-label">Martial Item DC</label><input type="number" id="gm-dc-martial" value="${gmSettings.martialMundaneDc ?? 150}"></div>
+              <div><label class="aeris-field-label">Exotic Item DC</label><input type="number" id="gm-dc-exotic" value="${gmSettings.exoticMundaneDc ?? 180}"></div>
+            </div>
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
-              <div><label class="aeris-field-label">Simple DC</label><input type="number" id="gm-dc-simple" value="${gmSettings.simpleMundaneDc ?? 120}"></div>
-              <div><label class="aeris-field-label">Martial DC</label><input type="number" id="gm-dc-martial" value="${gmSettings.martialMundaneDc ?? 150}"></div>
-              <div><label class="aeris-field-label">Exotic DC</label><input type="number" id="gm-dc-exotic" value="${gmSettings.exoticMundaneDc ?? 180}"></div>
+              <div><label class="aeris-field-label">Standard Tool DC</label><input type="number" id="gm-dc-tool-std" value="${gmSettings.standardToolDc ?? 130}"></div>
+              <div><label class="aeris-field-label">Masterwork Tool DC</label><input type="number" id="gm-dc-tool-mw" value="${gmSettings.masterworkToolDc ?? 185}"></div>
+              <div><label class="aeris-field-label">Runeforged Tool DC</label><input type="number" id="gm-dc-tool-mag" value="${gmSettings.magicToolDc ?? 245}"></div>
             </div>
           </div>
 
           <div class="aeris-card">
-            <div class="aeris-section-title" style="margin-bottom:6px;">Magic Compounding DC & Arcane Backlash</div>
+            <div class="aeris-section-title" style="margin-bottom:6px;">4. Magic Enchanting, Wondrous Items &amp; Arcane Backlash</div>
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
-              <div><label class="aeris-field-label">Base DC</label><input type="number" id="gm-dc-magbase" value="${gmSettings.magicBaseDc ?? 220}"></div>
+              <div><label class="aeris-field-label">Enchant Base DC</label><input type="number" id="gm-dc-magbase" value="${gmSettings.magicBaseDc ?? 220}"></div>
               <div><label class="aeris-field-label">Linear (×T)</label><input type="number" id="gm-dc-maglin" value="${gmSettings.magicLinear ?? 15}"></div>
               <div><label class="aeris-field-label">Quad (×T²)</label><input type="number" id="gm-dc-magquad" value="${gmSettings.magicQuad ?? 5}"></div>
               <div><label class="aeris-field-label">Rush (+DC)</label><input type="number" id="gm-dc-magrush" value="${gmSettings.magicRushedDc ?? 50}"></div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+              <div><label class="aeris-field-label">Wondrous Base DC</label><input type="number" id="gm-dc-wondbase" value="${gmSettings.wondrousBaseDc ?? 150}"></div>
+              <div><label class="aeris-field-label">Wondrous CL Step</label><input type="number" id="gm-dc-wondcl" value="${gmSettings.wondrousClStep ?? 10}"></div>
+              <div><label class="aeris-field-label">Missing Prereq +DC</label><input type="number" id="gm-dc-wondpre" value="${gmSettings.wondrousMissingPrereqDc ?? 50}"></div>
+              <div><label class="aeris-field-label">Craft Crossover Rank</label><input type="number" id="gm-wond-cross-rank" value="${gmSettings.wondrousCrossoverMinRank ?? 50}" min="1" max="200"></div>
             </div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; align-items:end;">
               <div><label class="aeris-field-label">Backlash Severity Mult</label><input type="number" step="0.1" id="gm-backlash-mult" value="${gmSettings.backlashSeverityMult ?? 1.0}"></div>
@@ -3287,8 +4063,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           </div>
 
           <div class="aeris-card">
-            <div class="aeris-section-title" style="margin-bottom:6px;">Failure Tolerance, Flaws/Boons & Limit-Breaks</div>
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+            <div class="aeris-section-title" style="margin-bottom:6px;">5. Failure Tolerance &amp; Limit-Breaks</div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:8px;">
               <div>
                 <label class="aeris-field-label">Failure Mode</label>
                 <select id="gm-fail-mode">
@@ -3297,38 +4073,45 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 </select>
               </div>
               <div>
-                <label class="aeris-field-label">Strike Limit</label>
-                <input type="number" id="gm-fixed-strikes" value="${gmSettings.fixedStrikes || 3}" min="1" max="10">
+                <label class="aeris-field-label">Strike Mode</label>
+                <select id="gm-strike-type">
+                  <option value="fixed" ${gmSettings.strikeThresholdType !== "dynamic" ? "selected" : ""}>Fixed Strikes</option>
+                  <option value="dynamic" ${gmSettings.strikeThresholdType === "dynamic" ? "selected" : ""}>Dynamic (Rolls / 3)</option>
+                </select>
               </div>
-            </div>
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; align-items:end;">
-              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; padding-bottom:4px;">
-                <input type="checkbox" id="gm-flaw-boon-cb" ${gmSettings.flawBoonEnabled ? "checked" : ""}> Nat 1–10 Flaws & 191–200 Boons
-              </label>
               <div>
-                <label class="aeris-field-label">Limit-Break Min Rank / Daily Uses</label>
-                <div style="display:flex; gap:6px;">
-                  <input type="number" id="gm-lb-rank" value="${gmSettings.limitBreakMinRank || 100}" min="10" placeholder="Rank">
-                  <input type="number" id="gm-lb-daily" value="${gmSettings.limitBreakMaxDaily || 1}" min="1" max="10" placeholder="Uses">
-                </div>
+                <label class="aeris-field-label">Fixed Strike Limit</label>
+                <input type="number" id="gm-fixed-strikes" value="${gmSettings.fixedStrikes || 3}" min="1" max="15">
               </div>
             </div>
-            <div style="margin-top:8px; padding-top:6px; border-top:1px solid var(--aeris-border);">
-              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                <input type="checkbox" id="gm-deduct-gold" ${gmSettings.deductCraftingGold ? "checked" : ""}> Deduct Raw Crafting Gold (⅓ Mundane / ½ Magic GP Sink)
-              </label>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+              <div><label class="aeris-field-label">Limit-Break Min Rank</label><input type="number" id="gm-lb-rank" value="${gmSettings.limitBreakMinRank || 100}" min="10"></div>
+              <div><label class="aeris-field-label">Limit-Break Daily Uses</label><input type="number" id="gm-lb-daily" value="${gmSettings.limitBreakMaxDaily || 1}" min="1" max="10"></div>
             </div>
           </div>
 
           <div class="aeris-card">
-            <div class="aeris-section-title" style="margin-bottom:6px;">Artisan Tools & Workbench Proximity</div>
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
-              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                <input type="checkbox" id="gm-require-tools" ${getSafeSetting("requireTradeTools", true) !== false ? "checked" : ""}> Require Trade Tools per Discipline
-              </label>
-              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
-                <input type="checkbox" id="gm-require-station" ${getSafeSetting("requireCraftingStation", false) === true ? "checked" : ""}> Require Nearby Workbench / Region
-              </label>
+            <div class="aeris-section-title" style="margin-bottom:6px;">6. PF1e Class / Feat / Trait Stacking Caps &amp; Individual Toggles</div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+              <div><label class="aeris-field-label">Max Speed Bonus (+×)</label><input type="number" step="0.1" id="gm-cap-speed" value="${gmSettings.abilityMaxSpeedBonus ?? 1.5}" min="0" max="5"></div>
+              <div><label class="aeris-field-label">Max GP Discount (%)</label><input type="number" id="gm-cap-disc" value="${gmSettings.abilityMaxGoldDiscountPct ?? 15}" min="0" max="50"></div>
+              <div><label class="aeris-field-label">Max Extra Strikes</label><input type="number" id="gm-cap-strikes" value="${gmSettings.abilityMaxExtraStrikes ?? 2}" min="0" max="5"></div>
+              <div><label class="aeris-field-label">Max Boon Range (+)</label><input type="number" id="gm-cap-boon" value="${gmSettings.abilityMaxBoonBonus ?? 10}" min="0" max="30"></div>
+            </div>
+            <details class="aeris-details">
+              <summary>Individual PF1e Ability Rules (${PF1E_CRAFTING_ABILITY_RULES.length} — Uncheck any to disable)</summary>
+              <div class="aeris-pack-grid" style="margin-top:6px;">
+                ${abilityTogglesHtml}
+              </div>
+            </details>
+          </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">7. Artisan Tools &amp; Workbench Proximity</div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:8px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-require-tools" ${getSafeSetting("requireTradeTools", true) !== false ? "checked" : ""}> Require Trade Tools</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-tiered-tools" ${gmSettings.enforceTieredTools !== false ? "checked" : ""}> Tiered Tools (MW Needs MW)</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-require-station" ${getSafeSetting("requireCraftingStation", false) === true ? "checked" : ""}> Require Nearby Station</label>
             </div>
             <div style="display:grid; grid-template-columns: 0.7fr 1.3fr; gap:8px; align-items:end; margin-bottom:8px;">
               <div>
@@ -3353,23 +4136,41 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           </div>
 
           <div class="aeris-card">
-            <div class="aeris-section-title" style="margin-bottom:6px;">Source Compendiums for ${currentDisc.label} (${currentDisc.categoryLabel})</div>
-            <p style="font-size:0.8em; color:var(--aeris-text-muted); margin:0 0 8px 0;">Select equipment packs to search for blueprints under <strong>${currentDisc.type}</strong> (leave unchecked to use smart defaults):</p>
+            <div class="aeris-section-title" style="margin-bottom:6px;">8. Source Compendiums — ${currentDisc.label} (${currentDisc.categoryLabel})</div>
+            <p style="font-size:0.8em; color:var(--aeris-text-muted); margin:0 0 8px 0;">Select equipment packs for <strong>${currentDisc.type}</strong> (leave unchecked for smart defaults):</p>
             <div class="aeris-pack-grid">
-              ${primaryPacks.map(renderPackCb).join("")}
+              ${primaryPacks.map(p => renderPackCb(p, "gm-pack-cb", activePacks)).join("")}
             </div>
             ${otherPacks.length > 0 ? `
               <details class="aeris-details" style="margin-top:8px;">
                 <summary>Other / Non-Equipment Packs (${otherPacks.length})</summary>
                 <div class="aeris-pack-grid" style="margin-top:6px;">
-                  ${otherPacks.map(renderPackCb).join("")}
+                  ${otherPacks.map(p => renderPackCb(p, "gm-pack-cb", activePacks)).join("")}
                 </div>
               </details>
             ` : ""}
           </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px; color:var(--aeris-magic);">9. Source Compendiums — Wondrous &amp; Arcane Creation Tab</div>
+            <p style="font-size:0.8em; color:var(--aeris-text-muted); margin:0 0 8px 0;">Select packs searched by the <strong>🔮 Wondrous &amp; Arcane</strong> tab (leave unchecked for smart defaults):</p>
+            <div class="aeris-pack-grid">
+              ${primaryPacks.map(p => renderPackCb(p, "gm-wondrous-pack-cb", activeWondrousPacks)).join("")}
+            </div>
+          </div>
         </form>
       `,
       buttons: [
+        {
+          action: "reset",
+          label: "Reset Defaults",
+          callback: async () => {
+            await setSafeSetting("workshopGmConfig", foundry.utils.deepClone(DEFAULT_WORKSHOP_GM_CONFIG));
+            CompendiumCache.invalidate();
+            ui.notifications.info("Workshop settings reset to defaults.");
+            this.render();
+          }
+        },
         {
           action: "save",
           label: "Save Workshop Settings",
@@ -3377,44 +4178,81 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           callback: async (event, button, dialog) => {
             const el = dialog.element;
             const checked = (sel) => Boolean(el.querySelector(sel)?.checked);
-            const numInt = (sel, def) => parseInt(el.querySelector(sel)?.value, 10) || def;
-            const numFloat = (sel, def) => parseFloat(el.querySelector(sel)?.value) || def;
+            const numInt = (sel, def) => {
+              const v = parseInt(el.querySelector(sel)?.value, 10);
+              return Number.isFinite(v) ? v : def;
+            };
+            const numFloat = (sel, def) => {
+              const v = parseFloat(el.querySelector(sel)?.value);
+              return Number.isFinite(v) ? v : def;
+            };
+
+            const nextDisabledAbilities = {};
+            el.querySelectorAll(".gm-ability-cb").forEach(cb => {
+              if (!cb.checked) nextDisabledAbilities[cb.value] = true;
+            });
 
             await setSafeSetting("workshopGmConfig", {
               ...gmSettings,
+              enableIndependentFacets: checked("#gm-en-facets"),
+              enableRoughWork: checked("#gm-en-rough"),
+              roughWorkThreshold: numInt("#gm-rough-thresh", 50),
+              roughWorkProgressPct: numInt("#gm-rough-pct", 40),
+              flawBoonEnabled: checked("#gm-flaw-boon-cb"),
+              eurekaSpeedMult: numFloat("#gm-eureka-mult", 1.5),
+              enablePf1eAbilities: checked("#gm-en-abilities"),
+              enableWondrousCrafting: checked("#gm-en-wondrous"),
+              wondrousCrossoverMinRank: numInt("#gm-wond-cross-rank", 50),
+              enforceTieredTools: checked("#gm-tiered-tools"),
+              deductCraftingGold: checked("#gm-deduct-gold"),
               enable1HourShift: checked("#gm-shift-1h"),
               enable4HourShift: checked("#gm-shift-4h"),
               enable8HourShift: checked("#gm-shift-8h"),
               enableWeeklyShift: checked("#gm-shift-56h"),
+              mundaneSpeedDivisor: numInt("#gm-mundane-div", 1500),
+              maxRankMasteryMult: numFloat("#gm-max-mastery", 3.0),
+              magicBaseGpPerHr: numInt("#gm-magic-gphr", 125),
+              wondrousBaseGpPerHr: numInt("#gm-wondrous-gphr", 125),
+              facetOwnRollWeight: numInt("#gm-facet-weight", 65),
+              abilityMaxSpeedBonus: numFloat("#gm-cap-speed", 1.5),
+              abilityMaxGoldDiscountPct: numInt("#gm-cap-disc", 15),
+              abilityMaxExtraStrikes: numInt("#gm-cap-strikes", 2),
+              abilityMaxBoonBonus: numInt("#gm-cap-boon", 10),
+              disabledAbilities: nextDisabledAbilities,
               successStepMos: numInt("#gm-step-mos", 50),
               failureStepMof: numInt("#gm-step-mof", 40),
               simpleMundaneDc: numInt("#gm-dc-simple", 120),
               martialMundaneDc: numInt("#gm-dc-martial", 150),
               exoticMundaneDc: numInt("#gm-dc-exotic", 180),
+              standardToolDc: numInt("#gm-dc-tool-std", 130),
+              masterworkToolDc: numInt("#gm-dc-tool-mw", 185),
+              magicToolDc: numInt("#gm-dc-tool-mag", 245),
               magicBaseDc: numInt("#gm-dc-magbase", 220),
               magicLinear: numInt("#gm-dc-maglin", 15),
               magicQuad: numInt("#gm-dc-magquad", 5),
               magicRushedDc: numInt("#gm-dc-magrush", 50),
+              wondrousBaseDc: numInt("#gm-dc-wondbase", 150),
+              wondrousClStep: numInt("#gm-dc-wondcl", 10),
+              wondrousMissingPrereqDc: numInt("#gm-dc-wondpre", 50),
               backlashSeverityMult: numFloat("#gm-backlash-mult", 1.0),
               hardnessSoakEnabled: checked("#gm-hardness-soak"),
               failMode: el.querySelector("#gm-fail-mode")?.value || "strikes",
+              strikeThresholdType: el.querySelector("#gm-strike-type")?.value || "fixed",
               fixedStrikes: numInt("#gm-fixed-strikes", 3),
-              flawBoonEnabled: checked("#gm-flaw-boon-cb"),
               limitBreakMinRank: numInt("#gm-lb-rank", 100),
-              limitBreakMaxDaily: numInt("#gm-lb-daily", 1),
-              deductCraftingGold: checked("#gm-deduct-gold")
+              limitBreakMaxDaily: numInt("#gm-lb-daily", 1)
             });
 
             await setSafeSetting("requireTradeTools", checked("#gm-require-tools"));
             await setSafeSetting("requireCraftingStation", checked("#gm-require-station"));
             await setSafeSetting("craftingStationRange", Math.max(5, numInt("#gm-station-range", 15)));
 
-            const selected = Array.from(el.querySelectorAll(".gm-pack-cb:checked")).map(cb => cb.value);
-            savedPacksMap[currentDisc.type] = selected;
+            savedPacksMap[currentDisc.type] = Array.from(el.querySelectorAll(".gm-pack-cb:checked")).map(cb => cb.value);
+            savedPacksMap.wondrous = Array.from(el.querySelectorAll(".gm-wondrous-pack-cb:checked")).map(cb => cb.value);
             await setSafeSetting("craftCompendiums", savedPacksMap);
             CompendiumCache.invalidate();
 
-            ui.notifications.info("Updated Workshop settings and difficulty configuration!");
+            ui.notifications.info("Updated GM Workshop Control Center settings!");
             this.render();
           }
         }

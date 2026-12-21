@@ -9,6 +9,85 @@ export const TOOLS_COMPENDIUM_NAME = "pf1-d200-artisan-tools";
 export const TOOLS_COMPENDIUM_COLLECTION = `world.${TOOLS_COMPENDIUM_NAME}`;
 
 /**
+ * Unified default configuration for the GM Workshop Control Center.
+ * Every tunable parameter, feature toggle, and stacking cap lives here.
+ */
+export const DEFAULT_WORKSHOP_GM_CONFIG = {
+  // Master Feature Toggles
+  enableIndependentFacets: true,
+  enableRoughWork: true,
+  roughWorkThreshold: 50,
+  roughWorkProgressPct: 40,
+  flawBoonEnabled: true,
+  eurekaSpeedMult: 1.5,
+  enablePf1eAbilities: true,
+  enableWondrousCrafting: true,
+  wondrousCrossoverMinRank: 50,
+  enforceTieredTools: true,
+  deductCraftingGold: false,
+  // Allowed Shift Increments
+  enable1HourShift: true,
+  enable4HourShift: true,
+  enable8HourShift: true,
+  enableWeeklyShift: true,
+  // Speed & Variance Tuning
+  mundaneSpeedDivisor: 1500,
+  maxRankMasteryMult: 3.0,
+  magicBaseGpPerHr: 125,
+  wondrousBaseGpPerHr: 125,
+  facetOwnRollWeight: 65,
+  // PF1e Class / Feat / Trait Stacking Caps
+  abilityMaxSpeedBonus: 1.5,
+  abilityMaxGoldDiscountPct: 15,
+  abilityMaxExtraStrikes: 2,
+  abilityMaxBoonBonus: 10,
+  disabledAbilities: {},
+  // Degrees of Success, Base DCs & Tool DCs
+  successStepMos: 50,
+  failureStepMof: 40,
+  simpleMundaneDc: 120,
+  martialMundaneDc: 150,
+  exoticMundaneDc: 180,
+  standardToolDc: 130,
+  masterworkToolDc: 185,
+  magicToolDc: 245,
+  // Magic, Wondrous & Backlash
+  magicBaseDc: 220,
+  magicLinear: 15,
+  magicQuad: 5,
+  magicRushedDc: 50,
+  wondrousBaseDc: 150,
+  wondrousClStep: 10,
+  wondrousMissingPrereqDc: 50,
+  backlashSeverityMult: 1.0,
+  hardnessSoakEnabled: true,
+  // Failure Tolerance & Limit-Breaks
+  failMode: "strikes",
+  strikeThresholdType: "fixed",
+  fixedStrikes: 3,
+  limitBreakMinRank: 100,
+  limitBreakMaxDaily: 1,
+  rankEnhancementCaps: { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 }
+};
+
+export function getWorkshopGmConfig() {
+  try {
+    const saved = game.settings.get(MODULE_ID, "workshopGmConfig") || {};
+    return {
+      ...DEFAULT_WORKSHOP_GM_CONFIG,
+      ...saved,
+      disabledAbilities: { ...(saved.disabledAbilities || {}) },
+      rankEnhancementCaps: {
+        ...DEFAULT_WORKSHOP_GM_CONFIG.rankEnhancementCaps,
+        ...(saved.rankEnhancementCaps || {})
+      }
+    };
+  } catch (e) {
+    return { ...DEFAULT_WORKSHOP_GM_CONFIG, disabledAbilities: {} };
+  }
+}
+
+/**
  * Required tool definitions for each smart trade category + Magic Enchanting.
  * Patterns match both native Pathfinder 1e kits/tools AND our custom tools.
  */
@@ -323,6 +402,11 @@ export function evaluateActorTradeTool(actor, tradeType, requiredTier = "standar
  * (with a tougher DC & refined stock); Runeforged tools require a Masterwork tool.
  */
 export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) {
+  const gmConfig = getWorkshopGmConfig();
+  const stdDc = gmConfig.standardToolDc ?? 130;
+  const mwDc = gmConfig.masterworkToolDc ?? 185;
+  const magDc = gmConfig.magicToolDc ?? 245;
+
   const tradeKeys = [];
   if (disciplineType === "general") {
     for (const k of Object.keys(TRADE_TOOL_REQUIREMENTS)) {
@@ -464,7 +548,7 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
       name: def.toolName,
       toolTier: "standard",
       requiredToolTier: "none",
-      dc: tradeKey === "magic" ? 150 : 130,
+      dc: tradeKey === "magic" ? stdDc + 20 : stdDc,
       targetPrice: baseGp,
       weight: def.weight,
       minRanks: tradeKey === "magic" ? 20 : 0
@@ -476,7 +560,7 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
       name: `Masterwork ${def.toolName}`,
       toolTier: "masterwork",
       requiredToolTier: "standard",
-      dc: tradeKey === "magic" ? 205 : 185,
+      dc: tradeKey === "magic" ? mwDc + 20 : mwDc,
       targetPrice: mwkGp,
       weight: def.weight,
       minRanks: tradeKey === "magic" ? 30 : 10
@@ -488,7 +572,7 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
       name: `Runeforged ${def.toolName}`,
       toolTier: "magic",
       requiredToolTier: "masterwork",
-      dc: 245,
+      dc: magDc,
       targetPrice: magicGp,
       weight: Math.max(0.5, Number((def.weight * 0.5).toFixed(1))),
       minRanks: 50
@@ -499,132 +583,452 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
 }
 
 /**
- * Automatically detects Pathfinder 1e crafting feats, class features, and traits on an actor
- * and converts them into balanced, capped 10x D200 Workshop bonuses (preventing runaway stacking).
+ * Single source of truth for Pathfinder 1e crafting feats, class features, and traits.
+ * Drives live Workshop bonuses, Item Sheet annotations, In-App Reference, and GM toggles.
  */
-export function evaluateActorCraftingAbilities(actor, tradeType = "general", isMagic = false) {
-  const items = actor?.items?.contents || [];
-  const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
-  const names = items
-    .filter(i => featLikeTypes.has(i.type) || i.type === "equipment" || i.type === "loot")
-    .map(i => ({ name: String(i.name || ""), type: i.type }));
+export const PF1E_CRAFTING_ABILITY_RULES = [
+  {
+    id: "instant_alchemy",
+    label: "Instant Alchemy",
+    source: "Alchemist 18",
+    scope: "alchemy",
+    scopeLabel: "Alchemy & Poison",
+    pattern: /\binstant\s*alchemy\b/i,
+    supersedes: ["swift_alchemy"],
+    speedBonus: 0.65,
+    boonRangeBonus: 5,
+    summary: "+0.65× speed & +5 Nat Boon range on Alchemy/Poison (replaces Swift Alchemy)."
+  },
+  {
+    id: "swift_alchemy",
+    label: "Swift Alchemy",
+    source: "Alchemist 3",
+    scope: "alchemy",
+    scopeLabel: "Alchemy & Poison",
+    pattern: /\bswift\s*alchemy\b/i,
+    speedBonus: 0.35,
+    summary: "+0.35× crafting speed on Alchemy & Poison projects."
+  },
+  {
+    id: "master_alchemist",
+    label: "Master Alchemist",
+    source: "Feat",
+    scope: "alchemy",
+    scopeLabel: "Alchemy & Poison",
+    pattern: /\bmaster\s*alchemist\b/i,
+    checkBonus: 20,
+    speedBonus: 0.50,
+    boonRangeBonus: 5,
+    summary: "+20 check bonus, +0.50× speed, & +5 Nat Boon range on Alchemy & Poison."
+  },
+  {
+    id: "alchemist_class",
+    label: "Alchemist Class",
+    source: "Class",
+    scope: "alchemy",
+    scopeLabel: "Alchemy & Poison",
+    itemTypes: ["class"],
+    pattern: /\balchemist\b/i,
+    speedBonus: 0.15,
+    summary: "+0.15× crafting speed specialization on Alchemy & Poison."
+  },
+  {
+    id: "arcane_builder",
+    label: "Arcane Builder",
+    source: "Wizard Discovery",
+    scope: "magic",
+    scopeLabel: "Magic Enchanting & Wondrous",
+    pattern: /\barcane\s*builder\b/i,
+    speedBonus: 0.25,
+    summary: "+0.25× crafting speed on Magic Enchanting & Wondrous Item projects."
+  },
+  {
+    id: "master_craftsman",
+    label: "Master Craftsman",
+    source: "Feat",
+    scope: "all",
+    scopeLabel: "All Trades, Magic & Wondrous",
+    pattern: /\b(master\s*craftsman|father\s*of\s*creation)\b/i,
+    checkBonus: 15,
+    extraStrikes: 1,
+    unlocksMagicCrafting: true,
+    unlocksWondrous: true,
+    summary: "+15 check bonus, +1 Strike tolerance, and unlocks Magic Enchanting & Wondrous crafting using Craft/Profession."
+  },
+  {
+    id: "forgemaster",
+    label: "Forgemaster / Runeforger",
+    source: "Cleric Archetype / Feature",
+    scope: "metal_or_magic",
+    scopeLabel: "Metalwork, Weapons, Armor & Magic",
+    pattern: /\b(forgemaster|master\s*smith|runeforger|craftsmith)\b/i,
+    checkBonus: 20,
+    speedBonus: 0.35,
+    extraStrikes: 1,
+    backlashReduction: 10,
+    summary: "+20 check bonus, +0.35× speed, +1 Strike tolerance, and -10 Arcane Backlash damage on Metalwork & Magic."
+  },
+  {
+    id: "soul_forger",
+    label: "Soul Forger / Master Armorer",
+    source: "Magus / Fighter Feature",
+    scope: "metal_or_magic",
+    scopeLabel: "Metalwork, Weapons, Armor & Magic",
+    pattern: /\b(soul\s*forger|master\s*armorer)\b/i,
+    speedBonus: 0.25,
+    extraStrikes: 1,
+    boonRangeBonus: 5,
+    summary: "+0.25× speed, +1 Strike tolerance, & +5 Nat Boon range on Metalwork & Magic."
+  },
+  {
+    id: "cooperative_crafting",
+    label: "Cooperative Crafting / Valet Familiar",
+    source: "Feat / Familiar",
+    scope: "all",
+    scopeLabel: "All Trades, Magic & Wondrous",
+    pattern: /\b(cooperative\s*crafting|valet\s*familiar|artisan\s*assistant)\b/i,
+    checkBonus: 20,
+    speedBonus: 0.35,
+    summary: "+20 Aid Another check bonus & +0.35× crafting speed across all projects."
+  },
+  {
+    id: "signature_skill",
+    label: "Signature Skill (Craft) / Prodigy",
+    source: "Feat",
+    scope: "all",
+    scopeLabel: "All Trades, Magic & Wondrous",
+    pattern: /\b(signature\s*skill.*craft|incredible\s*craftsman|master\s*artisan|prodigy)\b/i,
+    speedBonus: 0.25,
+    boonRangeBonus: 5,
+    summary: "+0.25× speed & +5 Nat Boon range across all crafting disciplines."
+  },
+  {
+    id: "racial_craft",
+    label: "Dwarven Craftsman / Master Tinker",
+    source: "Racial Trait",
+    scope: "metal_or_tech",
+    scopeLabel: "Metalwork, Jewelry, Traps & Firearms",
+    pattern: /\b(craftsman|dwarven\s*craft|stonecunning|master\s*tinker)\b/i,
+    speedBonus: 0.15,
+    summary: "+0.15× crafting speed on Metalwork, Jewelry, Traps, and Firearms."
+  },
+  {
+    id: "cost_trait",
+    label: "Hedge Magician / Spark of Creation",
+    source: "Trait",
+    scope: "all",
+    scopeLabel: "All Trades, Magic & Wondrous",
+    pattern: /\b(hedge\s*magician|spark\s*of\s*creation|eldritch\s*smith|guild\s*artisan)\b/i,
+    goldDiscount: 0.05,
+    summary: "-5% GP Sink crafting cost (stacking capped by GM settings, default 15% max)."
+  },
+  {
+    id: "craft_wondrous",
+    label: "Craft Wondrous / Ring / Rod / Staff / Wand",
+    source: "Item Creation Feat",
+    scope: "magic",
+    scopeLabel: "Wondrous & Arcane Creation",
+    pattern: /\b(craft\s*wondrous\s*item|forge\s*ring|craft\s*rod|craft\s*staff|craft\s*wand|craft\s*magic\s*arms)\b/i,
+    speedBonus: 0.15,
+    unlocksWondrous: true,
+    summary: "Unlocks base Spellcraft creation for Wondrous/Arcane items and grants +0.15× creation speed."
+  },
+  {
+    id: "brew_scribe",
+    label: "Brew Potion / Scribe Scroll",
+    source: "Item Creation Feat",
+    scope: "magic",
+    scopeLabel: "Potions, Scrolls & Consumables",
+    pattern: /\b(brew\s*potion|scribe\s*scroll)\b/i,
+    speedBonus: 0.20,
+    unlocksWondrous: true,
+    summary: "Unlocks Potion/Scroll creation in the Wondrous & Arcane bench and grants +0.20× speed."
+  }
+];
 
-  const has = (regex) => names.some(n => regex.test(n.name));
-
-  const active = [];
-  let checkBonus = 0;
-  let speedBonusAdd = 0; // Additive speed bonus, capped at +1.50 (total max 2.50x from abilities)
-  let goldDiscount = 0;  // Capped at 15% max (0.15)
-  let extraStrikes = 0;  // Capped at +2
-  let boonRangeBonus = 0; // Widens Nat Boon threshold (e.g., 191 -> 186), capped at 10
-  let backlashReduction = 0;
-  let unlocksMagicCrafting = false;
-
+function _ruleAppliesToScope(rule, tradeType, isMagic) {
   const isAlchemy = tradeType === "alchemy" || tradeType === "poison";
   const isMetal = ["blacksmith", "weapon", "armor"].includes(tradeType);
+  const isTech = ["jewelry", "traps", "firearm"].includes(tradeType);
 
-  // Alchemist class features & feats
-  if (isAlchemy) {
-    if (has(/\binstant\s*alchemy\b/i)) {
-      speedBonusAdd += 0.65;
-      boonRangeBonus += 5;
-      active.push("Instant Alchemy (+0.65× speed, Boon 186+)");
-    } else if (has(/\bswift\s*alchemy\b/i)) {
-      speedBonusAdd += 0.35;
-      active.push("Swift Alchemy (+0.35× speed)");
+  if (rule.scope === "all") return true;
+  if (rule.scope === "alchemy") return isAlchemy;
+  if (rule.scope === "magic") return isMagic || tradeType === "magic" || tradeType === "wondrous";
+  if (rule.scope === "metal_or_magic") return isMetal || isMagic || tradeType === "magic";
+  if (rule.scope === "metal_or_tech") return isMetal || isTech;
+  return true;
+}
+
+/**
+ * Returns all PF1E_CRAFTING_ABILITY_RULES matched by a single Item document
+ * (used for live Item Sheet annotation badges).
+ */
+export function matchCraftingAbilityRulesForItem(item) {
+  if (!item) return [];
+  const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
+  if (!featLikeTypes.has(item.type)) return [];
+  const name = String(item.name || "");
+  return PF1E_CRAFTING_ABILITY_RULES.filter(rule => {
+    if (rule.itemTypes && !rule.itemTypes.includes(item.type)) return false;
+    return rule.pattern.test(name);
+  });
+}
+
+/**
+ * Automatically detects Pathfinder 1e crafting feats, class features, and traits on an actor
+ * and converts them into balanced, GM-capped 10x D200 Workshop bonuses.
+ */
+export function evaluateActorCraftingAbilities(actor, tradeType = "general", isMagic = false) {
+  const gmConfig = getWorkshopGmConfig();
+  if (gmConfig.enablePf1eAbilities === false) {
+    return {
+      active: [],
+      matchedRules: [],
+      checkBonus: 0,
+      speedMult: 1.0,
+      goldDiscount: 0,
+      extraStrikes: 0,
+      boonThreshold: 191,
+      backlashReduction: 0,
+      unlocksMagicCrafting: false,
+      unlocksWondrous: false
+    };
+  }
+
+  const items = actor?.items?.contents || [];
+  const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
+  const candidates = items.filter(i => featLikeTypes.has(i.type));
+  const disabledMap = gmConfig.disabledAbilities || {};
+
+  // First pass: find all matching enabled rules for this actor & scope
+  const matched = [];
+  const matchedIds = new Set();
+  for (const rule of PF1E_CRAFTING_ABILITY_RULES) {
+    if (disabledMap[rule.id] === true) continue;
+    if (!_ruleAppliesToScope(rule, tradeType, isMagic)) continue;
+    const hit = candidates.find(it => {
+      if (rule.itemTypes && !rule.itemTypes.includes(it.type)) return false;
+      return rule.pattern.test(String(it.name || ""));
+    });
+    if (hit) {
+      matched.push({ rule, itemName: hit.name });
+      matchedIds.add(rule.id);
     }
-    if (has(/\bmaster\s*alchemist\b/i)) {
-      checkBonus += 20;
-      speedBonusAdd += 0.50;
-      boonRangeBonus += 5;
-      active.push("Master Alchemist (+20, +0.50× speed)");
-    } else if (has(/\balchemist\b/i) && items.some(i => i.type === "class" && /\balchemist\b/i.test(i.name))) {
-      speedBonusAdd += 0.15;
-      active.push("Alchemist Specialization (+0.15× speed)");
-    }
   }
 
-  // Wizard / Arcane crafting abilities
-  if (isMagic) {
-    if (has(/\barcane\s*builder\b/i)) {
-      speedBonusAdd += 0.25;
-      active.push("Arcane Builder (+0.25× speed)");
-    }
-    if (has(/\bfather\s*of\s*creation|master\s*craftsman\b/i)) {
-      unlocksMagicCrafting = true;
-      checkBonus += 15;
-      extraStrikes += 1;
-      active.push("Master Craftsman (+15, +1 Strike, unlocks Magic)");
-    }
-  } else if (has(/\bmaster\s*craftsman\b/i)) {
-    unlocksMagicCrafting = true;
-    checkBonus += 15;
-    extraStrikes += 1;
-    active.push("Master Craftsman (+15, +1 Strike)");
+  // Respect supersedes (e.g., Instant Alchemy supersedes Swift Alchemy)
+  const supersededIds = new Set();
+  for (const m of matched) {
+    for (const sup of (m.rule.supersedes || [])) supersededIds.add(sup);
   }
 
-  // Forgemaster Cleric / Soul Forger Magus / Master Armorer Fighter
-  if (isMetal || isMagic) {
-    if (has(/\b(forgemaster|master\s*smith|runeforger|craftsmith)\b/i)) {
-      checkBonus += 20;
-      speedBonusAdd += 0.35;
-      extraStrikes += 1;
-      backlashReduction += 10;
-      active.push("Forgemaster (+20, +0.35× speed, +1 Strike)");
-    }
-    if (has(/\b(soul\s*forger|master\s*armorer)\b/i)) {
-      speedBonusAdd += 0.25;
-      extraStrikes += 1;
-      boonRangeBonus += 5;
-      active.push("Soul Forger / Master Armorer (+0.25× speed, +1 Strike)");
-    }
+  const active = [];
+  const matchedRules = [];
+  let checkBonus = 0;
+  let speedBonusAdd = 0;
+  let goldDiscount = 0;
+  let extraStrikes = 0;
+  let boonRangeBonus = 0;
+  let backlashReduction = 0;
+  let unlocksMagicCrafting = false;
+  let unlocksWondrous = false;
+
+  for (const m of matched) {
+    if (supersededIds.has(m.rule.id)) continue;
+    const r = m.rule;
+    matchedRules.push({ ...r, itemName: m.itemName });
+
+    if (r.checkBonus) checkBonus += r.checkBonus;
+    if (r.speedBonus) speedBonusAdd += r.speedBonus;
+    if (r.goldDiscount) goldDiscount += r.goldDiscount;
+    if (r.extraStrikes) extraStrikes += r.extraStrikes;
+    if (r.boonRangeBonus) boonRangeBonus += r.boonRangeBonus;
+    if (r.backlashReduction) backlashReduction += r.backlashReduction;
+    if (r.unlocksMagicCrafting) unlocksMagicCrafting = true;
+    if (r.unlocksWondrous) unlocksWondrous = true;
+
+    const parts = [];
+    if (r.checkBonus) parts.push(`+${r.checkBonus}`);
+    if (r.speedBonus) parts.push(`+${r.speedBonus.toFixed(2)}×`);
+    if (r.extraStrikes) parts.push(`+${r.extraStrikes} Strike`);
+    if (r.boonRangeBonus) parts.push(`+${r.boonRangeBonus} Boon`);
+    if (r.goldDiscount) parts.push(`-${Math.round(r.goldDiscount * 100)}% GP`);
+    if (r.backlashReduction) parts.push(`-${r.backlashReduction} Backlash`);
+    active.push(`${m.itemName}${parts.length ? ` (${parts.join(", ")})` : ""}`);
   }
 
-  // Cooperative Crafting / Valet Familiar
-  if (has(/\b(cooperative\s*crafting|valet\s*familiar|artisan\s*assistant)\b/i)) {
-    checkBonus += 20;
-    speedBonusAdd += 0.35;
-    active.push("Cooperative Crafting / Valet (+20, +0.35× speed)");
-  }
+  // Apply GM-configurable anti-abuse stacking caps
+  const maxSpeed = Number(gmConfig.abilityMaxSpeedBonus ?? 1.5);
+  const maxDiscount = Number(gmConfig.abilityMaxGoldDiscountPct ?? 15) / 100;
+  const maxStrikes = Number(gmConfig.abilityMaxExtraStrikes ?? 2);
+  const maxBoon = Number(gmConfig.abilityMaxBoonBonus ?? 10);
 
-  // Signature Skill (Craft) / Incredible Craftsman / Prodigy / Artisan
-  if (has(/\b(signature\s*skill.*craft|incredible\s*craftsman|master\s*artisan|prodigy)\b/i)) {
-    speedBonusAdd += 0.25;
-    boonRangeBonus += 5;
-    active.push("Master Artisan / Signature Skill (+0.25× speed, +5 Boon range)");
-  }
-
-  // Dwarven Craftsman / Racial crafting affinity
-  if (has(/\b(craftsman|dwarven\s*craft|stonecunning|master\s*tinker)\b/i) && (isMetal || ["jewelry", "traps", "firearm"].includes(tradeType))) {
-    speedBonusAdd += 0.15;
-    active.push("Racial Craft Affinity (+0.15× speed)");
-  }
-
-  // Cost-reduction traits (Hedge Magician, Spark of Creation, Eldritch Smith, Guild Artisan)
-  if (has(/\b(hedge\s*magician|spark\s*of\s*creation|eldritch\s*smith|guild\s*artisan)\b/i)) {
-    goldDiscount += 0.05;
-    active.push("Crafting Cost Trait (-5% GP Sink)");
-  }
-  if (has(/\b(magical\s*knack|artisan.*trait|focused\s*worker)\b/i)) {
-    speedBonusAdd += 0.10;
-    active.push("Crafting Trait (+0.10× speed)");
-  }
-
-  // Apply anti-abuse stacking caps
-  const cappedSpeedBonus = Math.min(1.5, Number(speedBonusAdd.toFixed(2)));
-  const cappedGoldDiscount = Math.min(0.15, Number(goldDiscount.toFixed(2)));
-  const cappedExtraStrikes = Math.min(2, extraStrikes);
-  const cappedBoonBonus = Math.min(10, boonRangeBonus);
+  const cappedSpeedBonus = Math.min(Math.max(0, maxSpeed), Number(speedBonusAdd.toFixed(2)));
+  const cappedGoldDiscount = Math.min(Math.max(0, maxDiscount), Number(goldDiscount.toFixed(2)));
+  const cappedExtraStrikes = Math.min(Math.max(0, maxStrikes), extraStrikes);
+  const cappedBoonBonus = Math.min(Math.max(0, maxBoon), boonRangeBonus);
 
   return {
     active,
+    matchedRules,
     checkBonus,
     speedMult: Number((1.0 + cappedSpeedBonus).toFixed(2)),
     goldDiscount: cappedGoldDiscount,
     extraStrikes: cappedExtraStrikes,
-    boonThreshold: Math.max(181, 191 - cappedBoonBonus),
+    boonThreshold: Math.max(171, 191 - cappedBoonBonus),
     backlashReduction,
-    unlocksMagicCrafting
+    unlocksMagicCrafting,
+    unlocksWondrous
+  };
+}
+
+/**
+ * Detects whether a compendium/item entry is a PF1e Wondrous Item, Ring, Rod,
+ * Staff, Wand, Potion, or Scroll (magical non-weapon/non-armor creation target).
+ */
+export function isMagicOrWondrousItem(item) {
+  if (!item) return false;
+  const type = String(item.type || "").toLowerCase();
+  if (!["equipment", "consumable", "loot", "container"].includes(type)) return false;
+
+  const subType = String(item.system?.subType || item.system?.equipmentType || "").toLowerCase();
+  const slot = String(item.system?.slot || "").toLowerCase();
+  const cl = Number(item.system?.cl || 0);
+  const auraSchool = String(item.system?.aura?.school || "").trim();
+  const name = String(item.name || "").toLowerCase();
+
+  if (["wondrous", "potion", "scroll", "wand", "staff", "rod", "ring"].includes(subType)) return true;
+  if (cl > 0 || auraSchool.length > 0) return true;
+  if (type === "consumable" && /\b(potion|elixir|scroll|wand|oil of|salve|unguent|philter|dust of)\b/i.test(name)) return true;
+  if (type === "container" && /\b(holding|haversack|efficient quiver|portable hole|handy|endless|bag of)\b/i.test(name)) return true;
+  if (slot === "ring" && /\bof\b/i.test(name)) return true;
+  if (/\b(cloak of|boots of|belt of|headband of|amulet of|ring of|bracers of|gloves of|hat of|robe of|rod of|staff of|ioun stone|pearl of|figurine of|carpet of|broom of|immovable rod|decanter of|bag of holding|handy haversack|efficient quiver|goggles of|periapt of|phylactery of|manual of|tome of|stone of|chime of|horn of|lyre of|pipes of|horseshoes of|helm of|mask of|mantle of|vestment|crystal ball|portable hole|sovereign glue|universal solvent|bead of|dust of|feather token|folding boat|sustaining spoon|marvelous pigments)\b/i.test(name)) return true;
+
+  return false;
+}
+
+export function classifyWondrousCategory(item) {
+  const subType = String(item?.system?.subType || item?.system?.equipmentType || "").toLowerCase();
+  const slot = String(item?.system?.slot || "").toLowerCase();
+  const name = String(item?.name || "").toLowerCase();
+
+  if (subType === "potion" || /\b(potion|elixir|oil of|philter)\b/i.test(name)) return "potion";
+  if (subType === "scroll" || /\bscroll\b/i.test(name)) return "scroll";
+  if (subType === "ring" || slot === "ring" || /\bring\b/i.test(name)) return "ring";
+  if (["wand", "staff", "rod"].includes(subType) || /\b(wand|staff|rod)\b/i.test(name)) return "wand_rod_staff";
+  return "wondrous";
+}
+
+/**
+ * Checks if a magical/wondrous item strongly fits a specific Craft/Profession
+ * category for high-rank Craft Crossover inside the Recipe Bench.
+ */
+export function doesWondrousFitCraftDiscipline(item, disciplineType) {
+  if (!isMagicOrWondrousItem(item)) return false;
+  const subType = String(item.system?.subType || item.system?.equipmentType || "").toLowerCase();
+  const slot = String(item.system?.slot || "").toLowerCase();
+  const name = String(item.name || "").toLowerCase();
+
+  switch (disciplineType) {
+    case "leather":
+      return ["feet", "hands", "belt", "wrists"].includes(slot)
+        || /\b(boot|boots|slipper|sandal|glove|gauntlet|belt|bracer|bag of holding|haversack|pack|pouch|saddle|harness|whip|scabbard|sheath)\b/i.test(name);
+    case "clothing":
+      return ["body", "chest", "shoulders", "head", "headband"].includes(slot) && !/\b(helm|crown|circlet|diadem|tiara)\b/i.test(name)
+        || /\b(cloak|robe|mantle|vestment|vest|hat|headband|cap|hood|tunic|shirt|carpet|scarf|sash|mask|veil|tabard|banner)\b/i.test(name);
+    case "jewelry":
+      return ["ring", "neck", "eyes"].includes(slot)
+        || /\b(ring|amulet|necklace|brooch|periapt|talisman|medallion|pendant|crown|circlet|diadem|tiara|phylactery|goggle|lens|spectacle|monocle|ioun|pearl|crystal|mirror|gem|jewel|scarab|charm|bracelet|anklet|torc|decanter|bottle|figurine|compass|astrolabe)\b/i.test(name);
+    case "alchemy":
+      return subType === "potion"
+        || /\b(potion|elixir|oil|unguent|salve|balm|dust|powder|philter|incense|perfume|glue|solvent|draught|tonic|brew|alchemy|jug)\b/i.test(name);
+    case "scribe":
+      return subType === "scroll"
+        || /\b(scroll|tome|manual|book|grimoire|journal|map|quill|ink|pigment|paint|urn|bowl|jar|censer|vase|pot|chalk|tablet)\b/i.test(name);
+    case "carpentry":
+      return ["staff", "wand"].includes(subType)
+        || /\b(staff|wand|broom|boat|harp|horn|pipes|lute|lyre|drum|flute|instrument|chest|box|crate|pole|ladder|peg|carpet|figurine)\b/i.test(name);
+    case "blacksmith":
+      return subType === "rod"
+        || /\b(rod|horseshoe|helm|iron|steel|shackle|manacle|chain|cauldron|chime|bell|lantern|key|anchor|nail|anvil|hammer|cage|bands)\b/i.test(name);
+    case "weapon":
+      return subType === "rod" || /\b(scabbard|whetstone|gauntlet|rod|banner|sheath)\b/i.test(name);
+    case "armor":
+      return /\b(helm|bracers of armor|pauldron|greave|gauntlet|breastplate|buckler|shield|armor)\b/i.test(name);
+    case "bow":
+      return /\b(quiver|bracers of archery|bowstring|arrow|bolt|fletch)\b/i.test(name);
+    case "traps":
+      return /\b(rope of|chime of opening|lantern|key|clockwork|apparatus|folding|goggle|trap|snare|lock|compass|spyglass)\b/i.test(name);
+    case "cooking":
+      return /\b(spoon|decanter|cauldron|flask|cup|goblet|horn of plenty|salt|spice|ration|healer|satchel|bowl|pot)\b/i.test(name);
+    default:
+      return false;
+  }
+}
+
+/**
+ * Evaluates whether an actor satisfies the prerequisites to craft a Wondrous/Arcane item
+ * via the base PF1e Spellcraft/Feat method.
+ */
+export function evaluateActorWondrousPrereq(actor, item) {
+  const cat = classifyWondrousCategory(item);
+  const items = actor?.items?.contents || [];
+  const hasName = (rx) => items.some(i => rx.test(String(i.name || "")));
+
+  const spellcraftItem = (actor?.itemTypes?.skill || []).find(s =>
+    ["spellcraft", "spl"].includes(String(s.system?.identifier || "").toLowerCase())
+    || /^spellcraft$/i.test(String(s.name || "").trim())
+  );
+  const spellcraftRank = Number(
+    spellcraftItem?.system?.rank
+    ?? actor?.system?.skills?.spellcraft?.rank
+    ?? actor?.system?.skills?.spl?.rank
+    ?? 0
+  );
+  const hasMasterCraftsman = hasName(/\b(master\s*craftsman|father\s*of\s*creation)\b/i);
+
+  const featChecks = {
+    wondrous: {
+      featName: "Craft Wondrous Item",
+      hasFeat: hasName(/\bcraft\s*wondrous\s*item\b/i) || hasMasterCraftsman,
+      fallbackRank: 50
+    },
+    ring: {
+      featName: "Forge Ring",
+      hasFeat: hasName(/\bforge\s*ring\b/i),
+      fallbackRank: 70
+    },
+    potion: {
+      featName: "Brew Potion",
+      hasFeat: hasName(/\bbrew\s*potion\b/i),
+      fallbackRank: 30
+    },
+    scroll: {
+      featName: "Scribe Scroll",
+      hasFeat: hasName(/\bscribe\s*scroll\b/i),
+      fallbackRank: 10
+    },
+    wand_rod_staff: {
+      featName: "Craft Wand / Rod / Staff",
+      hasFeat: hasName(/\bcraft\s*(wand|rod|staff)\b/i),
+      fallbackRank: 50
+    }
+  };
+
+  const rule = featChecks[cat] || featChecks.wondrous;
+  const satisfied = rule.hasFeat || spellcraftRank >= rule.fallbackRank;
+
+  return {
+    category: cat,
+    featName: rule.featName,
+    hasFeat: rule.hasFeat,
+    hasMasterCraftsman,
+    spellcraftRank,
+    fallbackRank: rule.fallbackRank,
+    satisfied,
+    reason: satisfied
+      ? (rule.hasFeat ? `Unlocked via ${rule.featName}` : `Unlocked via Spellcraft (${spellcraftRank} ranks)`)
+      : `Requires ${rule.featName} feat or ${rule.fallbackRank}+ Spellcraft ranks (currently ${spellcraftRank})`
   };
 }
 

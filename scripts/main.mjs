@@ -7,7 +7,9 @@ import { injectActorSheetCraftButtons } from "./sheet-craft-buttons.mjs";
 import {
   ensureArtisanToolsCompendium,
   checkCraftingStationProximity,
-  tagSelectedPlaceableAsStation
+  tagSelectedPlaceableAsStation,
+  matchCraftingAbilityRulesForItem,
+  getWorkshopGmConfig
 } from "./artisan-tools-registry.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
@@ -452,6 +454,45 @@ function _injectItemSheet10xControls(app, html) {
 
   wrapper.innerHTML = inner;
   target.appendChild(wrapper);
+
+  // Location 1 Documentation: Annotate PF1e Feats / Class Features / Traits / Classes directly on their item sheet
+  if (!root.querySelector(".aeris-ability-workshop-note")) {
+    const matchedRules = matchCraftingAbilityRulesForItem(item);
+    if (matchedRules.length > 0) {
+      const gmCfg = getWorkshopGmConfig();
+      const globalEnabled = gmCfg.enablePf1eAbilities !== false;
+      const disabledMap = gmCfg.disabledAbilities || {};
+
+      const descTarget = root.querySelector('.tab[data-tab="description"]')
+        || root.querySelector(".primary-body")
+        || root.querySelector(".sheet-body")
+        || target;
+
+      if (descTarget) {
+        const noteEl = document.createElement("div");
+        const allDisabled = !globalEnabled || matchedRules.every(r => disabledMap[r.id] === true);
+        noteEl.className = `aeris-ability-workshop-note${allDisabled ? " is-disabled" : ""}`;
+        noteEl.innerHTML = `
+          <div class="aeris-note-header">
+            <span>⚒️ PF1e D200 Master — Workshop Integration</span>
+            <span class="aeris-note-pill">${allDisabled ? "Disabled by GM" : "Active"}</span>
+          </div>
+          ${matchedRules.map(r => {
+            const ruleOff = !globalEnabled || disabledMap[r.id] === true;
+            return `
+              <div style="margin-bottom:3px; ${ruleOff ? "text-decoration:line-through; opacity:0.75;" : ""}">
+                <strong>${r.label}</strong> <span style="color:#a1adc2;">[${r.scopeLabel}]</span>: ${r.summary}
+              </div>
+            `;
+          }).join("")}
+          <div style="font-size:0.84em; color:#a1adc2; margin-top:4px; border-top:1px solid rgba(255,255,255,0.08); padding-top:4px;">
+            Caps: +${Number(gmCfg.abilityMaxSpeedBonus ?? 1.5).toFixed(2)}× max additive ability speed · -${gmCfg.abilityMaxGoldDiscountPct ?? 15}% max GP sink discount · +${gmCfg.abilityMaxExtraStrikes ?? 2} max extra strikes · +${gmCfg.abilityMaxBoonBonus ?? 10} max Boon range. (Tunable in GM Workshop Settings.)
+          </div>
+        `;
+        descTarget.prepend(noteEl);
+      }
+    }
+  }
 }
 
 Hooks.on("renderItemSheet", _injectItemSheet10xControls);
