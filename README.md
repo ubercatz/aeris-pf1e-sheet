@@ -29,8 +29,24 @@ A 10x granularity ruleset, procedural Gear Forge, Monster Knowledge & Misinforma
 - **Optional Workbench / Region Proximity (OFF by default):** GMs can require characters to stand within range of a tagged Token, Tile, or Foundry v14 Scene Region (Forge, Alchemy Lab, Loom, Arcane Sanctum, etc.).
 
 ### 4. Wondrous Items, Rings, Potions, Scrolls, Wands, Rods & Staffs
-- **Base PF1e Method (`🔮 Wondrous & Arcane` Tab):** Uses **Spellcraft** (or Craft with *Master Craftsman*) plus matching Item Creation Feats (`Craft Wondrous Item`, `Forge Ring`, `Brew Potion`, `Scribe Scroll`, `Craft Wand/Rod/Staff`) or fallback Spellcraft ranks. DC scales as `150 + (CL × 10)` (`+50` per missing spell prerequisite, `+50` if Rushed for `2×` speed) at `125 GP/hr` (`1,000 GP/day`).
-- **High-Rank Craft Crossover (`📐 Recipe Bench`):** Once a Craft/Profession discipline reaches **`50+` ranks** (tunable in the GM Control Center), wondrous items that strongly fit that trade (e.g., Boots/Bags for Cobbler/Leather, Cloaks/Robes for Tailor, Rings/Amulets for Jeweler, Potions/Elixirs for Alchemy, Scrolls/Tomes for Scribe, Staffs/Brooms/Instruments for Carpentry) automatically unlock inside that Craft's Recipe Bench!
+- **Unified Crafting Speed:** Wondrous, Magic Enchanting, and Mundane crafting all use the same unified formula `((Roll × DC) / Divisor) × RankMastery × Rush × BuffSpeed` (default `1500` Mundane divisor, `300` Magic/Wondrous divisor — both tunable in the GM Control Center!).
+- **Smart Numeric Variance Scanner:** Automatically scans crafted Wondrous & Arcane items for numeric `system.changes[]` (e.g. Cloak saves, Belt STR, Boots Stealth, Ring AC), `uses.maxFormula` (charges), container `maxWeight` (Bag of Holding / Haversack capacity), action save DCs, HP, and Weight — rolling independent variance checks inside the completion card!
+- **Base PF1e Method (`🔮 Wondrous & Arcane` Tab):** Uses **Spellcraft** (or Craft with *Master Craftsman*) plus matching Item Creation Feats (`Craft Wondrous Item`, `Forge Ring`, `Brew Potion`, `Scribe Scroll`, `Craft Wand/Rod/Staff`) or fallback Spellcraft ranks. DC scales as `150 + (CL × 10)` (`+50` per missing spell prerequisite, `+50` if Rushed for `2×` speed).
+- **High-Rank Craft Crossover (`📐 Recipe Bench`):** Once a Craft/Profession discipline reaches **`50+` ranks** (tunable in the GM Control Center), wondrous items that strongly fit that trade (e.g., Boots/Bags for Leather/Cobbler, Cloaks/Robes for Tailor, Rings/Amulets for Jeweler, Potions/Elixirs for Alchemy, Scrolls/Tomes for Scribe, Staffs/Brooms/Instruments for Carpentry) automatically unlock inside that Craft's Recipe Bench!
+
+### 5. Full-Screen D200 & Classic PF1e Character Creator (`🧙 Creator` HUD Button)
+- **Auto-Launch for New Players:** Automatically opens on login if a player has no assigned character (GM-toggleable).
+- **Permission-Bypass GM Socket Relay:** Enables `"socket": true` so players **without** `ACTOR_CREATE` permission can build and finalize a full PF1e v12 character via the active GM (with an offline pending-approval queue if no GM is online!).
+- **9 Guided Steps + Save-Anytime Drafts:**
+  1. Identity, Portrait (`FilePicker`), Ruleset Mode (`D200 10x` vs `Classic PF1e`), Starting Level, Alignment, Religion, Appearance & Bio.
+  2. Ability Scores (6 GM-restricted methods: Point Buy, 4d6 Drop Lowest, 2d6+6 Heroic, 3d6, Standard Array, Manual).
+  3. Compendium Race Browser + Custom Race Builder.
+  4. Per-Level Class Progression (advance a class or multiclass at each level, Custom Class Builder, HP rules, Favored Class bonuses, L4/8/12/16/20 ASIs).
+  5. Interactive Skill Rank Allocator + Custom Craft/Profession/Perform subskills (directly linked to Artisan's Workbench!).
+  6. Feats & Traits Browser + Custom Feat/Trait Builder.
+  7. Spells Browser (for caster classes).
+  8. Starting Wealth (WBL or GM override) & Starter Kits.
+  9. Review, Finalize & **Custom GM Multi-Slide "Welcome to the World" Presentation**.
 
 ---
 

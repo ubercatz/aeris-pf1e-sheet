@@ -2117,7 +2117,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
                 <div class="aeris-callout callout-magic">
                   <div><strong>PF1e 10x Formula:</strong> Base ${data.wondrousMetrics.baseDc} + CL (${data.wondrousMetrics.cl} × ${data.gmConfig.wondrousClStep ?? 10})${data.wondrousMetrics.prereqDc ? ` + Missing Prereq (+${data.wondrousMetrics.prereqDc})` : ""}${data.wondrousMetrics.rushDc ? ` + Rush (+${data.wondrousMetrics.rushDc})` : ""} = <strong style="color:var(--aeris-magic);">Total DC ${data.wondrousMetrics.dc}</strong></div>
-                  <div><strong>Base Pace:</strong> ${data.gmConfig.wondrousBaseGpPerHr ?? 125} GP/hr (${(data.gmConfig.wondrousBaseGpPerHr ?? 125) * 8} GP/day${data.wondrousRushed ? " × 2.0 Rushed" : ""}) · +${data.buffInfo.totalCheckMod} Check · ${data.buffInfo.totalSpeedMult}× Speed</div>
+                  <div><strong>Unified Pace:</strong> ((Roll × DC) / ${data.gmConfig.magicSpeedDivisor ?? 300}) × Mastery ${Math.min(data.gmConfig.maxRankMasteryMult ?? 3.0, 1.0 + ((data.spellcraftSkill.rank || 0) / 60)).toFixed(2)}×${data.wondrousRushed ? " × 2.0 Rushed" : ""} · +${data.buffInfo.totalCheckMod} Check · ${data.buffInfo.totalSpeedMult}× Buff Speed</div>
+                  <div><strong>Smart Variance Scanner:</strong> ${data.gmConfig.enableWondrousNumericVariance !== false ? "Active — scans numeric bonuses, charges, capacity & durability for independent facet rolls." : "Disabled by GM."}</div>
                   ${data.buffInfo.activeAbilities?.length ? `<div style="color:var(--aeris-magic); margin-top:2px;"><strong>✨ PF1e Abilities:</strong> ${data.buffInfo.activeAbilities.join(" · ")}</div>` : ""}
                 </div>
               </div>
@@ -2361,8 +2362,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         }
       }
 
-      const baseGpHr = gmSettings.wondrousBaseGpPerHr ?? 125;
-      const estGpHr = baseGpHr * (this.wondrousRushed ? 2.0 : 1.0) * buffInfo.totalSpeedMult;
+      const spellcraft = this._getSpellcraftSkill();
+      const maxMastery = gmSettings.maxRankMasteryMult ?? 3.0;
+      const magicDiv = Math.max(50, gmSettings.magicSpeedDivisor ?? 300);
+      const masteryMult = Math.min(maxMastery, 1.0 + ((spellcraft.rank || 0) / 60));
+      const estRoll = Math.max(metrics.dc, spellcraft.mod + 100);
+      const estGpHr = Math.max(25, ((estRoll * metrics.dc) / magicDiv) * masteryMult * (this.wondrousRushed ? 2.0 : 1.0) * buffInfo.totalSpeedMult);
       const requiredRolls = Math.max(1, Math.ceil(metrics.priceGp / estGpHr));
       const baseStrikes = gmSettings.strikeThresholdType === "dynamic"
         ? Math.max(2, Math.floor(requiredRolls / 3))
@@ -2677,11 +2682,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const currentDisc = currentDiscPre;
       const dc = (isRefining || isToolBp) ? this.selectedBaseItem.dc : isWondrousCross ? baseMetrics.dc : baseMetrics.dc + this.acceleratedDcBonus;
       const maxMastery = gmSettings.maxRankMasteryMult ?? 3.0;
-      const speedDiv = Math.max(200, gmSettings.mundaneSpeedDivisor ?? 1500);
+      const speedDiv = isWondrousCross
+        ? Math.max(50, gmSettings.magicSpeedDivisor ?? 300)
+        : Math.max(200, gmSettings.mundaneSpeedDivisor ?? 1500);
       const estSpeedMult = Math.min(maxMastery, 1.0 + ((currentDisc.rank || 0) / 60)) * buffPre.totalSpeedMult;
-      const estGpPerHr = isWondrousCross
-        ? Math.max(25, (gmSettings.wondrousBaseGpPerHr ?? 125) * buffPre.totalSpeedMult)
-        : Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / speedDiv) * estSpeedMult);
+      const estGpPerHr = Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / speedDiv) * estSpeedMult);
       const requiredRolls = Math.max(1, Math.ceil(targetGp / estGpPerHr));
       const prefixLabel = (isRefining || isToolBp || isWondrousCross) ? "" : this.isMasterwork ? "Masterwork " : "";
 
@@ -2959,17 +2964,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const isNatBoon = gmConfig.flawBoonEnabled && (dieResult >= (buffInfo.boonThreshold || 191));
 
       let shiftProgress = 0;
+      const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
+      const effectiveRoll = Math.max(proj.dc * 0.5, totalRoll);
       if (proj.isMagic || proj.isWondrous) {
-        const baseGpHr = proj.isWondrous ? (gmConfig.wondrousBaseGpPerHr ?? 125) : (gmConfig.magicBaseGpPerHr ?? 125);
-        const skillEfficiency = 0.85 + (Math.min(1.5, Math.max(0.5, totalRoll / Math.max(1, proj.dc))) * 0.3);
+        // Unified Crafting Speed Engine across Magic, Wondrous & Mundane:
+        // ((effectiveRoll * DC) / magicSpeedDivisor) * rankMastery * rush * buffSpeed
+        const effectiveRank = proj.isWondrousCrossover
+          ? (currentDisc.rank || 0)
+          : Math.max(currentDisc.rank || 0, spellcraft.rank || 0);
+        const masteryMult = Math.min(maxMastery, 1.0 + (effectiveRank / 60));
+        const magicDiv = Math.max(50, gmConfig.magicSpeedDivisor ?? 300);
         const rushMult = proj.isRushed ? 2.0 : 1.0;
-        shiftProgress = baseGpHr * skillEfficiency * rushMult * buffInfo.totalSpeedMult;
+        shiftProgress = ((effectiveRoll * proj.dc) / magicDiv) * masteryMult * rushMult * buffInfo.totalSpeedMult;
       } else {
         const rank = currentDisc.rank || 0;
-        const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
         const speedDiv = Math.max(200, gmConfig.mundaneSpeedDivisor ?? 1500);
         const masteryMult = Math.min(maxMastery, 1.0 + (rank / 60));
-        const effectiveRoll = Math.max(proj.dc * 0.5, totalRoll);
         shiftProgress = ((effectiveRoll * proj.dc) / speedDiv) * masteryMult * buffInfo.totalSpeedMult;
       }
 
@@ -3515,10 +3525,89 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const fmtTier = (t) => (t > 0 ? `+${t}` : `${t}`);
 
     // Dedicated completion branch for Wondrous / Rings / Potions / Scrolls / Wands / Rods / Staffs
+    // Includes Smart Numeric Variance Scanner: scans changes[], charges/uses, container capacity, action bonuses, HP & weight!
     if (proj.isWondrous) {
-      const stabilityEval = await rollIndependentFacet("Aetheric Stability (Durability)", phase1);
-      const resonanceEval = await rollIndependentFacet("Arcane Resonance (Quality)", phase3);
-      const rawAvg = (stabilityEval.tier + resonanceEval.tier) / 2;
+      const is10x = Boolean(getSafeSetting("enable10xGranularity", true));
+      const scanNumeric = gmConfig.enableWondrousNumericVariance !== false;
+      const alreadyScaled = itemData.flags?.[MODULE_ID]?.is10xScaled === true;
+
+      const stabilityEval = await rollIndependentFacet("Aetheric Stability (HP)", phase1);
+      const weightEval = await rollIndependentFacet("Arcane Mass (Weight)", phase2);
+      const rolledTiers = [stabilityEval.tier, weightEval.tier];
+      const variedNotes = [];
+
+      // 1. Scan PF1e Active Changes (e.g. Cloak +1 saves, Belt +2 STR, Ring +1 AC, Boots +5 Stealth)
+      if (scanNumeric && Array.isArray(itemData.system?.changes) && itemData.system.changes.length > 0) {
+        for (let cIdx = 0; cIdx < itemData.system.changes.length; cIdx++) {
+          const ch = itemData.system.changes[cIdx];
+          if (!ch || typeof ch.formula !== "string") continue;
+          const trimmed = ch.formula.trim();
+          const numMatch = trimmed.match(/^([+-]?\d+(?:\.\d+)?)$/);
+          if (!numMatch) continue;
+
+          const rawVal = Number(numMatch[1]);
+          if (!Number.isFinite(rawVal) || rawVal === 0) continue;
+
+          const targetLabel = String(ch.target || ch.subTarget || `Bonus #${cIdx + 1}`).replace(/^(skill\.|ability\.|save\.)/i, "").toUpperCase();
+          const cEval = await rollIndependentFacet(`Stat Bonus (${targetLabel})`, phase3);
+          rolledTiers.push(cEval.tier);
+
+          const baseScaled = (is10x && !alreadyScaled && Math.abs(rawVal) < 20) ? rawVal * 10 : rawVal;
+          const variedVal = rawVal > 0
+            ? Math.max(1, Math.round(baseScaled * cEval.mult))
+            : Math.min(-1, Math.round(baseScaled * (2.0 - cEval.mult)));
+          ch.formula = `${variedVal}`;
+          variedNotes.push(`<strong>${targetLabel}:</strong> ${baseScaled >= 0 ? "+" : ""}${baseScaled} → <strong>${variedVal >= 0 ? "+" : ""}${variedVal}</strong> (Tier ${fmtTier(cEval.tier)})`);
+        }
+      }
+
+      // 2. Scan Charges / Uses per Day (e.g. Wands, Necklaces, Daily Wondrous Items)
+      if (scanNumeric && itemData.system?.uses?.maxFormula) {
+        const uStr = String(itemData.system.uses.maxFormula).trim();
+        if (/^\d+$/.test(uStr)) {
+          const baseUses = parseInt(uStr, 10);
+          if (baseUses > 1) {
+            const uEval = await rollIndependentFacet("Arcane Charges / Uses", phase3);
+            rolledTiers.push(uEval.tier);
+            const variedUses = Math.max(1, Math.round(baseUses * uEval.mult));
+            itemData.system.uses.maxFormula = String(variedUses);
+            if (typeof itemData.system.uses.value === "number") itemData.system.uses.value = variedUses;
+            variedNotes.push(`<strong>Charges / Uses:</strong> ${baseUses} → <strong>${variedUses}</strong> (Tier ${fmtTier(uEval.tier)})`);
+          }
+        }
+      }
+
+      // 3. Scan Extradimensional Container Capacity (Bag of Holding, Handy Haversack, Efficient Quiver)
+      if (scanNumeric && itemData.type === "container" && Number(itemData.system?.maxWeight || 0) > 0) {
+        const baseCap = Number(itemData.system.maxWeight);
+        const capEval = await rollIndependentFacet("Extradimensional Capacity", phase2);
+        rolledTiers.push(capEval.tier);
+        const variedCap = Math.max(5, Math.round(baseCap * capEval.mult));
+        itemData.system.maxWeight = variedCap;
+        variedNotes.push(`<strong>Capacity:</strong> ${baseCap} lbs → <strong>${variedCap} lbs</strong> (Tier ${fmtTier(capEval.tier)})`);
+      }
+
+      // 4. Scan Action Flat Bonuses / Save DCs (e.g. Potions, Scrolls, Rods, Offensive Wondrous Items)
+      if (scanNumeric && actionsList.length > 0) {
+        const act0 = actionsList[0];
+        if (act0?.save?.dc && /^\d+$/.test(String(act0.save.dc).trim())) {
+          const rawDc = parseInt(String(act0.save.dc).trim(), 10);
+          const dcEval = await rollIndependentFacet("Effect Save DC", phase3);
+          rolledTiers.push(dcEval.tier);
+          const baseScaledDc = (is10x && !alreadyScaled && rawDc <= 40) ? rawDc * 10 : rawDc;
+          const variedDc = Math.max(10, Math.round(baseScaledDc * dcEval.mult));
+          act0.save.dc = String(variedDc);
+          variedNotes.push(`<strong>Save DC:</strong> ${baseScaledDc} → <strong>${variedDc}</strong> (Tier ${fmtTier(dcEval.tier)})`);
+        }
+      }
+
+      // Always roll Arcane Resonance if no numeric combat/bonus stats were found (e.g. utility wondrous items)
+      if (variedNotes.length === 0) {
+        const resonanceEval = await rollIndependentFacet("Arcane Resonance (Quality)", phase3);
+        rolledTiers.push(resonanceEval.tier);
+      }
+
+      const rawAvg = rolledTiers.reduce((a, b) => a + b, 0) / rolledTiers.length;
       let wOverall = Math.round(rawAvg);
       if (wOverall === 0) wOverall = rawAvg >= 0 ? 1 : -1;
       const wPrefix = CRAFT_TIER_PREFIXES[`${wOverall}`] || (wOverall < 0 ? "Flawed" : "Serviceable");
@@ -3535,8 +3624,14 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         }
       }
 
-      const baseHp = Math.max(10, Number(itemData.system?.hp?.base ?? itemData.system?.hp?.max ?? 20));
-      itemData.system.hp = { base: Math.max(10, Math.round(baseHp * stabilityEval.mult)), offset: 0 };
+      const rawWeight = Number(itemData.system?.weight?.value ?? 0);
+      if (rawWeight > 0 && itemData.system?.weight) {
+        itemData.system.weight.value = Math.max(0.1, Math.round(rawWeight * Math.max(0.25, 2.0 - weightEval.mult) * 100) / 100);
+      }
+
+      const rawHp = Math.max(10, Number(itemData.system?.hp?.base ?? itemData.system?.hp?.max ?? (is10x ? 50 : 5)));
+      const scaledHp = (is10x && !alreadyScaled && rawHp < 20) ? rawHp * 10 : rawHp;
+      itemData.system.hp = { base: Math.max(10, Math.round(scaledHp * stabilityEval.mult)), offset: 0 };
       itemData.system.identified = true;
       itemData.flags = itemData.flags || {};
       itemData.flags[MODULE_ID] = { ...(itemData.flags[MODULE_ID] || {}), is10xScaled: true, disable10xSheet: true, disable10xCard: true };
@@ -3544,16 +3639,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const wTags = [
         "Wondrous Crafted",
         proj.isWondrousCrossover ? `Craft Crossover (${lockedDisc.label})` : "Spellcraft Creation",
-        `Aetheric Stability: Tier ${fmtTier(stabilityEval.tier)}`,
-        `Arcane Resonance: Tier ${fmtTier(resonanceEval.tier)}`
+        `Quality: ${wPrefix} (Tier ${fmtTier(wOverall)})`,
+        `Stability: Tier ${fmtTier(stabilityEval.tier)}`,
+        `Weight: Tier ${fmtTier(weightEval.tier)}`
       ];
       itemData.system.tags = Array.from(new Set([...toArray(itemData.system?.tags), ...wTags]));
 
       const tagHtml = wTags.map(t => `<span style="background:#2f3542;color:#fff;padding:2px 6px;border-radius:3px;font-size:0.75em;margin:2px;display:inline-block;">${t}</span>`).join(" ");
+      const variedListHtml = variedNotes.length > 0
+        ? `<ul style="padding-left:16px; margin:4px 0; font-size:0.85em;">${variedNotes.map(n => `<li>${n}</li>`).join("")}</ul>`
+        : "";
       let cleanDesc = itemData.system?.description?.value || "";
       cleanDesc = cleanDesc.replace(/<hr\s*\/?>\s*<h3>Arcane Creation Notes[\s\S]*$/i, "").trim();
       itemData.system.description = itemData.system.description || {};
-      itemData.system.description.value = `${cleanDesc}<hr/><h3>Arcane Creation Notes</h3><p>Created by <strong>${this.actor.name}</strong> (${wPrefix} quality — Stability Tier ${fmtTier(stabilityEval.tier)}, Resonance Tier ${fmtTier(resonanceEval.tier)}).</p><p>${tagHtml}</p>`;
+      itemData.system.description.value = `${cleanDesc}<hr/><h3>Arcane Creation Notes</h3><p>Created by <strong>${this.actor.name}</strong> (${wPrefix} quality — Overall Tier ${fmtTier(wOverall)}).</p>${variedListHtml}<p>${tagHtml}</p>`;
 
       await this.actor.createEmbeddedDocuments("Item", [itemData]);
       projects.splice(idx, 1);
@@ -3561,7 +3660,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const rollsHtml = facetRollBreakdown.length > 0 ? `
         <div style="margin-bottom:6px; border:1px solid #d1d8e0; border-radius:4px; overflow:hidden;">
-          <div style="background:#dfe4ea; padding:3px 6px; font-size:0.8em; font-weight:700; color:#2f3542;">🎲 Independent Arcane Variance Rolls (vs DC ${proj.dc})</div>
+          <div style="background:#dfe4ea; padding:3px 6px; font-size:0.8em; font-weight:700; color:#2f3542;">🎲 Independent Numeric Variance Rolls (vs DC ${proj.dc})</div>
           <div style="padding:4px 6px; font-size:0.78em;">
             ${facetRollBreakdown.map(fr => `
               <div style="display:flex; justify-content:space-between; border-bottom:1px dashed #eceff4; padding:1px 0;">
@@ -3588,7 +3687,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <div style="background:#f1f2f6; border-radius:4px; padding:6px; margin-bottom:6px; display:grid; grid-template-columns:1fr 1fr; gap:4px;">
                 <div><strong>Quality:</strong> <span style="color:${wOverall < 0 ? "#c0392b" : "#8e44ad"}; font-weight:700;">${wPrefix}</span></div>
                 <div><strong>Appraised Value:</strong> ${formatGp(getItemPrice(itemData))} GP</div>
+                <div><strong>Durability:</strong> ${itemData.system.hp.base} HP</div>
+                <div><strong>Weight:</strong> ${itemData.system?.weight?.value ?? 0} lbs</div>
               </div>
+              ${variedListHtml}
               ${rollsHtml}
               <div>${tagHtml}</div>
             </div>
@@ -3992,6 +4094,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             <div class="aeris-section-title" style="margin-bottom:6px;">1. Master Feature Toggles (Enable / Disable Modules)</div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-facets" ${gmSettings.enableIndependentFacets !== false ? "checked" : ""}> Per-Stat Independent Variance Rolls</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wond-var" ${gmSettings.enableWondrousNumericVariance !== false ? "checked" : ""}> Wondrous Numeric Stat Variance Scanner</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-rough" ${gmSettings.enableRoughWork !== false ? "checked" : ""}> 3-Band Rough Work (Flawed Gear on Low Skill)</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-flaw-boon-cb" ${gmSettings.flawBoonEnabled !== false ? "checked" : ""}> Nat 1–10 Flaws &amp; Nat 191–200 Eureka Boons</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-abilities" ${gmSettings.enablePf1eAbilities !== false ? "checked" : ""}> PF1e Class / Feat / Trait Crafting Bonuses</label>
@@ -4010,15 +4113,14 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             </div>
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
               <div><label class="aeris-field-label">Mundane Divisor</label><input type="number" id="gm-mundane-div" value="${gmSettings.mundaneSpeedDivisor ?? 1500}" min="200" step="50"></div>
+              <div><label class="aeris-field-label">Magic/Wondrous Div</label><input type="number" id="gm-magic-div" value="${gmSettings.magicSpeedDivisor ?? 300}" min="50" step="25"></div>
               <div><label class="aeris-field-label">Max Rank Mastery ×</label><input type="number" step="0.1" id="gm-max-mastery" value="${gmSettings.maxRankMasteryMult ?? 3.0}" min="1.0" max="10.0"></div>
-              <div><label class="aeris-field-label">Magic Base GP/hr</label><input type="number" id="gm-magic-gphr" value="${gmSettings.magicBaseGpPerHr ?? 125}" min="10"></div>
-              <div><label class="aeris-field-label">Wondrous GP/hr</label><input type="number" id="gm-wondrous-gphr" value="${gmSettings.wondrousBaseGpPerHr ?? 125}" min="10"></div>
+              <div><label class="aeris-field-label">Facet Roll Weight %</label><input type="number" id="gm-facet-weight" value="${gmSettings.facetOwnRollWeight ?? 65}" min="10" max="95"></div>
             </div>
-            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
               <div><label class="aeris-field-label">Rough Margin (&lt;MoF)</label><input type="number" id="gm-rough-thresh" value="${gmSettings.roughWorkThreshold ?? 50}" min="5" max="150"></div>
               <div><label class="aeris-field-label">Rough Progress %</label><input type="number" id="gm-rough-pct" value="${gmSettings.roughWorkProgressPct ?? 40}" min="5" max="95"></div>
               <div><label class="aeris-field-label">Eureka Speed ×</label><input type="number" step="0.1" id="gm-eureka-mult" value="${gmSettings.eurekaSpeedMult ?? 1.5}" min="1.0" max="5.0"></div>
-              <div><label class="aeris-field-label">Facet Roll Weight %</label><input type="number" id="gm-facet-weight" value="${gmSettings.facetOwnRollWeight ?? 65}" min="10" max="95"></div>
             </div>
           </div>
 
@@ -4195,6 +4297,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             await setSafeSetting("workshopGmConfig", {
               ...gmSettings,
               enableIndependentFacets: checked("#gm-en-facets"),
+              enableWondrousNumericVariance: checked("#gm-en-wond-var"),
               enableRoughWork: checked("#gm-en-rough"),
               roughWorkThreshold: numInt("#gm-rough-thresh", 50),
               roughWorkProgressPct: numInt("#gm-rough-pct", 40),
@@ -4210,9 +4313,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               enable8HourShift: checked("#gm-shift-8h"),
               enableWeeklyShift: checked("#gm-shift-56h"),
               mundaneSpeedDivisor: numInt("#gm-mundane-div", 1500),
+              magicSpeedDivisor: numInt("#gm-magic-div", 300),
               maxRankMasteryMult: numFloat("#gm-max-mastery", 3.0),
-              magicBaseGpPerHr: numInt("#gm-magic-gphr", 125),
-              wondrousBaseGpPerHr: numInt("#gm-wondrous-gphr", 125),
               facetOwnRollWeight: numInt("#gm-facet-weight", 65),
               abilityMaxSpeedBonus: numFloat("#gm-cap-speed", 1.5),
               abilityMaxGoldDiscountPct: numInt("#gm-cap-disc", 15),

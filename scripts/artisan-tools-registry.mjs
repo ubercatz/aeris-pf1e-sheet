@@ -15,6 +15,7 @@ export const TOOLS_COMPENDIUM_COLLECTION = `world.${TOOLS_COMPENDIUM_NAME}`;
 export const DEFAULT_WORKSHOP_GM_CONFIG = {
   // Master Feature Toggles
   enableIndependentFacets: true,
+  enableWondrousNumericVariance: true,
   enableRoughWork: true,
   roughWorkThreshold: 50,
   roughWorkProgressPct: 40,
@@ -32,6 +33,7 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   enableWeeklyShift: true,
   // Speed & Variance Tuning
   mundaneSpeedDivisor: 1500,
+  magicSpeedDivisor: 300,
   maxRankMasteryMult: 3.0,
   magicBaseGpPerHr: 125,
   wondrousBaseGpPerHr: 125,

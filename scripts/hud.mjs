@@ -80,6 +80,22 @@ export class AerisFloatingHud {
       },
       onChange: () => AerisFloatingHud.render()
     });
+
+    game.settings.register(MODULE_ID, "hudVisibility_creator", {
+      name: "HUD: Character Creator Button",
+      hint: "Controls who can see the Character Creator button on the HUD.",
+      scope: "world",
+      config: true,
+      type: String,
+      default: "all",
+      choices: {
+        all: "Everyone (GM & Players)",
+        gm: "GM Only",
+        player: "Players Only",
+        disabled: "Disabled"
+      },
+      onChange: () => AerisFloatingHud.render()
+    });
   }
 
   static registerButton(buttonConfig) {
@@ -137,6 +153,20 @@ export class AerisFloatingHud {
           await mod.api.openPlayerWorkshop(actor);
         } else {
           ui.notifications.warn("Player workshop API is not available.");
+        }
+      }
+    });
+
+    this.registerButton({
+      id: "creator",
+      label: "Creator",
+      icon: "fas fa-hat-wizard",
+      tooltip: "Open D200 / PF1e Character Creator",
+      onClick: () => {
+        if (game.aeris?.openCharacterCreator) {
+          game.aeris.openCharacterCreator();
+        } else {
+          ui.notifications.warn("Character Creator is not loaded.");
         }
       }
     });

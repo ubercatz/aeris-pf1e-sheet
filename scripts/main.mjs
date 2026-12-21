@@ -5,6 +5,14 @@ import { MonsterKnowledgeEngine } from "./monster-knowledge.mjs";
 import { AerisFloatingHud } from "./hud.mjs";
 import { injectActorSheetCraftButtons } from "./sheet-craft-buttons.mjs";
 import {
+  DEFAULT_CREATOR_GM_CONFIG,
+  getCreatorGmConfig,
+  CharacterCreatorApp,
+  WorldWelcomeApp,
+  openCharacterCreatorGmSettings,
+  initCharacterCreatorSocket
+} from "./character-creator.mjs";
+import {
   ensureArtisanToolsCompendium,
   checkCraftingStationProximity,
   tagSelectedPlaceableAsStation,
@@ -330,6 +338,14 @@ Hooks.once("init", () => {
     default: 15
   });
 
+  game.settings.register(MODULE_ID, "characterCreatorConfig", {
+    name: "Character Creator GM Rules & Welcome Presentation",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: DEFAULT_CREATOR_GM_CONFIG
+  });
+
   apply10xConfig();
 
   // Ensure Cloudflare/browsers never serve a stale cached aeris-pf1e.css
@@ -523,6 +539,15 @@ Hooks.once("ready", () => {
   game.aeris.checkCraftingStationProximity = checkCraftingStationProximity;
   game.aeris.tagSelectedPlaceableAsStation = tagSelectedPlaceableAsStation;
   game.aeris.openArtisanToolsCompendium = () => ensureArtisanToolsCompendium({ openAfter: true, notify: true });
+  game.aeris.openCharacterCreator = () => {
+    const cfg = getCreatorGmConfig();
+    if (!cfg.enabled && !game.user.isGM) return ui.notifications.warn("Character Creator is currently disabled by the GM.");
+    new CharacterCreatorApp().render({ force: true });
+  };
+  game.aeris.openCharacterCreatorSettings = () => openCharacterCreatorGmSettings();
+  game.aeris.openWelcomeScreen = (actor = null) => new WorldWelcomeApp(actor).render({ force: true });
+
+  initCharacterCreatorSocket();
 
   AerisFloatingHud.init();
   game.aeris.hud = AerisFloatingHud;
@@ -531,11 +556,25 @@ Hooks.once("ready", () => {
   apply10xConditionRegistry();
   CompendiumCache.schedulePrewarm();
 
-  // Auto-seed the persistent Artisan Tools world compendium for GMs on first load
+  // Auto-seed the persistent Artisan Tools world compendium & check pending offline character submissions for GMs
   if (game.user.isGM) {
     setTimeout(() => {
       ensureArtisanToolsCompendium({ openAfter: false, notify: false }).catch(() => {});
+      const pending = game.users.filter(u => Boolean(u.getFlag(MODULE_ID, "pendingCharacterSubmission")?.payload));
+      if (pending.length > 0) {
+        ui.notifications.info(`🧙 ${pending.length} pending player character submission(s) waiting in Creator -> GM Rules!`);
+      }
     }, 1500);
+  } else {
+    // Auto-open Character Creator on login if player has no assigned character and no pending submission
+    setTimeout(() => {
+      const cfg = getCreatorGmConfig();
+      const hasAssignedChar = Boolean(game.user.character);
+      const hasPending = Boolean(game.user.getFlag(MODULE_ID, "pendingCharacterSubmission")?.payload);
+      if (cfg.enabled !== false && cfg.autoOpenForNewPlayers !== false && !hasAssignedChar && !hasPending) {
+        new CharacterCreatorApp().render({ force: true });
+      }
+    }, 1200);
   }
 
   const moduleObj = game.modules.get(MODULE_ID);
