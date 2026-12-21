@@ -14,8 +14,6 @@ export const COMPENDIUM_INDEX_FIELDS = [
   "system.armor",
   "system.slot",
   "system.price",
-  "system.price.base",
-  "system.price.unit",
   "system.weaponGroups",
   "system.baseTypes",
   "system.cursed",
@@ -24,10 +22,7 @@ export const COMPENDIUM_INDEX_FIELDS = [
   "system.level",
   "system.school",
   "system.learnedAt",
-  "system.learnedAt.class",
   "system.casting",
-  "system.casting.type",
-  "system.casting.ability",
   "system.tags",
   "system.abilityType"
 ];
@@ -224,7 +219,13 @@ export class CompendiumCache {
 
     const promise = (async () => {
       try {
-        const index = await pack.getIndex({ fields: COMPENDIUM_INDEX_FIELDS });
+        let index;
+        try {
+          index = await pack.getIndex({ fields: COMPENDIUM_INDEX_FIELDS });
+        } catch (projErr) {
+          console.warn(`[${MODULE_ID}] CompendiumCache field projection failed for ${key}, falling back to default index:`, projErr);
+          index = await pack.getIndex();
+        }
         const entries = [];
         for (const entry of index) {
           entry._packCollection = key;

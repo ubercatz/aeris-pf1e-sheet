@@ -123,7 +123,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(bowyer|fletcher|fletching\s*kit|archery\s*tool|artisan's\s*tools.*(bow|fletch|arch))/i,
     basePrice: 10,
     weight: 4,
-    img: "icons/tools/hand/knife-carving-wood.webp",
+    img: "icons/tools/scribal/ink-quill-red.webp",
     desc: "Drawknives, tillering gauges, sinew scrapers, and fletching jigs required for crafting bows and arrows."
   },
   firearm: {
@@ -147,7 +147,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(poisoner.*kit|poison.*kit|toxicolog.*kit|alchemist.*lab|alchemist.*kit|artisan's\s*tools.*poison)/i,
     basePrice: 50,
     weight: 3,
-    img: "icons/tools/laboratory/vial-blue-liquid.webp",
+    img: "icons/tools/laboratory/alembic-glass-green.webp",
     desc: "Stoppered glass phials, fine syringes, filter cloth, and protective gloves for safely extracting toxins."
   },
   leather: {
@@ -155,7 +155,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(leatherwork.*kit|leatherwork.*tool|cobbler.*kit|cobbler.*tool|tanner.*tool|saddler.*tool|artisan's\s*tools.*(leather|cobbler|shoe|tan|saddle))/i,
     basePrice: 10,
     weight: 4,
-    img: "icons/tools/hand/scissors-steel-grey.webp",
+    img: "icons/containers/bags/pack-leather-brown.webp",
     desc: "Stitching awls, skiving knives, wooden lasts, and waxed sinew thread for leather armor, boots, and saddlery."
   },
   clothing: {
@@ -163,7 +163,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(tailor.*kit|tailor.*tool|weaver.*kit|sewing\s*kit|clothier.*kit|artisan's\s*tools.*(cloth|tailor|weav|textile))/i,
     basePrice: 8,
     weight: 2,
-    img: "icons/tools/hand/scissors-steel-grey.webp",
+    img: "icons/containers/bags/pack-leather-brown.webp",
     desc: "Shears, bone needles, measuring tapes, thimbles, and chalk for tailoring garments and textiles."
   },
   carpentry: {
@@ -171,7 +171,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(carpenter.*tool|woodcarv.*tool|woodwork.*tool|cooper.*tool|shipwright.*tool|artisan's\s*tools.*(carpent|wood|cooper|ship|wain))/i,
     basePrice: 12,
     weight: 5,
-    img: "icons/tools/hand/saw-steel-brown.webp",
+    img: "icons/tools/smithing/hammer-sledge-steel-grey.webp",
     desc: "Hand saws, chisels, wood planes, squares, and gouges required for carpentry and woodcraft."
   },
   jewelry: {
@@ -203,7 +203,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(chef.*utensil|cook.*kit|cook.*utensil|provisioner.*kit|mess\s*kit|healer's\s*kit|fishing\s*tackle|artisan's\s*tools.*(cook|bake|chef|butcher|fish|farm|heal))/i,
     basePrice: 8,
     weight: 4,
-    img: "icons/tools/cooking/pot-iron-grey.webp",
+    img: "icons/consumables/food/bread-loaf-brown.webp",
     desc: "Cast-iron cookware, cleavers, spice tins, and trade utensils for cooking, provisioning, and field trades."
   },
   magic: {
