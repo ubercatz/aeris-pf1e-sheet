@@ -14,6 +14,10 @@ import {
   initCharacterCreatorSocket
 } from "./character-creator.mjs";
 import {
+  MonsterCreatorApp,
+  openMonsterCreator
+} from "./monster-creator.mjs";
+import {
   ensureArtisanToolsCompendium,
   checkCraftingStationProximity,
   tagSelectedPlaceableAsStation,
@@ -356,6 +360,15 @@ Hooks.once("init", () => {
     restricted: true
   });
 
+  game.settings.registerMenu(MODULE_ID, "monsterCreatorMenu", {
+    name: "GM Monster Creator & Bestiary CR Calculator",
+    label: "Open Monster Creator",
+    hint: "GM-only Bestiary-calibrated Monster Creator with 100+ Paizo & 3PP abilities, templates, class levels, special races, and unlocked compendium export.",
+    icon: "fas fa-dragon",
+    type: MonsterCreatorApp,
+    restricted: true
+  });
+
   apply10xConfig();
 
   // Ensure Cloudflare/browsers never serve a stale cached aeris-pf1e.css
@@ -556,6 +569,8 @@ Hooks.once("ready", () => {
   };
   game.aeris.openCharacterCreatorSettings = () => openCharacterCreatorGmSettings();
   game.aeris.openWelcomeScreen = (actor = null) => new WorldWelcomeApp(actor).render({ force: true });
+  game.aeris.MonsterCreatorApp = MonsterCreatorApp;
+  game.aeris.openMonsterCreator = () => openMonsterCreator();
 
   initCharacterCreatorSocket();
 
