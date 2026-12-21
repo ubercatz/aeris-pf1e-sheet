@@ -1,51 +1,567 @@
-/* Forces the tooltip die to be red */
+/* ─── PF1e D200 Master Core Styling ──────────────────────────────────────── */
+
+/* Forces the tooltip die to be red on fumbles */
 .aeris-fumble-die {
-    color: #aa0200 !important;
-    font-weight: bold !important;
+  color: #aa0200 !important;
+  font-weight: bold !important;
 }
 
-/* Forces the chat card total box to be red */
+/* Forces the chat card total box to be red on fumbles */
 .aeris-fumble-total {
-    color: #aa0200 !important;
-    text-shadow: 0 0 4px rgba(170, 2, 0, 0.3) !important;
-    border-color: #aa0200 !important; /* Optional: Tints the box border too! */
+  color: #aa0200 !important;
+  text-shadow: 0 0 4px rgba(170, 2, 0, 0.3) !important;
+  border-color: #aa0200 !important;
 }
 
-/* Ensure crisp dark text inside light-surface panels on Foundry v14 dark themes */
-.aeris-workshop-app [style*="background:#fff"],
-.aeris-workshop-app [style*="background: #fff"],
-.aeris-workshop-app [style*="background:#f1f2f6"],
-.aeris-workshop-app [style*="background: #f1f2f6"],
-.aeris-gear-gen-app [style*="background:#fff"],
-.aeris-gear-gen-app [style*="background: #fff"],
-.aeris-gear-gen-app [style*="background:#f1f2f6"],
-.aeris-gear-gen-app [style*="background: #f1f2f6"] {
-    color: #191813 !important;
+/* ─── Unified Foundry v14 Dark-Slate Theme for Forge & Workshop ──────────── */
+.aeris-gear-gen-app,
+.aeris-workshop-app {
+  --aeris-bg-root: #14171f;
+  --aeris-bg-panel: #1c212d;
+  --aeris-bg-surface: #232938;
+  --aeris-bg-hover: #2c3447;
+  --aeris-bg-selected: rgba(212, 168, 83, 0.18);
+  --aeris-border: #323b4e;
+  --aeris-border-strong: #47546e;
+  --aeris-accent: #d4a853;
+  --aeris-accent-strong: #e8c06e;
+  --aeris-text: #eef1f7;
+  --aeris-text-muted: #a1adc2;
+  --aeris-success: #4cd98a;
+  --aeris-danger: #f26c6c;
+  --aeris-warn: #f0b254;
+  --aeris-magic: #b983ff;
 }
 
-.aeris-workshop-app [style*="background:#fff"] :is(strong, label, div, p, code),
-.aeris-workshop-app [style*="background: #fff"] :is(strong, label, div, p, code),
-.aeris-workshop-app [style*="background:#f1f2f6"] :is(strong, label, div, p, code),
-.aeris-workshop-app [style*="background: #f1f2f6"] :is(strong, label, div, p, code),
-.aeris-gear-gen-app [style*="background:#fff"] :is(strong, label, div, p, code),
-.aeris-gear-gen-app [style*="background: #fff"] :is(strong, label, div, p, code),
-.aeris-gear-gen-app [style*="background:#f1f2f6"] :is(strong, label, div, p, code),
-.aeris-gear-gen-app [style*="background: #f1f2f6"] :is(strong, label, div, p, code) {
-    color: #191813 !important;
+.aeris-gear-gen-app .window-content,
+.aeris-workshop-app .window-content {
+  background: var(--aeris-bg-root) !important;
+  color: var(--aeris-text) !important;
+  padding: 0 !important;
+  overflow: hidden;
 }
 
-.aeris-workshop-app [style*="background:#fff"] span:not([style*="color"]),
-.aeris-workshop-app [style*="background: #fff"] span:not([style*="color"]),
-.aeris-gear-gen-app [style*="background:#fff"] span:not([style*="color"]),
-.aeris-gear-gen-app [style*="background: #fff"] span:not([style*="color"]) {
-    color: #191813 !important;
+.aeris-app-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  gap: 10px;
+  padding: 10px 12px;
+  font-family: var(--font-primary, sans-serif);
+  color: var(--aeris-text);
+  background: var(--aeris-bg-root);
+  box-sizing: border-box;
 }
 
-.aeris-workshop-app [style*="background:#fff"] input,
-.aeris-workshop-app [style*="background: #fff"] input,
-.aeris-gear-gen-app [style*="background:#fff"] input,
-.aeris-gear-gen-app [style*="background: #fff"] input {
-    color: #191813 !important;
-    background: #f8f9fa !important;
-    border: 1px solid #adb5bd !important;
+/* Top Navigation Bar */
+.aeris-tab-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--aeris-border);
+  flex-shrink: 0;
+}
+
+.aeris-tab-btn {
+  flex: 1;
+  padding: 7px 10px;
+  font-weight: 600;
+  font-size: 0.86em;
+  cursor: pointer;
+  background: var(--aeris-bg-panel);
+  color: var(--aeris-text-muted);
+  border: 1px solid var(--aeris-border);
+  border-radius: 6px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.aeris-tab-btn:hover {
+  background: var(--aeris-bg-hover);
+  color: var(--aeris-text);
+  border-color: var(--aeris-border-strong);
+}
+
+.aeris-tab-btn.active {
+  background: linear-gradient(135deg, #2d364a, #212838);
+  color: var(--aeris-accent-strong);
+  border-color: var(--aeris-accent);
+  box-shadow: 0 0 0 1px rgba(212, 168, 83, 0.25);
+}
+
+.aeris-tab-btn.tab-repair.active {
+  border-color: #e67e22;
+  color: #f7b06b;
+  box-shadow: 0 0 0 1px rgba(230, 126, 34, 0.3);
+}
+
+.aeris-tab-btn.tab-magic.active {
+  border-color: #9b59b6;
+  color: #d7b3ff;
+  box-shadow: 0 0 0 1px rgba(155, 89, 182, 0.3);
+}
+
+.aeris-icon-btn {
+  padding: 7px 10px;
+  cursor: pointer;
+  background: var(--aeris-bg-panel);
+  color: var(--aeris-text-muted);
+  border: 1px solid var(--aeris-border);
+  border-radius: 6px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  flex: 0 0 auto;
+}
+
+.aeris-icon-btn:hover {
+  background: var(--aeris-bg-hover);
+  color: var(--aeris-accent-strong);
+  border-color: var(--aeris-accent);
+}
+
+/* Split Layout & Panels */
+.aeris-columns {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.aeris-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.aeris-col-scroll {
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.aeris-panel {
+  background: var(--aeris-bg-panel);
+  border: 1px solid var(--aeris-border);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aeris-card {
+  background: var(--aeris-bg-surface);
+  border: 1px solid var(--aeris-border);
+  border-radius: 6px;
+  padding: 8px;
+  color: var(--aeris-text);
+}
+
+.aeris-section-title {
+  font-size: 0.86em;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--aeris-accent);
+  border-bottom: 1px solid var(--aeris-border);
+  padding-bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Form Controls */
+.aeris-app-shell label {
+  color: var(--aeris-text);
+}
+
+.aeris-field-label {
+  display: block;
+  font-size: 0.74em;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--aeris-text-muted);
+  margin-bottom: 3px;
+}
+
+.aeris-app-shell input[type="text"],
+.aeris-app-shell input[type="number"],
+.aeris-app-shell select {
+  background: #12151d;
+  color: var(--aeris-text);
+  border: 1px solid var(--aeris-border-strong);
+  border-radius: 5px;
+  padding: 4px 7px;
+  font-size: 0.84em;
+}
+
+.aeris-app-shell input[type="text"]:focus,
+.aeris-app-shell input[type="number"]:focus,
+.aeris-app-shell select:focus {
+  outline: none;
+  border-color: var(--aeris-accent);
+  box-shadow: 0 0 0 1px rgba(212, 168, 83, 0.3);
+}
+
+.aeris-app-shell select option {
+  background: #1c212d;
+  color: var(--aeris-text);
+}
+
+/* Search Bar + Count Pill */
+.aeris-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aeris-search-wrap input {
+  flex: 1;
+}
+
+.aeris-count-pill {
+  font-size: 0.72em;
+  font-weight: 600;
+  color: var(--aeris-accent-strong);
+  background: var(--aeris-bg-surface);
+  border: 1px solid var(--aeris-border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+/* Scrollable Blueprint / Item Lists */
+.aeris-list {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  background: #11141c;
+  border: 1px solid var(--aeris-border);
+  border-radius: 6px;
+  padding: 4px;
+}
+
+.aeris-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.aeris-list-row:hover {
+  background: var(--aeris-bg-hover);
+}
+
+.aeris-list-row.selected {
+  background: var(--aeris-bg-selected);
+  border-color: var(--aeris-accent);
+}
+
+.aeris-list-row img {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid var(--aeris-border);
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #0d1017;
+}
+
+.aeris-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.aeris-row-title {
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--aeris-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aeris-row-sub {
+  font-size: 0.74em;
+  color: var(--aeris-text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aeris-price-badge {
+  font-size: 0.74em;
+  font-weight: 600;
+  color: var(--aeris-accent-strong);
+  background: rgba(212, 168, 83, 0.1);
+  border: 1px solid rgba(212, 168, 83, 0.28);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Badges, Callouts & Status Rows */
+.aeris-callout {
+  background: rgba(35, 41, 56, 0.85);
+  border: 1px solid var(--aeris-border-strong);
+  border-left: 3px solid var(--aeris-accent);
+  border-radius: 5px;
+  padding: 7px 9px;
+  font-size: 0.78em;
+  line-height: 1.45;
+  color: var(--aeris-text);
+}
+
+.aeris-callout.callout-magic {
+  border-left-color: var(--aeris-magic);
+  background: rgba(155, 89, 182, 0.12);
+}
+
+.aeris-callout.callout-repair {
+  border-left-color: #e67e22;
+  background: rgba(230, 126, 34, 0.12);
+}
+
+.aeris-req-list {
+  background: #11141c;
+  border: 1px solid var(--aeris-border);
+  border-radius: 5px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aeris-req-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.78em;
+  padding: 2px 0;
+}
+
+.aeris-req-row.ok { color: var(--aeris-success); }
+.aeris-req-row.missing { color: var(--aeris-danger); }
+
+/* Action Buttons */
+.aeris-btn-primary {
+  padding: 9px 12px;
+  font-weight: 700;
+  font-size: 0.88em;
+  color: #14171f;
+  background: linear-gradient(135deg, #e5be6b, #c7973c);
+  border: 1px solid #f0cf85;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: filter 0.15s ease, transform 0.08s ease;
+}
+
+.aeris-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.aeris-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: grayscale(0.5);
+}
+
+.aeris-btn-magic {
+  padding: 9px 12px;
+  font-weight: 700;
+  font-size: 0.88em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #8e44ad, #6c3483);
+  border: 1px solid #b983ff;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.aeris-btn-magic:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.aeris-btn-repair {
+  padding: 9px 12px;
+  font-weight: 700;
+  font-size: 0.88em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #d35400, #a04000);
+  border: 1px solid #f0932b;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.aeris-btn-repair:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.aeris-btn-mini {
+  font-size: 0.75em;
+  font-weight: 600;
+  padding: 3px 8px;
+  background: var(--aeris-bg-surface);
+  color: var(--aeris-text);
+  border: 1px solid var(--aeris-border-strong);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.aeris-btn-mini:hover {
+  background: var(--aeris-bg-hover);
+  border-color: var(--aeris-accent);
+  color: var(--aeris-accent-strong);
+}
+
+.aeris-drag-chip {
+  padding: 4px 10px;
+  background: rgba(212, 168, 83, 0.16);
+  color: var(--aeris-accent-strong);
+  border: 1px solid var(--aeris-accent);
+  border-radius: 4px;
+  cursor: grab;
+  font-size: 0.78em;
+  font-weight: 700;
+  user-select: none;
+}
+
+.aeris-drag-chip:hover {
+  background: rgba(212, 168, 83, 0.28);
+}
+
+/* Details Accordion */
+.aeris-details {
+  background: var(--aeris-bg-surface);
+  border: 1px solid var(--aeris-border);
+  border-radius: 6px;
+  padding: 7px 9px;
+}
+
+.aeris-details summary {
+  font-weight: 700;
+  font-size: 0.84em;
+  color: var(--aeris-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Supplies Grid */
+.aeris-supplies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+  gap: 5px;
+  max-height: 130px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.aeris-supply-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #11141c;
+  border: 1px solid var(--aeris-border);
+  border-radius: 5px;
+  padding: 4px 6px;
+  font-size: 0.78em;
+}
+
+/* Progress Bar */
+.aeris-progress-track {
+  background: #11141c;
+  border: 1px solid var(--aeris-border);
+  border-radius: 5px;
+  height: 20px;
+  width: 100%;
+  overflow: hidden;
+  position: relative;
+}
+
+.aeris-progress-fill {
+  background: linear-gradient(90deg, #27ae60, #2ecc71);
+  height: 100%;
+  transition: width 0.25s ease;
+}
+
+.aeris-progress-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74em;
+  font-weight: 700;
+  color: #ffffff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.aeris-empty-state {
+  text-align: center;
+  color: var(--aeris-text-muted);
+  padding: 24px 12px;
+  font-size: 0.84em;
+}
+
+/* Inspection Drop Box */
+.aeris-inspect-box {
+  flex: 1;
+  border: 1px dashed var(--aeris-border-strong);
+  border-radius: 8px;
+  background: #11141c;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  overflow-y: auto;
+  gap: 8px;
+}
+
+/* Quota Rows in Batch Loot Hoard */
+.aeris-quota-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 0.82em;
+  gap: 6px;
+}
+
+.aeris-quota-row:last-child {
+  border-bottom: none;
+}
+
+.aeris-shift-log-row {
+  font-size: 0.76em;
+  padding: 4px 7px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  background: #141822;
+}
+
+.aeris-shift-log-row:nth-child(even) {
+  background: #181d29;
 }

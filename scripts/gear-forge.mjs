@@ -4,7 +4,7 @@
  */
 
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, COMPOUND_FUSIONS, LEVEL_LOOT_TIERS, GEMSTONE_DATA, ART_OBJECTS_DATA, ALL_MAGICAL_CATALYSTS, THEMATIC_PRESETS } from "./enchantment-registry.mjs";
-import { CompendiumCache, getItemPrice } from "./compendium-cache.mjs";
+import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -129,18 +129,53 @@ export class GranularForgeApp extends ApplicationV2 {
     classes: ["aeris-gear-gen-app"]
   };
 
-  async _savePersistentSettings() {
-    const toSave = {
-      activeTab: this.activeTab,
-      variances: this.variances,
-      magicLevel: this.magicLevel,
-      selectedMaterial: this.selectedMaterial,
-      selectedProperties: Array.from(this.selectedProperties),
-      useShortCompoundNames: this.useShortCompoundNames,
-      ammoQuantity: this.ammoQuantity,
-      batchConfig: this.batchConfig
+  _savePersistentSettings(immediate = false) {
+    const persist = () => {
+      this._saveTimer = null;
+      const toSave = {
+        activeTab: this.activeTab,
+        variances: this.variances,
+        magicLevel: this.magicLevel,
+        selectedMaterial: this.selectedMaterial,
+        selectedProperties: Array.from(this.selectedProperties),
+        useShortCompoundNames: this.useShortCompoundNames,
+        ammoQuantity: this.ammoQuantity,
+        batchConfig: this.batchConfig
+      };
+      return game.settings.set(MODULE_ID, "forgeSettings", toSave);
     };
-    await game.settings.set(MODULE_ID, "forgeSettings", toSave);
+
+    if (this._saveTimer) {
+      clearTimeout(this._saveTimer);
+      this._saveTimer = null;
+    }
+    if (immediate) return persist();
+    this._saveTimer = setTimeout(persist, 250);
+  }
+
+  _renderBlueprintList(root) {
+    const listEl = root?.querySelector("#forge-blueprint-list");
+    if (!listEl) return;
+    const countEl = root.querySelector("#forge-item-count");
+    const term = (this.searchTerm || "").trim().toLowerCase();
+    const filtered = term
+      ? this.compendiumItems.filter(i => (i._searchName ?? String(i.name || "").toLowerCase()).includes(term))
+      : this.compendiumItems;
+
+    const selectedId = this.selectedBaseItem?._id;
+    mountWindowedList(listEl, filtered, (i) => `
+      <div class="aeris-list-row gear-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection}">
+        <img src="${i.img || "icons/svg/item-bag.svg"}" width="28" height="28" loading="lazy" decoding="async" />
+        <div class="aeris-row-main">
+          <span class="aeris-row-title">${i.name}</span>
+        </div>
+        <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
+      </div>
+    `, {
+      pageSize: 80,
+      countEl,
+      emptyHtml: `<div class="aeris-empty-state">No blueprints match. Click ⚙️ Source Packs to configure compendiums.</div>`
+    });
   }
 
   _filterItemForTab(item, tab) {
@@ -247,14 +282,6 @@ export class GranularForgeApp extends ApplicationV2 {
     const matOpts = Object.entries(data.materials).map(([k, v]) => `<option value="${k}" ${k === data.material ? "selected" : ""}>${v.name}</option>`).join("");
     const presetOpts = Object.entries(data.thematicPresets).map(([k, v]) => `<option value="${k}" ${k === data.batchConfig.preset ? "selected" : ""}>${v.label}</option>`).join("");
 
-    const itemRows = data.activeTab === "batch" ? "" : data.items.map(i => `
-      <div class="gear-row ${data.selectedItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection}" style="display:flex;align-items:center;padding:5px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.08);background:${data.selectedItem?._id === i._id ? "rgba(0,150,255,0.15)" : "transparent"}">
-        <img src="${i.img || "icons/svg/item-bag.svg"}" width="28" height="28" loading="lazy" decoding="async" style="margin-right:6px;border-radius:4px;" />
-        <span style="font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${i.name}</span>
-        <span style="font-size:0.75em;color:#777;">${getItemPrice(i)} GP</span>
-      </div>
-    `).join("");
-
     let filteredProps = Object.entries(data.properties);
     if (data.activeTab === "weapons" && data.selectedItem) {
       const wpn = data.selectedItem.system;
@@ -271,9 +298,12 @@ export class GranularForgeApp extends ApplicationV2 {
     }
 
     const propRows = filteredProps.map(([k, v]) => `
-      <label style="display:flex; align-items:center; gap: 6px; font-size: 0.9em; margin-bottom: 4px; padding: 4px; cursor:pointer; border-bottom: 1px solid rgba(0,0,0,0.05);">
-        <input type="checkbox" class="forge-prop-checkbox" value="${k}" ${data.selectedProperties.has(k) ? "checked" : ""}>
-        <strong>${v.baseName}</strong> <span style="color:#666;">(+${v.cost})</span>
+      <label class="aeris-list-row" style="padding:4px 6px; font-size:0.84em; justify-content:space-between;">
+        <span style="display:flex; align-items:center; gap:6px;">
+          <input type="checkbox" class="forge-prop-checkbox" value="${k}" ${data.selectedProperties.has(k) ? "checked" : ""}>
+          <strong>${v.baseName}</strong>
+        </span>
+        <span class="aeris-price-badge">+${v.cost}</span>
       </label>
     `).join("");
 
@@ -287,165 +317,163 @@ export class GranularForgeApp extends ApplicationV2 {
     const genFirstAction = getActionsList(data.generated?.system?.actions)[0];
 
     const previewHtml = data.selectedItem ? `
-      <div style="background: rgba(0,0,0,0.03); border: 1px solid var(--color-border-light-1); border-radius: 4px; padding: 6px; margin-bottom: 8px; font-size: 0.8em; line-height: 1.4;">
-        <strong style="font-size: 1.1em; color: var(--color-text-dark-primary);"><i class="fas fa-cube"></i> Base Item: ${data.selectedItem.name}</strong><br/>
+      <div class="aeris-callout">
+        <strong style="font-size:1.05em; color:var(--aeris-accent-strong);"><i class="fas fa-cube"></i> ${data.selectedItem.name}</strong><br/>
         ${selFirstAction?.damage ? `
-          <strong>Damage:</strong> ${selFirstAction.damage.parts?.[0]?.formula || "N/A"} |
-          <strong>Crit:</strong> ${selFirstAction.ability?.critRange ?? selFirstAction.critRange ?? 20}-20/x${selFirstAction.ability?.critMult ?? selFirstAction.critMult ?? 2}<br/>
+          <strong>Damage:</strong> ${selFirstAction.damage.parts?.[0]?.formula || "N/A"} &nbsp;|&nbsp;
+          <strong>Crit:</strong> ${selFirstAction.ability?.critRange ?? selFirstAction.critRange ?? 20}-20/×${selFirstAction.ability?.critMult ?? selFirstAction.critMult ?? 2}<br/>
         ` : ""}
         ${(data.selectedItem.system?.armor || data.selectedItem.type === "armor" || data.selectedItem.type === "shield") ? `
-          <strong>AC:</strong> +${data.selectedItem.system?.armor?.value || 0} |
-          <strong>ACP:</strong> ${data.selectedItem.system?.armor?.acp || 0} |
-          <strong>Max Dex:</strong> ${data.selectedItem.system?.armor?.dex ?? "∞"} |
-          <strong>Spell Failure:</strong> ${data.selectedItem.system?.armor?.spellFailure ?? 0}%<br/>
+          <strong>AC:</strong> +${data.selectedItem.system?.armor?.value || 0} &nbsp;|&nbsp;
+          <strong>ACP:</strong> ${data.selectedItem.system?.armor?.acp || 0} &nbsp;|&nbsp;
+          <strong>Max Dex:</strong> ${data.selectedItem.system?.armor?.dex ?? "∞"} &nbsp;|&nbsp;
+          <strong>ASF:</strong> ${data.selectedItem.system?.armor?.spellFailure ?? 0}%<br/>
         ` : ""}
-        <strong>Hardness:</strong> ${safeHardness || 0} |
-        <strong>Base HP:</strong> ${safeHp} |
+        <strong>Hardness:</strong> ${safeHardness || 0} &nbsp;|&nbsp;
+        <strong>Base HP:</strong> ${safeHp} &nbsp;|&nbsp;
         <strong>Weight:</strong> ${baseWeight} lbs
       </div>
-    ` : `<div style="background: rgba(0,0,0,0.03); border: 1px dashed var(--color-border-light-2); border-radius: 4px; padding: 8px; margin-bottom: 8px; font-size: 0.8em; color: #777; text-align: center;">Select a base item to view stats.</div>`;
+    ` : `<div class="aeris-card" style="text-align:center; color:var(--aeris-text-muted); font-size:0.82em;">Select a base blueprint on the left to inspect its base profile.</div>`;
 
     const createSlider = (label, cat) => `
-      <div style="margin-bottom: 6px; font-size:0.85em; background:rgba(0,0,0,0.02); padding:6px; border-radius:4px; border:1px solid var(--color-border-light-1);">
-        <div style="font-weight:bold; margin-bottom:4px; border-bottom: 1px solid var(--color-border-light-2); padding-bottom: 2px;">${label}</div>
+      <div class="aeris-card" style="font-size:0.82em; padding:6px 8px;">
+        <div style="font-weight:700; margin-bottom:4px; color:var(--aeris-accent-strong); font-size:0.92em;">${label}</div>
         <div style="display:flex; align-items:center; gap:6px;">
-          <span style="width:25px; text-align:right; color:#555;">Min</span>
-          <input type="range" class="forge-var-slider forge-var-min" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].min}" style="flex:1; height: 12px; cursor:pointer;">
-          <span style="width:40px; text-align:left; font-family:monospace;" id="${cat}-min-disp">${data.variances[cat].min > 0 ? "+" : ""}${data.variances[cat].min}%</span>
+          <span style="width:28px; text-align:right; color:var(--aeris-text-muted);">Min</span>
+          <input type="range" class="forge-var-slider forge-var-min" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].min}" style="flex:1; height:12px; cursor:pointer;">
+          <span style="width:42px; text-align:left; font-family:monospace;" id="${cat}-min-disp">${data.variances[cat].min > 0 ? "+" : ""}${data.variances[cat].min}%</span>
         </div>
         <div style="display:flex; align-items:center; gap:6px; margin-top:4px;">
-          <span style="width:25px; text-align:right; color:#555;">Max</span>
-          <input type="range" class="forge-var-slider forge-var-max" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].max}" style="flex:1; height: 12px; cursor:pointer;">
-          <span style="width:40px; text-align:left; font-family:monospace;" id="${cat}-max-disp">${data.variances[cat].max > 0 ? "+" : ""}${data.variances[cat].max}%</span>
+          <span style="width:28px; text-align:right; color:var(--aeris-text-muted);">Max</span>
+          <input type="range" class="forge-var-slider forge-var-max" data-cat="${cat}" min="-100" max="100" value="${data.variances[cat].max}" style="flex:1; height:12px; cursor:pointer;">
+          <span style="width:42px; text-align:left; font-family:monospace;" id="${cat}-max-disp">${data.variances[cat].max > 0 ? "+" : ""}${data.variances[cat].max}%</span>
         </div>
       </div>
     `;
 
     const createQuotaRow = (key, label, icon) => `
-      <div style="display:flex; align-items:center; justify-content:space-between; padding:3px 0; border-bottom:1px solid rgba(0,0,0,0.04); font-size:0.82em;">
-        <span style="display:flex; align-items:center; gap:4px; flex:1;">${icon} ${label}</span>
-        <div style="display:flex; align-items:center; gap:4px;">
+      <div class="aeris-quota-row">
+        <span style="display:flex; align-items:center; gap:5px; flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${icon} ${label}</span>
+        <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
           ${data.batchConfig.allocationMode === "quota" ? `
-            <span style="font-size:0.7em; color:#777;">Qty:</span>
-            <input type="number" class="batch-quota-val" data-cat="${key}" value="${data.batchConfig.quotas[key]}" min="0" max="50" style="width:38px; padding:2px; text-align:center;">
+            <span style="font-size:0.74em; color:var(--aeris-text-muted);">Qty</span>
+            <input type="number" class="batch-quota-val" data-cat="${key}" value="${data.batchConfig.quotas[key]}" min="0" max="50" style="width:44px; padding:2px 4px; text-align:center;">
           ` : `
-            <label style="font-size:0.7em; display:flex; align-items:center; gap:2px; cursor:pointer;">
+            <label style="font-size:0.75em; display:flex; align-items:center; gap:3px; cursor:pointer;">
               <input type="checkbox" class="batch-quota-enable" data-cat="${key}" ${data.batchConfig.quotas[key] > 0 ? "checked" : ""}> Inc
             </label>
           `}
-          <span style="font-size:0.7em; color:#777; margin-left:2px;">Item Max:</span>
-          <input type="number" class="batch-cat-gp-val" data-cat="${key}" value="${data.batchConfig.categoryMaxGp[key]}" min="0" placeholder="Auto" style="width:48px; padding:2px; text-align:center;">
-          <span style="font-size:0.7em; color:#777; margin-left:2px;">Cat Budget:</span>
-          <input type="number" class="batch-cat-budget-val" data-cat="${key}" value="${data.batchConfig.categoryBudgetGp?.[key] || 0}" min="0" placeholder="Auto" style="width:48px; padding:2px; text-align:center;">
+          <span style="font-size:0.74em; color:var(--aeris-text-muted); margin-left:2px;">Max</span>
+          <input type="number" class="batch-cat-gp-val" data-cat="${key}" value="${data.batchConfig.categoryMaxGp[key]}" min="0" placeholder="Auto" style="width:56px; padding:2px 4px; text-align:center;">
+          <span style="font-size:0.74em; color:var(--aeris-text-muted); margin-left:2px;">Budget</span>
+          <input type="number" class="batch-cat-budget-val" data-cat="${key}" value="${data.batchConfig.categoryBudgetGp?.[key] || 0}" min="0" placeholder="Auto" style="width:56px; padding:2px 4px; text-align:center;">
         </div>
       </div>
     `;
 
     const batchTabHtml = `
-      <div style="display:flex; height:100%; gap:12px; overflow:hidden;">
-        <div style="flex:1.4; display:flex; flex-direction:column; gap:8px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-          <div style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
-            <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+      <div class="aeris-columns">
+        <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.4;">
+          <div class="aeris-card" style="display:flex; flex-direction:column; gap:7px;">
+            <div style="display:flex; gap:8px; align-items:flex-end;">
               <div style="flex:1;">
-                <label style="font-size:0.8em; font-weight:bold;">Thematic Preset</label>
-                <select id="batch-preset" style="width:100%; padding:3px;">${presetOpts}</select>
+                <label class="aeris-field-label">Thematic Preset</label>
+                <select id="batch-preset" style="width:100%;">${presetOpts}</select>
               </div>
-              <div style="flex:0.6;">
-                <label style="font-size:0.8em; font-weight:bold;">Party Size</label>
-                <input type="number" id="batch-party-size" value="${data.batchConfig.partySize}" min="1" max="12" style="width:100%; padding:3px; text-align:center;">
+              <div style="flex:0.55;">
+                <label class="aeris-field-label">Party Size</label>
+                <input type="number" id="batch-party-size" value="${data.batchConfig.partySize}" min="1" max="12" style="width:100%; text-align:center;">
               </div>
             </div>
 
-            <div style="display:flex; gap:6px; align-items:center; margin-bottom:6px;">
+            <div style="display:flex; gap:8px; align-items:flex-end;">
               <div style="flex:1;">
-                <label style="font-size:0.8em; font-weight:bold;">Level (CR)</label>
-                <select id="batch-level" style="width:100%; padding:3px;">
+                <label class="aeris-field-label">Encounter Level (CR)</label>
+                <select id="batch-level" style="width:100%;">
                   ${Array.from({ length: 20 }, (_, i) => `<option value="${i + 1}" ${data.batchConfig.level === (i + 1) ? "selected" : ""}>Level ${i + 1}</option>`).join("")}
                 </select>
               </div>
               <div style="flex:1;">
-                <label style="font-size:0.8em; font-weight:bold;">Allocation Mode</label>
-                <select id="batch-alloc-mode" style="width:100%; padding:3px;">
+                <label class="aeris-field-label">Allocation Mode</label>
+                <select id="batch-alloc-mode" style="width:100%;">
                   <option value="quota" ${data.batchConfig.allocationMode === "quota" ? "selected" : ""}>Custom Quotas</option>
                   <option value="random" ${data.batchConfig.allocationMode === "random" ? "selected" : ""}>Random Pools</option>
                 </select>
               </div>
             </div>
 
-            <div style="background:#fff; border:1px solid #ced6e0; border-radius:3px; padding:6px; font-size:0.8em; line-height:1.4;">
+            <div class="aeris-callout">
               ${data.batchConfig.budgetMode === "curve" ? `
-                <div style="display:flex; justify-content:space-between;">
-                  <span><strong>Total Budget:</strong> ~${data.scaledGoldBudget} gp</span>
-                  <span><strong>Global Item Cap:</strong> ${data.currentLevelTier.maxItemPrice} gp</span>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span><strong>Total Budget:</strong> ~${formatGp(data.scaledGoldBudget)} gp</span>
+                  <span><strong>Global Item Cap:</strong> ${formatGp(data.currentLevelTier.maxItemPrice)} gp</span>
                 </div>
               ` : `
                 <div style="display:flex; gap:8px;">
                   <div style="flex:1;">
-                    <label style="font-weight:bold;">Hoard GP Budget:</label>
-                    <input type="number" id="batch-custom-total-gp" value="${data.batchConfig.customTotalBudget}" style="width:100%; padding:2px;">
+                    <label class="aeris-field-label">Hoard GP Budget</label>
+                    <input type="number" id="batch-custom-total-gp" value="${data.batchConfig.customTotalBudget}" style="width:100%;">
                   </div>
                   <div style="flex:1;">
-                    <label style="font-weight:bold;">Global Item Cap:</label>
-                    <input type="number" id="batch-custom-max-item-gp" value="${data.batchConfig.customMaxItemPrice}" style="width:100%; padding:2px;">
+                    <label class="aeris-field-label">Global Item Cap</label>
+                    <input type="number" id="batch-custom-max-item-gp" value="${data.batchConfig.customMaxItemPrice}" style="width:100%;">
                   </div>
                 </div>
               `}
             </div>
 
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
-              <label style="font-size:0.8em; font-weight:bold;">Budget Mode:</label>
-              <select id="batch-budget-mode" style="padding:2px 4px; font-size:0.8em;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <label class="aeris-field-label" style="margin:0;">Budget Mode</label>
+              <select id="batch-budget-mode">
                 <option value="curve" ${data.batchConfig.budgetMode === "curve" ? "selected" : ""}>Match Level Curve</option>
                 <option value="custom" ${data.batchConfig.budgetMode === "custom" ? "selected" : ""}>Custom Budget Override</option>
               </select>
             </div>
           </div>
 
-          <div style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
-            <strong style="font-size:0.85em; display:block; margin-bottom:4px; border-bottom:1px solid #ddd;">💰 Discrete Treasure & Catalyst Allocations</strong>
-            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:6px;">
+          <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
+            <div class="aeris-section-title">💰 Discrete Treasure & Catalysts</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
               <div>
-                <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; cursor:pointer;">
-                  <input type="checkbox" id="batch-inc-gold" ${data.batchConfig.includeGold ? "checked" : ""}> 💰 Coins Budget:
+                <label style="display:flex; align-items:center; gap:5px; font-size:0.8em; cursor:pointer; margin-bottom:3px;">
+                  <input type="checkbox" id="batch-inc-gold" ${data.batchConfig.includeGold ? "checked" : ""}> 💰 Coins Budget
                 </label>
-                <input type="number" id="batch-custom-gold" value="${data.batchConfig.customGoldAmount}" min="0" placeholder="Auto" style="width:100%; padding:2px; font-size:0.85em;">
+                <input type="number" id="batch-custom-gold" value="${data.batchConfig.customGoldAmount}" min="0" placeholder="Auto" style="width:100%;">
               </div>
               <div>
-                <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; cursor:pointer;">
-                  <input type="checkbox" id="batch-inc-gems" ${data.batchConfig.includeGems ? "checked" : ""}> 💎 Gems Budget:
+                <label style="display:flex; align-items:center; gap:5px; font-size:0.8em; cursor:pointer; margin-bottom:3px;">
+                  <input type="checkbox" id="batch-inc-gems" ${data.batchConfig.includeGems ? "checked" : ""}> 💎 Gems Budget
                 </label>
-                <input type="number" id="batch-custom-gems" value="${data.batchConfig.customGemsAmount}" min="0" placeholder="Auto" style="width:100%; padding:2px; font-size:0.85em;">
+                <input type="number" id="batch-custom-gems" value="${data.batchConfig.customGemsAmount}" min="0" placeholder="Auto" style="width:100%;">
               </div>
               <div>
-                <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; cursor:pointer;">
-                  <input type="checkbox" id="batch-inc-art" ${data.batchConfig.includeArt ? "checked" : ""}> 🏺 Art Budget:
+                <label style="display:flex; align-items:center; gap:5px; font-size:0.8em; cursor:pointer; margin-bottom:3px;">
+                  <input type="checkbox" id="batch-inc-art" ${data.batchConfig.includeArt ? "checked" : ""}> 🏺 Art Budget
                 </label>
-                <input type="number" id="batch-custom-art" value="${data.batchConfig.customArtAmount}" min="0" placeholder="Auto" style="width:100%; padding:2px; font-size:0.85em;">
+                <input type="number" id="batch-custom-art" value="${data.batchConfig.customArtAmount}" min="0" placeholder="Auto" style="width:100%;">
               </div>
               <div>
-                <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; cursor:pointer;">
-                  <input type="checkbox" id="batch-inc-catalysts" ${data.batchConfig.includeCatalysts ? "checked" : ""}> 🔮 Catalysts Count:
+                <label style="display:flex; align-items:center; gap:5px; font-size:0.8em; cursor:pointer; margin-bottom:3px;">
+                  <input type="checkbox" id="batch-inc-catalysts" ${data.batchConfig.includeCatalysts ? "checked" : ""}> 🔮 Catalysts Count
                 </label>
-                <input type="number" id="batch-catalysts-count" value="${data.batchConfig.catalystsCount}" min="0" max="20" style="width:100%; padding:2px; font-size:0.85em; text-align:center;">
+                <input type="number" id="batch-catalysts-count" value="${data.batchConfig.catalystsCount}" min="0" max="20" style="width:100%; text-align:center;">
               </div>
             </div>
 
-            <div style="margin-top:4px; font-size:0.8em;">
-              <label style="display:flex; align-items:center; gap:4px; cursor:pointer; font-weight:bold; color:#c0392b;">
-                <input type="checkbox" id="batch-allow-cursed" ${data.batchConfig.allowCursed ? "checked" : ""}> 💀 Allow Cursed Items
-              </label>
-            </div>
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:700; font-size:0.82em; color:var(--aeris-danger); margin-top:2px;">
+              <input type="checkbox" id="batch-allow-cursed" ${data.batchConfig.allowCursed ? "checked" : ""}> 💀 Allow Cursed Items
+            </label>
           </div>
 
           ${data.batchConfig.allocationMode === "random" ? `
-            <div style="display:flex; align-items:center; gap:8px; background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
-              <label style="font-size:0.85em; font-weight:bold; flex:1;">Total Random Equipment to Generate:</label>
-              <input type="number" id="batch-random-count" value="${data.batchConfig.randomTotalCount}" min="1" max="50" style="width:60px; text-align:center; padding:3px;">
+            <div class="aeris-card" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <label style="font-size:0.84em; font-weight:700;">Total Random Equipment to Generate</label>
+              <input type="number" id="batch-random-count" value="${data.batchConfig.randomTotalCount}" min="1" max="50" style="width:68px; text-align:center;">
             </div>
           ` : ""}
 
-          <strong style="font-size:0.9em; margin-top:2px;">Category Quotas, Item Caps & Budgets</strong>
-          <div style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:4px;">Category Quotas, Caps & Budgets</div>
             ${createQuotaRow("weapons", "Weapons", "⚔️")}
             ${createQuotaRow("armor", "Armor & Shields", "🛡️")}
             ${createQuotaRow("ammo", "Ammunition Bundles", "🏹")}
@@ -459,84 +487,85 @@ export class GranularForgeApp extends ApplicationV2 {
             ${createQuotaRow("uniques", "Specific Magic Uniques", "🌟")}
           </div>
 
-          <details style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
-            <summary style="font-weight:bold; font-size:0.8em; cursor:pointer;">✨ Wondrous Item Slot Sub-Filters</summary>
-            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:4px; margin-top:4px; font-size:0.75em;">
+          <details class="aeris-details">
+            <summary>✨ Wondrous Item Slot Sub-Filters</summary>
+            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:5px; margin-top:6px; font-size:0.78em;">
               ${Object.keys(data.batchConfig.wondrousSlots).map(slot => `
-                <label><input type="checkbox" class="batch-wondrous-slot-cb" data-slot="${slot}" ${data.batchConfig.wondrousSlots[slot] ? "checked" : ""}> ${slot.toUpperCase()}</label>
+                <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wondrous-slot-cb" data-slot="${slot}" ${data.batchConfig.wondrousSlots[slot] ? "checked" : ""}> ${slot.toUpperCase()}</label>
               `).join("")}
             </div>
           </details>
 
-          <details style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
-            <summary style="font-weight:bold; font-size:0.8em; cursor:pointer;">⚔️ Weapon Fighter Group Sub-Filters</summary>
-            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:4px; margin-top:4px; font-size:0.75em;">
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="bladesHeavy" ${data.batchConfig.weaponGroups.bladesHeavy ? "checked" : ""}> Heavy Blades</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="bladesLight" ${data.batchConfig.weaponGroups.bladesLight ? "checked" : ""}> Light Blades</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="axes" ${data.batchConfig.weaponGroups.axes ? "checked" : ""}> Axes</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="bows" ${data.batchConfig.weaponGroups.bows ? "checked" : ""}> Bows</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="crossbows" ${data.batchConfig.weaponGroups.crossbows ? "checked" : ""}> Crossbows</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="spears" ${data.batchConfig.weaponGroups.spears ? "checked" : ""}> Spears</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="polearms" ${data.batchConfig.weaponGroups.polearms ? "checked" : ""}> Polearms</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="hammers" ${data.batchConfig.weaponGroups.hammers ? "checked" : ""}> Hammers & Flails</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="thrown" ${data.batchConfig.weaponGroups.thrown ? "checked" : ""}> Thrown</label>
-              <label><input type="checkbox" class="batch-wpn-group-cb" data-group="firearms" ${data.batchConfig.weaponGroups.firearms ? "checked" : ""}> Firearms</label>
+          <details class="aeris-details">
+            <summary>⚔️ Weapon Fighter Group Sub-Filters</summary>
+            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:5px; margin-top:6px; font-size:0.78em;">
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="bladesHeavy" ${data.batchConfig.weaponGroups.bladesHeavy ? "checked" : ""}> Heavy Blades</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="bladesLight" ${data.batchConfig.weaponGroups.bladesLight ? "checked" : ""}> Light Blades</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="axes" ${data.batchConfig.weaponGroups.axes ? "checked" : ""}> Axes</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="bows" ${data.batchConfig.weaponGroups.bows ? "checked" : ""}> Bows</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="crossbows" ${data.batchConfig.weaponGroups.crossbows ? "checked" : ""}> Crossbows</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="spears" ${data.batchConfig.weaponGroups.spears ? "checked" : ""}> Spears</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="polearms" ${data.batchConfig.weaponGroups.polearms ? "checked" : ""}> Polearms</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="hammers" ${data.batchConfig.weaponGroups.hammers ? "checked" : ""}> Hammers & Flails</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="thrown" ${data.batchConfig.weaponGroups.thrown ? "checked" : ""}> Thrown</label>
+              <label style="display:flex; align-items:center; gap:4px; cursor:pointer;"><input type="checkbox" class="batch-wpn-group-cb" data-group="firearms" ${data.batchConfig.weaponGroups.firearms ? "checked" : ""}> Firearms</label>
             </div>
           </details>
 
-          <button type="button" id="forge-batch-btn" style="margin-top:auto; padding:10px; font-weight:bold; background:#2f3542; color:#fff; border-radius:4px; cursor:pointer; border:1px solid #1e272e;">
+          <button type="button" id="forge-batch-btn" class="aeris-btn-primary" style="margin-top:auto;">
             🎲 Generate Calibrated Loot Hoard (${data.totalSelectedQuota} Items)
           </button>
         </div>
 
-        <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; overflow:hidden;">
-          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--color-border-light-2); padding-bottom:3px;">
-            <strong style="font-size:1.0em;">Generated Hoard (${data.batchResults.length} Items)</strong>
+        <div class="aeris-col aeris-panel" style="flex:1.2;">
+          <div class="aeris-section-title">
+            <span>Generated Hoard (${data.batchResults.length} Items)</span>
             ${data.batchResults.length > 0 ? `
-              <button type="button" id="batch-export-actor-btn" style="padding:4px 10px; font-size:0.8em; font-weight:bold; background:#27ae60; color:#fff; border:1px solid #219653; border-radius:3px; cursor:pointer;">
-                📥 Export to Actor (Nested in Chest)
+              <button type="button" id="batch-export-actor-btn" class="aeris-btn-mini" style="background:#27ae60; border-color:#2ecc71; color:#fff;">
+                📥 Export to Actor
               </button>
             ` : ""}
           </div>
 
-          <div style="flex-grow:1; border:2px dashed var(--color-border-dark); border-radius:6px; padding:6px; overflow-y:auto; background:rgba(0,0,0,0.01);">
+          <div class="aeris-list">
             ${data.batchResults.length > 0 ? data.batchResults.map((item, idx) => {
               const firstAct = getActionsList(item.system?.actions)[0];
               return `
-                <div style="display:flex; align-items:center; gap:8px; padding:5px 8px; margin-bottom:4px; background:#fff; border:1px solid #ced6e0; border-radius:4px;">
-                  <img src="${item.img}" width="30" height="30" style="border-radius:3px;" />
-                  <div style="flex:1; overflow:hidden;">
-                    <strong style="font-size:0.85em; display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden;">
-                      ${item.name} ${!item.system?.identified ? '<span style="color:#e67e22; font-size:0.8em;">(Unidentified)</span>' : ""}
-                    </strong>
-                    <span style="font-size:0.75em; color:#555;">
-                      ${item.type === "container" ? "Treasure Chest" : item.system?.armor ? `AC +${item.system.armor.value}` : firstAct?.damage?.parts?.[0]?.formula || (item.system?.slot ? `Slot: ${item.system.slot}` : "Treasure")} | Qty: ${item.system?.quantity ?? 1} | Val: ${getItemPrice(item)} gp | Wt: ${item.system?.weight?.value ?? 0} lbs
+                <div class="aeris-list-row" style="cursor:default;">
+                  <img src="${item.img || "icons/svg/item-bag.svg"}" width="30" height="30" loading="lazy" decoding="async" />
+                  <div class="aeris-row-main">
+                    <span class="aeris-row-title">
+                      ${item.name} ${!item.system?.identified ? '<span style="color:var(--aeris-warn); font-size:0.85em;">(Unidentified)</span>' : ""}
+                    </span>
+                    <span class="aeris-row-sub">
+                      ${item.type === "container" ? "Treasure Chest" : item.system?.armor ? `AC +${item.system.armor.value}` : firstAct?.damage?.parts?.[0]?.formula || (item.system?.slot ? `Slot: ${item.system.slot}` : "Treasure")} · Qty ${item.system?.quantity ?? 1} · ${formatGp(getItemPrice(item))} gp · ${item.system?.weight?.value ?? 0} lbs
                     </span>
                   </div>
-                  <div class="forge-drag-card" draggable="true" data-batch-idx="${idx}" style="padding:3px 8px; background:#dfe4ea; border:1px solid #747d8c; border-radius:3px; cursor:grab; font-size:0.75em; font-weight:bold;">📦 Drag</div>
+                  <div class="forge-drag-card aeris-drag-chip" draggable="true" data-batch-idx="${idx}">📦 Drag</div>
                 </div>
               `;
-            }).join("") : '<p style="text-align:center; color:#777; padding:20px; font-size:0.85em;">Set allocations above and click Generate to produce an authentic encounter treasure hoard.</p>'}
+            }).join("") : '<div class="aeris-empty-state">Set allocations on the left and click Generate to produce an encounter treasure hoard.</div>'}
           </div>
         </div>
       </div>
     `;
 
     const standardTabHtml = `
-      <div style="display:flex; flex:1; gap:10px; overflow:hidden;">
-        <div style="flex:1; display:flex; flex-direction:column; border-right:1px solid var(--color-border-light-2); padding-right:6px;">
-          <input type="text" id="forge-item-search" value="${data.searchTerm}" placeholder="🔍 Search ${data.activeTab} blueprints..." style="margin-bottom:6px; font-size:0.85em; padding:4px; border:1px solid var(--color-border-light-1); border-radius:3px;">
-          <div id="forge-blueprint-list" style="flex-grow:1; overflow-y:auto; border:1px solid var(--color-border-light-1); border-radius:4px; max-height:560px;">
-            ${itemRows || `<p style="padding:8px; color:#777; font-size:0.85em;">No blueprints found. Click ⚙️ Source Packs to configure compendiums for this tab.</p>`}
+      <div class="aeris-columns">
+        <div class="aeris-col aeris-panel" style="flex:1;">
+          <div class="aeris-search-wrap">
+            <input type="text" id="forge-item-search" value="${data.searchTerm}" placeholder="🔍 Search ${data.activeTab} blueprints...">
+            <span id="forge-item-count" class="aeris-count-pill">${data.items.length} items</span>
           </div>
+          <div id="forge-blueprint-list" class="aeris-list"></div>
         </div>
 
-        <div style="flex:1.2; display:flex; flex-direction:column; gap:8px; border-right:1px solid var(--color-border-light-2); padding-right:6px; height:100%; overflow-y:auto;">
+        <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
           ${previewHtml}
 
-          <details style="background:rgba(0,0,0,0.02); padding:6px; border:1px solid var(--color-border-light-1); border-radius:4px;">
-            <summary style="font-weight:bold; font-size:0.9em; cursor:pointer; outline:none; user-select:none;">🎯 Targeted Variances (Min to Max)</summary>
-            <div style="display:flex; flex-direction:column; gap:4px; margin-top:8px;">
+          <details class="aeris-details">
+            <summary>🎯 Targeted Variances (Min to Max)</summary>
+            <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">
               ${createSlider("Physical (Craft, AC, Weight, Damage)", "physical")}
               ${createSlider("Durability (HP, Hardness)", "durability")}
               ${createSlider("Precision (Crit Range, Mult)", "precision")}
@@ -544,10 +573,10 @@ export class GranularForgeApp extends ApplicationV2 {
             </div>
           </details>
 
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:8px;">
             <div style="flex:1;">
-              <label style="font-size:0.8em; font-weight:bold;">Enhancement</label>
-              <select id="forge-enh-level" style="width:100%; padding:3px; font-size:0.85em;">
+              <label class="aeris-field-label">Enhancement</label>
+              <select id="forge-enh-level" style="width:100%;">
                 <option value="0" ${data.magicLevel === 0 ? "selected" : ""}>Mundane (+0)</option>
                 <option value="1" ${data.magicLevel === 1 ? "selected" : ""}>+1 (+10 Scaled)</option>
                 <option value="2" ${data.magicLevel === 2 ? "selected" : ""}>+2 (+20 Scaled)</option>
@@ -557,92 +586,84 @@ export class GranularForgeApp extends ApplicationV2 {
               </select>
             </div>
             <div style="flex:1;">
-              <label style="font-size:0.8em; font-weight:bold;">Special Material</label>
-              <select id="forge-material" style="width:100%; padding:3px; font-size:0.85em;">${matOpts}</select>
+              <label class="aeris-field-label">Special Material</label>
+              <select id="forge-material" style="width:100%;">${matOpts}</select>
             </div>
           </div>
 
           ${data.activeTab === "ammo" ? `
-            <div style="display:flex; align-items:center; gap:8px;">
-              <label style="font-size:0.8em; font-weight:bold;">Bundle Quantity:</label>
-              <input type="number" id="forge-ammo-qty" value="${data.ammoQuantity}" min="1" max="1000" style="width:70px; padding:3px; font-size:0.85em; text-align:center;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+              <label class="aeris-field-label" style="margin:0;">Bundle Quantity</label>
+              <input type="number" id="forge-ammo-qty" value="${data.ammoQuantity}" min="1" max="1000" style="width:80px; text-align:center;">
             </div>
           ` : ""}
 
-          <div style="display:flex; justify-content:space-between; align-items:flex-end;">
-            <strong style="font-size:0.9em; border-bottom:1px solid var(--color-border-light-2); padding-bottom:2px; flex-grow:1;">✨ Magic Properties</strong>
-            <div style="display:flex; gap:4px; margin-left:8px;">
-              <button type="button" id="forge-random-prop" style="font-size:0.75em; padding:2px 6px; line-height:1;">🎲 Random</button>
-              <button type="button" id="forge-new-custom-prop" style="font-size:0.75em; padding:2px 6px; line-height:1;">➕ New Custom</button>
+          <div class="aeris-section-title">
+            <span>✨ Magic Properties</span>
+            <div style="display:flex; gap:4px;">
+              <button type="button" id="forge-random-prop" class="aeris-btn-mini">🎲 Random</button>
+              <button type="button" id="forge-new-custom-prop" class="aeris-btn-mini">➕ Custom</button>
             </div>
           </div>
 
-          <div style="flex-grow:1; min-height:140px; overflow-y:auto; border:1px solid var(--color-border-light-1); padding:4px; border-radius:4px; background:rgba(0,0,0,0.02); box-shadow:inset 0 1px 3px rgba(0,0,0,0.05);">
-            ${propRows || `<span style="color:#777; font-size:0.8em; padding:8px; display:block;">No properties available for this category.</span>`}
+          <div class="aeris-list" style="min-height:140px;">
+            ${propRows || `<div class="aeris-empty-state">No properties available for this category.</div>`}
           </div>
 
-          <label style="display:flex; align-items:center; gap:6px; font-size:0.85em; margin-top:2px; cursor:pointer;">
+          <label style="display:flex; align-items:center; gap:6px; font-size:0.82em; cursor:pointer;">
             <input type="checkbox" id="forge-short-names" ${data.useShortNames ? "checked" : ""}>
             <span>Use Compound Short Names (e.g. <em>Mastercraft Sunstrike</em>)</span>
           </label>
 
-          <button type="button" id="forge-gen-btn" style="padding:10px; font-weight:bold; background:#2f3542; color:#fff; border-radius:4px; cursor:pointer; border:1px solid #1e272e; margin-bottom:4px;">
+          <button type="button" id="forge-gen-btn" class="aeris-btn-primary">
             ⚡ Forge Procedural ${data.activeTab === "weapons" ? "Weapon" : data.activeTab === "armor" ? "Armor / Shield" : "Ammunition Stack"}
           </button>
         </div>
 
-        <div style="flex:1.1; display:flex; flex-direction:column; gap:6px;">
-          <strong style="font-size:0.9em; border-bottom:1px solid var(--color-border-light-2); padding-bottom:2px;">Inspection Window</strong>
-          <div style="flex-grow:1; border:2px dashed var(--color-border-dark); border-radius:6px; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:8px; text-align:center; overflow-y:auto;">
+        <div class="aeris-col aeris-panel" style="flex:1.05;">
+          <div class="aeris-section-title">Inspection Window</div>
+          <div class="aeris-inspect-box">
             ${data.generated ? `
-              <img src="${data.generated.img}" width="42" height="42" style="border-radius:4px; margin-bottom:4px;" />
-              <strong style="font-size:0.9em;">${data.generated.name}</strong>
-              <div style="font-size:0.75em; text-align:left; width:100%; margin-top:4px; background:rgba(0,0,0,0.03); padding:6px; border-radius:4px; line-height:1.3;">
+              <img src="${data.generated.img}" width="48" height="48" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
+              <strong style="font-size:0.98em; color:var(--aeris-accent-strong);">${data.generated.name}</strong>
+              <div class="aeris-card" style="font-size:0.8em; text-align:left; width:100%; line-height:1.5;">
                 ${data.generated.system?.armor ? `
-                  <div><strong>Armor AC:</strong> +${data.generated.system.armor.value} | <strong>ACP:</strong> ${data.generated.system.armor.acp}</div>
-                  <div><strong>Max Dex:</strong> +${data.generated.system.armor.dex ?? "∞"} | <strong>Spell Failure:</strong> ${data.generated.system.armor.spellFailure ?? 0}%</div>
+                  <div><strong>Armor AC:</strong> +${data.generated.system.armor.value} &nbsp;|&nbsp; <strong>ACP:</strong> ${data.generated.system.armor.acp}</div>
+                  <div><strong>Max Dex:</strong> +${data.generated.system.armor.dex ?? "∞"} &nbsp;|&nbsp; <strong>Spell Failure:</strong> ${data.generated.system.armor.spellFailure ?? 0}%</div>
                 ` : `
                   <div><strong>Damage:</strong> ${genFirstAction?.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
                   <div><strong>Crit Threat:</strong> ${genFirstAction?.critRange}+ (×${genFirstAction?.critMult})</div>
                 `}
-                <div><strong>Hardness:</strong> ${data.generated.system.hardness} | <strong>HP:</strong> ${data.generated.system.hp?.max}</div>
-                <div><strong>Weight:</strong> ${data.generated.system.weight?.value ?? 0} lbs | <strong>Quantity:</strong> ${data.generated.system.quantity ?? 1}</div>
+                <div><strong>Hardness:</strong> ${data.generated.system.hardness} &nbsp;|&nbsp; <strong>HP:</strong> ${data.generated.system.hp?.max}</div>
+                <div><strong>Weight:</strong> ${data.generated.system.weight?.value ?? 0} lbs &nbsp;|&nbsp; <strong>Qty:</strong> ${data.generated.system.quantity ?? 1}</div>
                 <div><strong>Enhancement:</strong> +${data.generated.system.enh || 0}</div>
               </div>
 
-              <div style="font-size:0.7em; text-align:left; width:100%; margin-top:6px; background:#f1f2f6; padding:6px; border-radius:4px; border:1px solid #ced6e0;">
-                <strong style="border-bottom:1px solid #ced6e0; display:block; padding-bottom:2px; margin-bottom:4px;">Roll Variance Log</strong>
+              <div class="aeris-callout" style="font-size:0.75em; text-align:left; width:100%;">
+                <strong style="display:block; margin-bottom:4px; color:var(--aeris-accent);">Roll Variance Log</strong>
                 ${data.rollLogHtml}
               </div>
 
-              <div class="forge-drag-card" draggable="true" style="margin-top:8px; padding:4px 10px; background:#dfe4ea; border:1px solid #747d8c; border-radius:4px; cursor:grab; font-weight:bold; font-size:0.8em;">📦 Drag to Sheet</div>
-            ` : '<span style="color:#777; font-size:0.8em;">Select base item and configure parameters to forge.</span>'}
+              <div class="forge-drag-card aeris-drag-chip" draggable="true" style="padding:6px 14px; font-size:0.85em;">📦 Drag to Actor Sheet</div>
+            ` : '<div class="aeris-empty-state">Select a base blueprint and click Forge to inspect and drag the result onto a character sheet.</div>'}
           </div>
         </div>
       </div>
     `;
 
     const wrapper = document.createElement("div");
-    wrapper.style.cssText = "display:flex; flex-direction:column; height:100%; gap:8px; padding:6px; font-family:var(--font-primary);";
+    wrapper.className = "aeris-app-shell";
     wrapper.innerHTML = `
-      <nav class="forge-category-tabs" style="display:flex; gap:8px; border-bottom:2px solid var(--color-border-light-2); padding-bottom:6px;">
-        <button type="button" class="forge-tab-nav ${data.activeTab === "weapons" ? "active" : ""}" data-tab="weapons" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "weapons" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "weapons" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          ⚔️ Weapons
-        </button>
-        <button type="button" class="forge-tab-nav ${data.activeTab === "armor" ? "active" : ""}" data-tab="armor" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "armor" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "armor" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          🛡️ Armor & Shields
-        </button>
-        <button type="button" class="forge-tab-nav ${data.activeTab === "ammo" ? "active" : ""}" data-tab="ammo" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "ammo" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "ammo" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          🏹 Ammunition
-        </button>
-        <button type="button" class="forge-tab-nav ${data.activeTab === "batch" ? "active" : ""}" data-tab="batch" style="flex:1; padding:6px 10px; font-weight:bold; cursor:pointer; background:${data.activeTab === "batch" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "batch" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          📦 Batch Loot Hoard
-        </button>
-        <button type="button" id="forge-refresh-cache-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#2c3e50; color:#fff; border:1px solid #1e272e; border-radius:4px;" title="Refresh Compendium Cache">
+      <nav class="forge-category-tabs aeris-tab-bar">
+        <button type="button" class="forge-tab-nav aeris-tab-btn ${data.activeTab === "weapons" ? "active" : ""}" data-tab="weapons">⚔️ Weapons</button>
+        <button type="button" class="forge-tab-nav aeris-tab-btn ${data.activeTab === "armor" ? "active" : ""}" data-tab="armor">🛡️ Armor & Shields</button>
+        <button type="button" class="forge-tab-nav aeris-tab-btn ${data.activeTab === "ammo" ? "active" : ""}" data-tab="ammo">🏹 Ammunition</button>
+        <button type="button" class="forge-tab-nav aeris-tab-btn ${data.activeTab === "batch" ? "active" : ""}" data-tab="batch">📦 Batch Loot Hoard</button>
+        <button type="button" id="forge-refresh-cache-btn" class="aeris-icon-btn" title="Refresh Compendium Cache">
           <i class="fas fa-sync-alt"></i>
         </button>
         ${data.isGM ? `
-          <button type="button" id="forge-gm-packs-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#34495e; color:#fff; border:1px solid #2c3e50; border-radius:4px;" title="Configure Source Compendiums">
+          <button type="button" id="forge-gm-packs-btn" class="aeris-icon-btn" title="Configure Source Compendiums">
             <i class="fas fa-cog"></i>
           </button>
         ` : ""}
@@ -654,10 +675,8 @@ export class GranularForgeApp extends ApplicationV2 {
   }
 
   _replaceHTML(result, content) {
-    const prevScroll = content.querySelector("#forge-blueprint-list")?.scrollTop ?? 0;
+    this._pendingScrollTop = content.querySelector("#forge-blueprint-list")?.scrollTop ?? 0;
     content.replaceChildren(result);
-    const nextList = content.querySelector("#forge-blueprint-list");
-    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
   }
 
   _openGmPackConfigDialog() {
@@ -728,14 +747,14 @@ export class GranularForgeApp extends ApplicationV2 {
           this.activeTab = targetTab;
           this.selectedBaseItem = null;
           this.selectedProperties.clear();
-          await this._savePersistentSettings();
+          await this._savePersistentSettings(true);
           this.render();
         }
       });
     });
 
     root.querySelectorAll(".forge-var-slider").forEach(slider => {
-      slider.addEventListener("input", async e => {
+      slider.addEventListener("input", e => {
         const cat = e.target.dataset.cat;
         const isMin = e.target.classList.contains("forge-var-min");
         let val = parseInt(e.target.value, 10);
@@ -751,21 +770,23 @@ export class GranularForgeApp extends ApplicationV2 {
           const disp = root.querySelector(`#${cat}-max-disp`);
           if (disp) disp.textContent = `${val > 0 ? "+" : ""}${val}%`;
         }
-        await this._savePersistentSettings();
+        this._savePersistentSettings(false);
       });
     });
 
-    const applySearch = () => {
-      root.querySelectorAll(".gear-row").forEach(el => {
-        el.style.display = el.textContent.toLowerCase().includes(this.searchTerm) ? "flex" : "none";
-      });
-    };
+    if (this.activeTab !== "batch") {
+      this._renderBlueprintList(root);
+      const listEl = root.querySelector("#forge-blueprint-list");
+      if (listEl && this._pendingScrollTop > 0) {
+        listEl.scrollTop = this._pendingScrollTop;
+      }
+      this._pendingScrollTop = 0;
+    }
 
     root.querySelector("#forge-item-search")?.addEventListener("input", e => {
-      this.searchTerm = e.target.value.toLowerCase();
-      applySearch();
+      this.searchTerm = e.target.value;
+      this._renderBlueprintList(root);
     });
-    if (this.searchTerm) applySearch();
 
     root.querySelector("#forge-blueprint-list")?.addEventListener("click", async e => {
       const row = e.target.closest(".gear-row");

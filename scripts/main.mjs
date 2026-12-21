@@ -232,10 +232,10 @@ Hooks.once("init", () => {
     config: false,
     type: Object,
     default: {
-      weapons: ["PF1.PACKS.weapons-and-ammo"],
-      armor: ["PF1.PACKS.armors-and-shields"],
-      ammo: ["PF1.PACKS.weapons-and-ammo"],
-      batch: ["PF1.PACKS.weapons-and-ammo", "PF1.PACKS.armors-and-shields", "PF1.PACKS.equipment"]
+      weapons: ["pf1.weapons-and-ammo"],
+      armor: ["pf1.armors-and-shields"],
+      ammo: ["pf1.weapons-and-ammo"],
+      batch: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"]
     }
   });
 
@@ -245,13 +245,13 @@ Hooks.once("init", () => {
     config: false,
     type: Object,
     default: {
-      weapon: ["PF1.PACKS.weapons-and-ammo"],
-      bow: ["PF1.PACKS.weapons-and-ammo"],
-      armor: ["PF1.PACKS.armors-and-shields"],
-      firearm: ["PF1.PACKS.weapons-and-ammo"],
-      alchemy: ["PF1.PACKS.equipment", "PF1.PACKS.weapons-and-ammo"],
-      poison: ["PF1.PACKS.equipment"],
-      siege: ["PF1.PACKS.weapons-and-ammo"]
+      weapon: ["pf1.weapons-and-ammo"],
+      bow: ["pf1.weapons-and-ammo"],
+      armor: ["pf1.armors-and-shields"],
+      firearm: ["pf1.weapons-and-ammo"],
+      alchemy: ["pf1.items", "pf1.weapons-and-ammo"],
+      poison: ["pf1.items"],
+      siege: ["pf1.weapons-and-ammo"]
     }
   });
 

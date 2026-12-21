@@ -1,7 +1,7 @@
 /**
  * @file scripts/compendium-cache.mjs
- * Shared In-Memory Compendium Index, Filtered Pool & Document Cache
- * Eliminates repeated sequential pack.getIndex() / pack.getDocument() calls
+ * Shared In-Memory Compendium Index, Filtered Pool, Document Cache & Windowed List Engine
+ * Eliminates repeated pack.getIndex() / pack.getDocument() calls and 1,000+ DOM row thrashing
  * across Gear Forge and Player Workshop (Foundry v14 + PF1e v12).
  */
 
@@ -27,6 +27,7 @@ export const COMPENDIUM_INDEX_FIELDS = [
  */
 export function getItemPrice(item) {
   if (!item) return 0;
+  if (typeof item._priceGp === "number") return item._priceGp;
 
   if (typeof item.getValue === "function") {
     try {
@@ -58,6 +59,83 @@ export function getItemPrice(item) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+/**
+ * Formats GP cleanly without ugly long floating-point decimals.
+ */
+export function formatGp(val) {
+  const n = Number(val) || 0;
+  if (Number.isInteger(n)) return n.toLocaleString();
+  return Number(n.toFixed(2)).toLocaleString();
+}
+
+/**
+ * High-performance windowed infinite-scroll list renderer.
+ * Only mounts `pageSize` rows initially (default 80) and streams additional chunks
+ * via DocumentFragment on scroll so 2,000-item compendiums render in < 3ms.
+ */
+export function mountWindowedList(container, items, renderRowHtml, {
+  pageSize = 80,
+  emptyHtml = '<div class="aeris-empty-state">No matching blueprints found.</div>',
+  countEl = null
+} = {}) {
+  if (!container) return;
+
+  // Clean up any previous scroll handler bound by mountWindowedList
+  if (container._aerisScrollHandler) {
+    container.removeEventListener("scroll", container._aerisScrollHandler);
+    container._aerisScrollHandler = null;
+  }
+
+  const total = items.length;
+  let rendered = 0;
+
+  const updateCount = () => {
+    if (!countEl) return;
+    if (total === 0) countEl.textContent = "0 items";
+    else if (rendered < total) countEl.textContent = `${rendered} / ${total} items`;
+    else countEl.textContent = `${total} items`;
+  };
+
+  if (total === 0) {
+    container.innerHTML = emptyHtml;
+    updateCount();
+    return;
+  }
+
+  const appendChunk = () => {
+    if (rendered >= total) return;
+    const end = Math.min(total, rendered + pageSize);
+    const chunkHtml = [];
+    for (let i = rendered; i < end; i++) {
+      chunkHtml.push(renderRowHtml(items[i], i));
+    }
+    rendered = end;
+
+    const tpl = document.createElement("template");
+    tpl.innerHTML = chunkHtml.join("");
+    container.appendChild(tpl.content);
+    updateCount();
+  };
+
+  container.innerHTML = "";
+  appendChunk();
+
+  if (total > pageSize) {
+    const onScroll = () => {
+      if (rendered >= total) {
+        container.removeEventListener("scroll", onScroll);
+        container._aerisScrollHandler = null;
+        return;
+      }
+      if (container.scrollTop + container.clientHeight >= container.scrollHeight - 220) {
+        appendChunk();
+      }
+    };
+    container._aerisScrollHandler = onScroll;
+    container.addEventListener("scroll", onScroll, { passive: true });
+  }
+}
+
 export class CompendiumCache {
   static packIndexCache = new Map();
   static inFlightIndexes = new Map();
@@ -84,18 +162,34 @@ export class CompendiumCache {
   }
 
   /**
-   * Resolves a list of Item compendium packs from saved keys or fallback matcher.
+   * Resolves Item compendium packs from saved keys or fallback matcher.
+   * Suffix-aware: legacy keys like "PF1.PACKS.weapons-and-ammo" or "PF1.PACKS.equipment"
+   * transparently match PF1e v12 collections ("pf1.weapons-and-ammo", "pf1.items").
    */
   static resolvePacks(packKeys, fallbackFilter) {
     const allItemPacks = game.packs.filter(p => p.documentName === "Item");
     let targetPacks = [];
 
     if (Array.isArray(packKeys) && packKeys.length > 0) {
-      const lowerKeys = new Set(packKeys.map(k => String(k).toLowerCase()));
-      targetPacks = allItemPacks.filter(p =>
-        lowerKeys.has(p.collection.toLowerCase()) ||
-        (p.metadata?.id && lowerKeys.has(String(p.metadata.id).toLowerCase()))
-      );
+      const normalized = new Set();
+      for (const raw of packKeys) {
+        const low = String(raw || "").toLowerCase().trim();
+        if (!low) continue;
+        normalized.add(low);
+        const suffix = low.split(".").pop();
+        if (suffix) {
+          normalized.add(suffix);
+          if (suffix === "equipment") normalized.add("items");
+        }
+      }
+
+      targetPacks = allItemPacks.filter(p => {
+        const col = p.collection.toLowerCase();
+        const colSuffix = col.split(".").pop();
+        const metaId = String(p.metadata?.id || "").toLowerCase();
+        const metaName = String(p.metadata?.name || "").toLowerCase();
+        return normalized.has(col) || normalized.has(colSuffix) || normalized.has(metaId) || normalized.has(metaName);
+      });
     }
 
     if (targetPacks.length === 0 && typeof fallbackFilter === "function") {
@@ -109,7 +203,7 @@ export class CompendiumCache {
   }
 
   /**
-   * Fetches and caches a single pack's index with the unified field superset.
+   * Fetches and caches a single pack's index with pre-computed search & price fields.
    * Deduplicates concurrent requests for the same pack.
    */
   static async getPackIndex(pack) {
@@ -130,6 +224,8 @@ export class CompendiumCache {
         const entries = [];
         for (const entry of index) {
           entry._packCollection = key;
+          entry._searchName = String(entry.name || "").toLowerCase();
+          entry._priceGp = getItemPrice(entry);
           entries.push(entry);
         }
         this.packIndexCache.set(key, entries);
@@ -161,7 +257,7 @@ export class CompendiumCache {
 
   /**
    * Returns a cached filtered (and optionally mapped) array of compendium entries
-   * keyed by namespace + pack signature so repeated re-renders are O(1) instant.
+   * keyed by namespace + pack signature so repeated renders are O(1) instant.
    */
   static async getFilteredItems(namespace, packs, filterFn, mapFn = null) {
     const packSig = packs.map(p => p.collection).sort().join("|");
@@ -192,7 +288,6 @@ export class CompendiumCache {
 
     if (this.documentCache.has(docKey)) {
       const cached = this.documentCache.get(docKey);
-      // Refresh LRU position
       this.documentCache.delete(docKey);
       this.documentCache.set(docKey, cached);
       return cached;
@@ -214,7 +309,6 @@ export class CompendiumCache {
 
   /**
    * Invalidates cached indexes/filtered pools/documents.
-   * Pass a pack collection string to invalidate just that pack, or omit to clear all.
    */
   static invalidate(collection = null) {
     if (!collection) {
@@ -235,8 +329,8 @@ export class CompendiumCache {
   }
 
   /**
-   * Silently pre-warms common PF1e equipment/weapon/armor packs during browser idle
-   * after world load so the very first Forge or Workshop click opens instantaneously.
+   * Silently pre-warms configured equipment/weapon/armor packs during browser idle
+   * right after world load so the very first Forge or Workshop click opens instantaneously.
    */
   static schedulePrewarm() {
     if (this._prewarmed) return;
@@ -258,7 +352,6 @@ export class CompendiumCache {
             && !/(race|feat|spell|class|buff|template|trait|skill)/i.test(hay);
         });
 
-        // Cap background prewarm to the first 6 item packs to avoid heavy boot load
         const capped = packsToWarm.slice(0, 6);
         if (capped.length > 0) {
           this.getPacksEntries(capped).catch(() => {});
@@ -270,10 +363,10 @@ export class CompendiumCache {
 
     setTimeout(() => {
       if (typeof window.requestIdleCallback === "function") {
-        window.requestIdleCallback(runPrewarm, { timeout: 5000 });
+        window.requestIdleCallback(runPrewarm, { timeout: 3000 });
       } else {
         runPrewarm();
       }
-    }, 2000);
+    }, 600);
   }
 }

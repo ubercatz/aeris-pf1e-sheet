@@ -4,7 +4,7 @@
  */
 
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
-import { CompendiumCache, getItemPrice } from "./compendium-cache.mjs";
+import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -647,6 +647,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const availableRefining = REFINING_RECIPES.filter(r => currentDiscipline.rank >= r.minRanks).map(r => ({
         _id: r.id,
         name: `⚙️ ${r.name} (Refining)`,
+        _searchName: `⚙️ ${r.name} (refining)`.toLowerCase(),
+        _priceGp: r.targetPrice,
         img: r.img,
         isRefiningRecipe: true,
         rawLabel: r.rawLabel,
@@ -660,13 +662,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }));
 
       combinedItems = [...availableRefining, ...this.compendiumItems];
-
-      if (this.recipeSortBy === "name_asc") combinedItems.sort((a, b) => a.name.localeCompare(b.name));
-      else if (this.recipeSortBy === "dc_asc") combinedItems.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
-      else if (this.recipeSortBy === "dc_desc") combinedItems.sort((a, b) => (b.computedDc || 150) - (a.computedDc || 150));
-      else if (this.recipeSortBy === "price_asc") combinedItems.sort((a, b) => getItemPrice(a) - getItemPrice(b));
-      else if (this.recipeSortBy === "price_desc") combinedItems.sort((a, b) => getItemPrice(b) - getItemPrice(a));
     }
+    this.combinedItems = combinedItems;
 
     const validMaterials = this._getValidMaterialsForItem(this.selectedBaseItem);
     if (!validMaterials[this.selectedMaterial]) {
@@ -801,6 +798,39 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     return clean || rawName;
   }
 
+  _renderBlueprintList(root) {
+    const listEl = root?.querySelector("#workshop-blueprint-list");
+    if (!listEl) return;
+    const countEl = root.querySelector("#workshop-item-count");
+    const term = (this.searchTerm || "").trim().toLowerCase();
+
+    const filtered = term
+      ? (this.combinedItems || []).filter(i => (i._searchName ?? String(i.name || "").toLowerCase()).includes(term))
+      : [...(this.combinedItems || [])];
+
+    if (this.recipeSortBy === "name_asc") filtered.sort((a, b) => a.name.localeCompare(b.name));
+    else if (this.recipeSortBy === "dc_asc") filtered.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
+    else if (this.recipeSortBy === "dc_desc") filtered.sort((a, b) => (b.computedDc || 150) - (a.computedDc || 150));
+    else if (this.recipeSortBy === "price_asc") filtered.sort((a, b) => getItemPrice(a) - getItemPrice(b));
+    else if (this.recipeSortBy === "price_desc") filtered.sort((a, b) => getItemPrice(b) - getItemPrice(a));
+
+    const selectedId = this.selectedBaseItem?._id;
+    mountWindowedList(listEl, filtered, (i) => `
+      <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}">
+        <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" />
+        <div class="aeris-row-main">
+          <span class="aeris-row-title">${i.name}</span>
+          <span class="aeris-row-sub">DC ${i.computedDc || 150}</span>
+        </div>
+        <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
+      </div>
+    `, {
+      pageSize: 80,
+      countEl,
+      emptyHtml: `<div class="aeris-empty-state">No matching blueprints. Use ⚙️ Settings to configure source compendiums.</div>`
+    });
+  }
+
   async _renderHTML(data) {
     const discOpts = data.disciplines.map(d =>
       `<option value="${d.key}" ${d.key === data.selectedDiscipline ? "selected" : ""}>${d.label} (+${d.mod + data.buffInfo.totalCheckMod} | ${d.rank} Ranks${d.isGoldMode ? " ⚡ Gold" : ""}${d.hasMagicAccess ? " ✨ Magic" : ""})</option>`
@@ -810,16 +840,6 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       `<option value="${k}" ${k === data.selectedMaterial ? "selected" : ""}>${v.name}</option>`
     ).join("");
 
-    const itemRows = data.activeTab !== "bench" ? "" : data.items.map(i => `
-      <div class="bench-item-row ${data.selectedBaseItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedBaseItem?._id === i._id ? "rgba(46,204,113,0.15)" : "transparent"};">
-        <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" style="border-radius:3px;" />
-        <div style="flex:1; overflow:hidden;">
-          <strong style="font-size:0.85em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</strong>
-          <span style="font-size:0.75em; color:#555;">DC ${i.computedDc || 150} | Val: ${getItemPrice(i)} GP</span>
-        </div>
-      </div>
-    `).join("");
-
     const activeProjectsHtml = data.projects.length > 0 ? data.projects.map((proj, idx) => {
       const pct = Math.min(100, Math.round((proj.currentGp / proj.targetGp) * 100));
       const failLimit = proj.failMode === "zero" ? "Ruin at 0 GP" : (proj.maxAllowedStrikes || Math.max(2, Math.floor(proj.requiredRolls / 3)));
@@ -827,12 +847,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const shiftsLogHtml = proj.shiftsLogged.map((s, sIdx) => {
         const tierLabel = s.shiftTier !== undefined ? `[Tier ${s.shiftTier >= 0 ? "+" : ""}${s.shiftTier} (${s.shiftPctMod >= 0 ? "+" : ""}${s.shiftPctMod}%)]` : "";
         return `
-          <div style="font-size:0.75em; padding:3px 6px; border-bottom:1px solid #e9ecef; display:flex; justify-content:space-between; align-items:center; color:${s.isNatBoon ? "#8e44ad" : s.isNatFlaw ? "#c0392b" : s.success ? "#27ae60" : "#d35400"}; background:${sIdx % 2 === 0 ? "#fff" : "#fdfdfe"};">
+          <div class="aeris-shift-log-row" style="color:${s.isNatBoon ? "var(--aeris-magic)" : s.isNatFlaw ? "var(--aeris-danger)" : s.success ? "var(--aeris-success)" : "var(--aeris-warn)"};">
             <div>
               <strong>Shift ${sIdx + 1} [${s.phaseLabel}]:</strong> ${s.isNatBoon ? "🌟 NAT BOON! " : s.isNatFlaw ? "💀 NAT FLAW! " : ""}Check <strong>${s.roll}</strong> (vs DC ${proj.dc}, Margin: ${s.mos >= 0 ? "+" : ""}${s.mos})
             </div>
-            <div style="text-align:right;">
-              <span style="font-weight:bold; color:#2f3542;">${s.targetFacet}:</span> <code style="background:#edf2f7; padding:1px 4px; border-radius:3px;">${tierLabel} ${s.modifierText}</code>
+            <div style="text-align:right; color:var(--aeris-text);">
+              <strong>${s.targetFacet}:</strong> <code style="background:rgba(255,255,255,0.08); padding:1px 5px; border-radius:3px;">${tierLabel} ${s.modifierText}</code>
             </div>
           </div>
         `;
@@ -844,9 +864,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         const maxHp = proj.baseItemData.system.hp.max ?? curHp;
         const hpPct = Math.min(100, Math.max(0, Math.round((curHp / maxHp) * 100)));
         hpBarHtml = `
-          <div style="display:flex; align-items:center; gap:6px; margin-bottom:6px; font-size:0.75em;">
-            <strong style="color:${curHp <= 0 ? "#c0392b" : curHp <= maxHp * 0.25 ? "#d35400" : "#27ae60"};">Item Integrity:</strong>
-            <div style="flex:1; background:#e0e0e0; height:10px; border-radius:3px; overflow:hidden; position:relative;">
+          <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:0.78em;">
+            <strong style="color:${curHp <= 0 ? "var(--aeris-danger)" : curHp <= maxHp * 0.25 ? "var(--aeris-warn)" : "var(--aeris-success)"};">Integrity:</strong>
+            <div class="aeris-progress-track" style="flex:1; height:12px;">
               <div style="background:${curHp <= 0 ? "#c0392b" : curHp <= maxHp * 0.25 ? "#e67e22" : "#2ecc71"}; width:${hpPct}%; height:100%;"></div>
             </div>
             <span><strong>${curHp} / ${maxHp} HP</strong></span>
@@ -855,68 +875,67 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
 
       return `
-        <div style="background:#fff; border:1px solid #ced6e0; border-radius:6px; padding:10px; margin-bottom:8px; box-shadow:0 1px 3px rgba(0,0,0,0.05);">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <div class="aeris-panel" style="margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <div>
-              <strong style="font-size:1.05em; color:var(--color-text-dark-primary);">${proj.name}</strong>
-              <span style="font-size:0.8em; color:#666; margin-left:6px;">(DC ${proj.dc} | ${proj.isMagic ? (proj.isUpgrade ? "✨ Magic Upgrade" : "✨ Magic Infusion") : `Material: ${proj.material}`} ${proj.limitBreakApplied ? " | ⚡ Limit-Break" : ""})</span>
+              <strong style="font-size:1.05em; color:var(--aeris-accent-strong);">${proj.name}</strong>
+              <span style="font-size:0.8em; color:var(--aeris-text-muted); margin-left:6px;">(DC ${proj.dc} · ${proj.isMagic ? (proj.isUpgrade ? "✨ Magic Upgrade" : "✨ Magic Infusion") : `Material: ${proj.material}`}${proj.limitBreakApplied ? " · ⚡ Limit-Break" : ""})</span>
             </div>
-            <div>
-              <span style="font-size:0.8em; font-weight:bold; color:${proj.failedChecks >= (typeof failLimit === "number" ? failLimit - 1 : 99) ? "#c0392b" : "#555"};">
-                Strikes: ${proj.failedChecks} ${typeof failLimit === "number" ? `/ ${failLimit}` : `(${failLimit})`}
-              </span>
-            </div>
+            <span class="aeris-count-pill" style="color:${proj.failedChecks >= (typeof failLimit === "number" ? failLimit - 1 : 99) ? "var(--aeris-danger)" : "var(--aeris-text)"};">
+              Strikes: ${proj.failedChecks} ${typeof failLimit === "number" ? `/ ${failLimit}` : `(${failLimit})`}
+            </span>
           </div>
 
-          <div style="background:#e0e0e0; border-radius:4px; height:18px; width:100%; overflow:hidden; position:relative; margin-bottom:6px;">
-            <div style="background:linear-gradient(90deg, #2ecc71, #27ae60); height:100%; width:${pct}%; transition:width 0.3s ease;"></div>
-            <span style="position:absolute; width:100%; text-align:center; top:0; left:0; font-size:0.75em; line-height:18px; font-weight:bold; color:#111;">
-              ${proj.currentGp.toFixed(1)} / ${proj.targetGp} GP (${pct}%) — Shift ${proj.shiftsLogged.length}/${proj.requiredRolls} (Min 5 Rolls)
+          <div class="aeris-progress-track">
+            <div class="aeris-progress-fill" style="width:${pct}%;"></div>
+            <span class="aeris-progress-label">
+              ${proj.currentGp.toFixed(1)} / ${proj.targetGp} GP (${pct}%) — Shift ${proj.shiftsLogged.length}/${proj.requiredRolls}
             </span>
           </div>
 
           ${hpBarHtml}
 
-          <details open style="background:#f8f9fa; border:1px solid #ced6e0; border-radius:4px; padding:6px; margin-bottom:6px;">
-            <summary style="font-size:0.78em; font-weight:bold; cursor:pointer; color:#2f3542; outline:none; user-select:none;">
-              📜 Detailed Shift Roll History & Facet Breakdown (${proj.shiftsLogged.length} shifts recorded)
-            </summary>
-            <div style="max-height:140px; overflow-y:auto; margin-top:6px; border:1px solid #ced6e0; border-radius:3px;">
-              ${shiftsLogHtml || '<span style="font-size:0.75em; color:#777; padding:6px; display:block;">No shifts worked yet. Begin a shift below.</span>'}
+          <details open class="aeris-details">
+            <summary>📜 Shift Roll History & Facets (${proj.shiftsLogged.length} shifts)</summary>
+            <div style="max-height:140px; overflow-y:auto; margin-top:6px; border:1px solid var(--aeris-border); border-radius:4px;">
+              ${shiftsLogHtml || '<div class="aeris-empty-state" style="padding:8px;">No shifts worked yet. Begin a shift below.</div>'}
             </div>
           </details>
 
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <span style="font-size:0.75em; color:#777;">
-              Active Phase: ${proj.isMagic
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:0.78em; color:var(--aeris-text-muted);">
+              ${proj.isMagic
                 ? (proj.shiftsLogged.length < Math.floor(proj.requiredRolls / 3) ? "Phase 1: Aetheric Attunement & Matrix Inscription" : proj.shiftsLogged.length < Math.floor(proj.requiredRolls * 2 / 3) ? "Phase 2: Elemental & Weave Binding" : "Phase 3: Harmonic Resonance & Sealing")
                 : (proj.shiftsLogged.length < Math.floor(proj.requiredRolls / 3) ? "Phase 1: Smelting & Ingot Prep" : proj.shiftsLogged.length < Math.floor(proj.requiredRolls * 2 / 3) ? "Phase 2: Forging & Geometry" : "Phase 3: Honing & Stabilization")}
             </span>
             <div style="display:flex; gap:6px; align-items:center;">
               ${pct >= 100 ? `
-                <button type="button" class="claim-project-btn" data-idx="${idx}" style="background:#27ae60; color:#fff; font-size:0.8em; padding:4px 14px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">
+                <button type="button" class="claim-project-btn aeris-btn-primary" data-idx="${idx}" style="padding:5px 14px;">
                   ✨ Claim Finished Item
                 </button>
               ` : `
-                ${data.enable1Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="1" style="background:#2f3542; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 1h</button>` : ""}
-                ${data.enable4Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="4" style="background:#34495e; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 4h</button>` : ""}
-                ${data.enable8Hour ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="8" style="background:#2c3e50; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">🔨 8h</button>` : ""}
-                ${data.enableWeekly ? `<button type="button" class="work-batch-shift-btn" data-idx="${idx}" data-hours="56" style="background:#1e272e; color:#fff; font-size:0.75em; padding:4px 8px; font-weight:bold; border:none; border-radius:3px; cursor:pointer;">📅 1 Wk (56h)</button>` : ""}
+                ${data.enable1Hour ? `<button type="button" class="work-batch-shift-btn aeris-btn-mini" data-idx="${idx}" data-hours="1">🔨 1h</button>` : ""}
+                ${data.enable4Hour ? `<button type="button" class="work-batch-shift-btn aeris-btn-mini" data-idx="${idx}" data-hours="4">🔨 4h</button>` : ""}
+                ${data.enable8Hour ? `<button type="button" class="work-batch-shift-btn aeris-btn-mini" data-idx="${idx}" data-hours="8">🔨 8h</button>` : ""}
+                ${data.enableWeekly ? `<button type="button" class="work-batch-shift-btn aeris-btn-mini" data-idx="${idx}" data-hours="56">📅 1 Wk (56h)</button>` : ""}
               `}
-              <button type="button" class="abandon-project-btn" data-idx="${idx}" style="background:#c0392b; color:#fff; font-size:0.8em; padding:4px 8px; border:none; border-radius:3px; cursor:pointer;" title="Abandon project and recover 50% scrap">
+              <button type="button" class="abandon-project-btn aeris-btn-mini" data-idx="${idx}" style="background:#7a2020; border-color:#c0392b; color:#fff;" title="Abandon project and recover 50% scrap">
                 🗑️
               </button>
             </div>
           </div>
         </div>
       `;
-    }).join("") : '<p style="text-align:center; color:#777; padding:24px;">No active crafting projects in progress. Choose a blueprint, enchanting, or repair project!</p>';
+    }).join("") : '<div class="aeris-empty-state" style="padding:40px;">No active crafting projects in progress. Choose a blueprint, enchanting, or repair project!</div>';
 
     const enchantableRows = data.enchantableInventoryItems.map(i => `
-      <div class="magic-select-row ${data.selectedMagicItem?.id === i.id ? "selected" : ""}" data-id="${i.id}" style="display:flex; align-items:center; gap:6px; padding:5px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedMagicItem?.id === i.id ? "rgba(155,89,182,0.15)" : "transparent"};">
-        <img src="${i.img}" width="26" height="26" style="border-radius:3px;" />
-        <span style="font-size:0.85em; flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</span>
-        <span style="font-size:0.75em; color:#555;">${i.system?.enh ? `+${i.system.enh}` : "Masterwork"} | ${getItemPrice(i)} GP</span>
+      <div class="aeris-list-row magic-select-row ${data.selectedMagicItem?.id === i.id ? "selected" : ""}" data-id="${i.id}">
+        <img src="${i.img}" width="26" height="26" loading="lazy" decoding="async" />
+        <div class="aeris-row-main">
+          <span class="aeris-row-title">${i.name}</span>
+          <span class="aeris-row-sub">${i.system?.enh ? `+${i.system.enh}` : "Masterwork"}</span>
+        </div>
+        <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
       </div>
     `).join("");
 
@@ -924,13 +943,13 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const curHp = i.system?.hp?.value ?? i.system?.hp?.max ?? 10;
       const maxHp = i.system?.hp?.max ?? curHp;
       return `
-        <div class="repair-select-row ${data.selectedRepairItem?.id === i.id ? "selected" : ""}" data-id="${i.id}" style="display:flex; align-items:center; gap:6px; padding:6px; cursor:pointer; border-bottom:1px solid rgba(0,0,0,0.06); background:${data.selectedRepairItem?.id === i.id ? "rgba(230,126,34,0.15)" : "transparent"};">
-          <img src="${i.img}" width="28" height="28" style="border-radius:3px;" />
-          <div style="flex:1; overflow:hidden;">
-            <strong style="font-size:0.85em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${i.name} ${i.system?.broken ? '<span style="color:#c0392b; font-size:0.8em;">(Broken)</span>' : ""}
-            </strong>
-            <span style="font-size:0.75em; color:${curHp <= 0 ? "#c0392b" : "#e67e22"};">Integrity: ${curHp} / ${maxHp} HP</span>
+        <div class="aeris-list-row repair-select-row ${data.selectedRepairItem?.id === i.id ? "selected" : ""}" data-id="${i.id}">
+          <img src="${i.img}" width="28" height="28" loading="lazy" decoding="async" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">
+              ${i.name} ${i.system?.broken ? '<span style="color:var(--aeris-danger); font-size:0.85em;">(Broken)</span>' : ""}
+            </span>
+            <span class="aeris-row-sub" style="color:${curHp <= 0 ? "var(--aeris-danger)" : "var(--aeris-warn)"};">Integrity: ${curHp} / ${maxHp} HP</span>
           </div>
         </div>
       `;
@@ -939,12 +958,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const magicPropRows = Object.entries(data.availableMagicProperties).map(([k, v]) => {
       const marginalDc = data.getPropertyMarginalDc(v.cost);
       return `
-        <label style="display:flex; align-items:center; justify-content:space-between; font-size:0.82em; margin-bottom:3px; cursor:pointer; padding:3px 5px; border-bottom:1px solid rgba(0,0,0,0.04); background:${data.selectedMagicProperties.has(k) ? "rgba(142,68,173,0.08)" : "transparent"}; border-radius:3px;">
+        <label class="aeris-list-row" style="padding:4px 6px; font-size:0.82em; justify-content:space-between;">
           <span style="display:flex; align-items:center; gap:6px;">
             <input type="checkbox" class="magic-prop-cb" value="${k}" ${data.selectedMagicProperties.has(k) ? "checked" : ""}>
-            <strong>${v.baseName}</strong> <span style="color:#666;">(+${v.cost})</span>
+            <strong>${v.baseName}</strong> <span style="color:var(--aeris-text-muted);">(+${v.cost})</span>
           </span>
-          <span style="color:#8e44ad; font-weight:bold; font-size:0.85em;">[+${marginalDc} DC]</span>
+          <span class="aeris-price-badge">+${marginalDc} DC</span>
         </label>
       `;
     }).join("");
@@ -960,50 +979,51 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const isEnhAllowed = isBaseEnhAllowed && isTotalTierAllowed;
 
     const suppliesGridHtml = data.suppliesGrid.length > 0 ? data.suppliesGrid.map(s => `
-      <div style="display:flex; align-items:center; gap:6px; background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px 6px; font-size:0.78em; box-shadow:0 1px 2px rgba(0,0,0,0.03);">
-        <img src="${s.img}" width="22" height="22" style="border-radius:3px;" />
-        <span style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-weight:500;" title="${s.name}">${s.name}</span>
-        <strong style="color:#2f3542; background:#e2e8f0; padding:1px 5px; border-radius:3px;">x${s.quantity}</strong>
+      <div class="aeris-supply-chip">
+        <img src="${s.img}" width="22" height="22" loading="lazy" decoding="async" style="border-radius:3px;" />
+        <span style="flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${s.name}">${s.name}</span>
+        <span class="aeris-price-badge">×${s.quantity}</span>
       </div>
-    `).join("") : '<span style="font-size:0.8em; color:#777; grid-column:span 3; padding:8px;">No crafting materials or reagents found in character inventory.</span>';
+    `).join("") : '<span style="font-size:0.8em; color:var(--aeris-text-muted); grid-column:span 3; padding:6px;">No crafting materials or reagents found in character inventory.</span>';
+
+    const selectedBaseGp = data.selectedBaseItem
+      ? (data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem))
+      : 0;
+    const selectedGoalGp = data.selectedBaseItem
+      ? (data.selectedBaseItem.isRefiningRecipe
+        ? (data.selectedBaseItem.targetPrice || 50)
+        : (getItemPrice(data.selectedBaseItem) || 10) + (data.isMasterwork ? 300 : 0))
+      : 0;
 
     const wrapper = document.createElement("div");
-    wrapper.style.cssText = "display:flex; flex-direction:column; height:100%; gap:8px; padding:8px; font-family:var(--font-primary);";
+    wrapper.className = "aeris-app-shell";
     wrapper.innerHTML = `
-      <nav style="display:flex; gap:6px; border-bottom:2px solid var(--color-border-light-2); padding-bottom:6px;">
-        <button type="button" class="workshop-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "bench" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "bench" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          📐 Recipe Bench
-        </button>
-        <button type="button" class="workshop-tab-btn ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "magic" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "magic" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          ✨ Magic Enchanting
-        </button>
-        <button type="button" class="workshop-tab-btn ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "repair" ? "#d35400" : "#dfe4ea"}; color:${data.activeTab === "repair" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          🔧 Repair & Restoration (${data.repairableInventoryItems.length})
-        </button>
-        <button type="button" class="workshop-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active" style="flex:1; padding:6px; font-weight:bold; cursor:pointer; background:${data.activeTab === "active" ? "#2f3542" : "#dfe4ea"}; color:${data.activeTab === "active" ? "#fff" : "#2f3542"}; border:1px solid #747d8c; border-radius:4px;">
-          ⚒️ Active Projects (${data.projects.length})
-        </button>
-        <button type="button" id="workshop-refresh-cache-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#2c3e50; color:#fff; border:1px solid #1e272e; border-radius:4px;" title="Refresh Compendium Cache">
+      <nav class="aeris-tab-bar">
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Recipe Bench</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic">✨ Magic Enchanting</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair">🔧 Repair & Restoration (${data.repairableInventoryItems.length})</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Active Projects (${data.projects.length})</button>
+        <button type="button" id="workshop-refresh-cache-btn" class="aeris-icon-btn" title="Refresh Compendium Cache">
           <i class="fas fa-sync-alt"></i>
         </button>
         ${data.isGM ? `
-          <button type="button" id="workshop-gm-settings-btn" style="padding:6px 10px; font-weight:bold; cursor:pointer; background:#34495e; color:#fff; border:1px solid #2c3e50; border-radius:4px;" title="GM Workshop Settings & Source Compendiums">
+          <button type="button" id="workshop-gm-settings-btn" class="aeris-icon-btn" title="GM Workshop Settings & Source Compendiums">
             <i class="fas fa-cog"></i>
           </button>
         ` : ""}
       </nav>
 
       ${data.activeTab === "bench" ? `
-        <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
-          <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-            <div style="display:flex; gap:6px;">
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div style="display:flex; gap:8px;">
               <div style="flex:1;">
-                <label style="font-size:0.75em; font-weight:bold;">Craft Discipline</label>
-                <select id="workshop-discipline-select" style="width:100%; padding:3px; font-size:0.8em;">${discOpts}</select>
+                <label class="aeris-field-label">Craft Discipline</label>
+                <select id="workshop-discipline-select" style="width:100%;">${discOpts}</select>
               </div>
-              <div style="flex:0.9;">
-                <label style="font-size:0.75em; font-weight:bold;">Sort By</label>
-                <select id="workshop-sort-select" style="width:100%; padding:3px; font-size:0.8em;">
+              <div style="flex:0.8;">
+                <label class="aeris-field-label">Sort By</label>
+                <select id="workshop-sort-select" style="width:100%;">
                   <option value="name_asc" ${data.recipeSortBy === "name_asc" ? "selected" : ""}>Name (A-Z)</option>
                   <option value="dc_asc" ${data.recipeSortBy === "dc_asc" ? "selected" : ""}>DC (Lowest)</option>
                   <option value="dc_desc" ${data.recipeSortBy === "dc_desc" ? "selected" : ""}>DC (Highest)</option>
@@ -1013,35 +1033,36 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               </div>
             </div>
 
-            <input type="text" id="workshop-search-input" value="${data.searchTerm}" placeholder="🔍 Search blueprints..." style="padding:4px; font-size:0.8em; border:1px solid #ced6e0; border-radius:3px;">
-
-            <div id="workshop-blueprint-list" style="flex-grow:1; max-height:480px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
-              ${itemRows || `<p style="padding:10px; font-size:0.85em; color:#777;">No blueprints found. Use ⚙️ Settings to configure source compendiums.</p>`}
+            <div class="aeris-search-wrap">
+              <input type="text" id="workshop-search-input" value="${data.searchTerm}" placeholder="🔍 Search blueprints...">
+              <span id="workshop-item-count" class="aeris-count-pill">${data.items.length} items</span>
             </div>
+
+            <div id="workshop-blueprint-list" class="aeris-list"></div>
           </div>
 
-          <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
-            <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">Blueprint & Material Requirements</strong>
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+            <div class="aeris-section-title">Blueprint & Material Requirements</div>
 
             ${data.selectedBaseItem ? `
-              <div style="font-size:0.82em; line-height:1.35;">
-                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                  <img src="${data.selectedBaseItem.img}" width="30" height="30" style="border-radius:3px;" />
-                  <div>
-                    <strong style="font-size:1.05em;">${data.selectedBaseItem.name}</strong><br/>
-                    <span style="color:#555;">Base Price: ${data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem)} GP | Target Goal: ${data.selectedBaseItem.isRefiningRecipe ? (data.selectedBaseItem.targetPrice || 50) : (getItemPrice(data.selectedBaseItem) || 10) + (data.isMasterwork ? 300 : 0)} GP</span>
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
+                <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                  <img src="${data.selectedBaseItem.img || "icons/svg/item-bag.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-accent);" />
+                  <div style="min-width:0; flex:1;">
+                    <strong style="font-size:1.05em; color:var(--aeris-accent-strong); display:block;">${data.selectedBaseItem.name}</strong>
+                    <span style="color:var(--aeris-text-muted); font-size:0.9em;">Base Price: ${formatGp(selectedBaseGp)} GP &nbsp;|&nbsp; Target Goal: ${formatGp(selectedGoalGp)} GP</span>
                   </div>
                 </div>
 
                 ${!data.selectedBaseItem.isRefiningRecipe ? `
-                  <div style="display:flex; gap:6px; margin-bottom:4px;">
+                  <div style="display:flex; gap:8px;">
                     <div style="flex:1;">
-                      <label style="font-size:0.75em; font-weight:bold;">Special Material</label>
-                      <select id="workshop-material-select" style="width:100%; padding:2px; font-size:0.8em;">${matOpts}</select>
+                      <label class="aeris-field-label">Special Material</label>
+                      <select id="workshop-material-select" style="width:100%;">${matOpts}</select>
                     </div>
                     <div style="flex:1;">
-                      <label style="font-size:0.75em; font-weight:bold;">Pacing (Accelerated DC)</label>
-                      <select id="workshop-acc-dc" style="width:100%; padding:2px; font-size:0.8em;">
+                      <label class="aeris-field-label">Pacing (Accelerated DC)</label>
+                      <select id="workshop-acc-dc" style="width:100%;">
                         <option value="0" ${data.acceleratedDcBonus === 0 ? "selected" : ""}>Standard DC (+0)</option>
                         <option value="50" ${data.acceleratedDcBonus === 50 ? "selected" : ""}>Accelerated (+50 DC)</option>
                         <option value="100" ${data.acceleratedDcBonus === 100 ? "selected" : ""}>Rapid Rush (+100 DC)</option>
@@ -1049,88 +1070,88 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     </div>
                   </div>
 
-                  <div style="margin-bottom:4px;">
-                    <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; font-weight:bold; cursor:pointer;">
-                      <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
-                      <span>Masterwork Quality (Requires Refined Materials, +300 GP)</span>
-                    </label>
-                  </div>
+                  <label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+                    <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
+                    <span>Masterwork Quality (Requires Refined Materials, +300 GP)</span>
+                  </label>
                 ` : `
-                  <p style="font-size:0.75em; color:#2980b9; margin-bottom:4px;"><em>Refining recipe: Treats raw stock into refined components for masterwork forging.</em></p>
+                  <div class="aeris-callout">Refining recipe: Treats raw stock into refined components for masterwork forging.</div>
                 `}
 
                 ${data.limitBreakInfo.available ? `
-                  <div style="background:rgba(155,89,182,0.1); border:1px solid #8e44ad; border-radius:3px; padding:3px 6px; margin-bottom:4px;">
-                    <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; font-weight:bold; cursor:pointer; color:#8e44ad;">
+                  <div class="aeris-callout callout-magic">
+                    <label style="display:flex; align-items:center; gap:6px; font-weight:700; cursor:pointer; color:var(--aeris-magic);">
                       <input type="checkbox" id="workshop-limit-break" ${data.applyLimitBreak ? "checked" : ""}>
                       <span>⚡ Artisan Limit-Break (${data.limitBreakInfo.remaining}/${data.limitBreakInfo.maxDaily} Uses: Tier ±5 / ±35% Variance)</span>
                     </label>
                   </div>
                 ` : ""}
 
-                <strong style="font-size:0.8em;">Required Inventory Materials:</strong>
-                <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
-                  ${data.ingredientsInfo.list.map(ing => `
-                    <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? "#27ae60" : "#c0392b"};">
-                      <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}x ${ing.label}</span>
-                      <span>(You have: ${ing.available})</span>
-                    </div>
-                  `).join("")}
+                <div>
+                  <label class="aeris-field-label">Required Inventory Materials</label>
+                  <div class="aeris-req-list">
+                    ${data.ingredientsInfo.list.map(ing => `
+                      <div class="aeris-req-row ${ing.satisfied ? "ok" : "missing"}">
+                        <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}× ${ing.label}</span>
+                        <span>(Have: ${ing.available})</span>
+                      </div>
+                    `).join("")}
+                  </div>
                 </div>
 
-                <div style="background:#f8f9fa; border:1px solid #ced6e0; border-radius:4px; padding:6px; margin-bottom:6px;">
-                  <strong style="font-size:0.8em; color:#2f3542; display:block; margin-bottom:4px;">📦 Inventory Crafting Stock (${data.suppliesGrid.length} items)</strong>
-                  <div style="display:grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap:4px; max-height:130px; overflow-y:auto; padding:2px;">
+                <div class="aeris-card">
+                  <label class="aeris-field-label" style="margin-bottom:5px;">📦 Inventory Crafting Stock (${data.suppliesGrid.length} items)</label>
+                  <div class="aeris-supplies-grid">
                     ${suppliesGridHtml}
                   </div>
                 </div>
 
-                <div style="background:#edf2f7; border:1px solid #cbd5e0; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#2d3748; line-height:1.35;">
-                  <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.baseItemMetrics.isSimple ? "Simple" : data.baseItemMetrics.isExotic ? "Exotic" : "Martial"}) + Pacing (+${data.acceleratedDcBonus}) = <strong style="color:#2b6cb0;">Total DC ${data.selectedBaseItem.isRefiningRecipe ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
+                <div class="aeris-callout">
+                  <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.baseItemMetrics.isSimple ? "Simple" : data.baseItemMetrics.isExotic ? "Exotic" : "Martial"}) + Pacing (+${data.acceleratedDcBonus}) = <strong style="color:var(--aeris-accent-strong);">Total DC ${data.selectedBaseItem.isRefiningRecipe ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
                   <div><strong>Min Variance Rolls:</strong> 5 Distinct Facet Rolls Guaranteed</div>
-                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check | ${data.buffInfo.totalSpeedMult}x Speed Multiplier</div>
+                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check · ${data.buffInfo.totalSpeedMult}× Speed Multiplier</div>
                 </div>
               </div>
 
-              <button type="button" id="start-project-btn" ${!data.ingredientsInfo.allSatisfied ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ""} style="margin-top:auto; padding:8px; font-weight:bold; background:#2f3542; color:#fff; border:none; border-radius:4px; cursor:pointer;">
+              <button type="button" id="start-project-btn" class="aeris-btn-primary" ${!data.ingredientsInfo.allSatisfied ? "disabled" : ""} style="margin-top:auto;">
                 ${data.ingredientsInfo.allSatisfied ? "🔥 Consume Materials & Begin Project" : "⚠️ Missing Required Ingredients in Inventory"}
               </button>
-            ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select a blueprint on the left to verify required inventory materials.</p>'}
+            ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a blueprint on the left to inspect required materials and DC.</div>'}
           </div>
         </div>
       ` : data.activeTab === "magic" ? `
-        <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
+        <div class="aeris-columns">
           ${!data.magicPrereqs.canCraftMagic ? `
-            <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center; color:#777;">
-              <i class="fas fa-lock" style="font-size:3em; color:#c0392b; margin-bottom:12px;"></i>
-              <h3 style="color:#2f3542;">Magic Enchanting Locked</h3>
-              <p style="font-size:0.9em; max-width:480px;">${data.magicPrereqs.reason}</p>
-              <p style="font-size:0.8em; color:#555;">Craft an <strong>Arcane Etcher</strong> on the Recipe Bench to unlock rune-scribing capabilities.</p>
+            <div class="aeris-panel" style="flex:1; align-items:center; justify-content:center; text-align:center; padding:32px;">
+              <i class="fas fa-lock" style="font-size:3em; color:var(--aeris-danger); margin-bottom:8px;"></i>
+              <h3 style="margin:0; color:var(--aeris-accent-strong);">Magic Enchanting Locked</h3>
+              <p style="font-size:0.9em; max-width:480px; color:var(--aeris-text);">${data.magicPrereqs.reason}</p>
+              <p style="font-size:0.82em; color:var(--aeris-text-muted);">Craft an <strong>Arcane Etcher</strong> on the Recipe Bench to unlock rune-scribing capabilities.</p>
             </div>
           ` : `
-            <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-              <strong style="font-size:0.85em;">Select Masterwork Base Item from Inventory:</strong>
-              <div style="flex-grow:1; max-height:540px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
-                ${enchantableRows || '<p style="padding:10px; font-size:0.85em; color:#777;">No masterwork equipment available. Note: Damaged/broken gear must be repaired first.</p>'}
+            <div class="aeris-col aeris-panel" style="flex:1.05;">
+              <div class="aeris-section-title">Masterwork Inventory Gear</div>
+              <div class="aeris-list">
+                ${enchantableRows || '<div class="aeris-empty-state">No masterwork equipment available. Damaged or broken gear must be repaired first.</div>'}
               </div>
             </div>
 
-            <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
-              <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">✨ Arcane Enchantment Blueprint & Catalysts</strong>
+            <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+              <div class="aeris-section-title" style="color:var(--aeris-magic);">✨ Arcane Enchantment Blueprint & Catalysts</div>
 
               ${data.selectedMagicItem ? `
-                <div style="font-size:0.82em; line-height:1.35;">
-                  <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                    <img src="${data.selectedMagicItem.img}" width="30" height="30" style="border-radius:3px;" />
+                <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
+                  <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                    <img src="${data.selectedMagicItem.img}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-magic);" />
                     <div>
-                      <strong style="font-size:1.05em;">${data.selectedMagicItem.name}</strong><br/>
-                      <span style="color:#555;">Base Enhancement: +${data.selectedMagicItem.system?.enh || 0} | Total Equivalent Tier: +${data.totalEquivalentBonus * 10} (+${data.totalEquivalentBonus})</span>
+                      <strong style="font-size:1.05em; color:var(--aeris-accent-strong);">${data.selectedMagicItem.name}</strong><br/>
+                      <span style="color:var(--aeris-text-muted);">Current Enh: +${data.selectedMagicItem.system?.enh || 0} · Equivalent Tier: +${data.totalEquivalentBonus * 10} (+${data.totalEquivalentBonus})</span>
                     </div>
                   </div>
 
-                  <div style="margin-bottom:4px;">
-                    <label style="font-size:0.75em; font-weight:bold;">Enhancement Bonus (Cap: +${data.magicPrereqs.maxAllowedBaseEnh} Base Enh | Tier +${data.magicPrereqs.maxAllowedTotalTier} Total)</label>
-                    <select id="magic-enh-select" style="width:100%; padding:2px; font-size:0.8em;">
+                  <div>
+                    <label class="aeris-field-label">Enhancement Bonus (Cap: +${data.magicPrereqs.maxAllowedBaseEnh} Base · +${data.magicPrereqs.maxAllowedTotalTier} Total)</label>
+                    <select id="magic-enh-select" style="width:100%;">
                       <option value="0" ${data.magicEnhLevel === 0 ? "selected" : ""}>+0 (Properties Only)</option>
                       <option value="1" ${data.magicEnhLevel === 1 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 1 ? "disabled" : ""}>+1 (+10 Scaled)</option>
                       <option value="2" ${data.magicEnhLevel === 2 ? "selected" : ""} ${data.magicPrereqs.maxAllowedBaseEnh < 2 ? "disabled" : ""}>+2 (+20 Scaled)</option>
@@ -1140,88 +1161,92 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     </select>
                   </div>
 
-                  <strong style="font-size:0.8em;">Special Enchantments:</strong>
-                  <div style="max-height:110px; overflow-y:auto; background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:3px; margin:2px 0;">
-                    ${magicPropRows || '<span style="font-size:0.75em; color:#777;">No special properties available for this item.</span>'}
+                  <div>
+                    <label class="aeris-field-label">Special Enchantments</label>
+                    <div class="aeris-list" style="max-height:130px; min-height:80px;">
+                      ${magicPropRows || '<div class="aeris-empty-state" style="padding:10px;">No special properties available for this item.</div>'}
+                    </div>
                   </div>
 
-                  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                    <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; cursor:pointer;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <label style="display:flex; align-items:center; gap:5px; font-size:0.84em; cursor:pointer;">
                       <input type="checkbox" id="magic-rushed-cb" ${data.isRushedMagic ? "checked" : ""}>
-                      <span><strong>Rushed (+${data.rushedPenalty} DC, 2.0x Speed)</strong></span>
+                      <span><strong>Rushed (+${data.rushedPenalty} DC, 2.0× Speed)</strong></span>
                     </label>
-                    <label style="display:flex; align-items:center; gap:4px; font-size:0.75em; cursor:pointer;">
+                    <label style="display:flex; align-items:center; gap:5px; font-size:0.84em; cursor:pointer;">
                       <input type="checkbox" id="magic-short-names" ${data.magicShortCompoundNames ? "checked" : ""}>
                       <span>Compound Names</span>
                     </label>
                   </div>
 
-                  <strong style="font-size:0.8em;">Required Magical Catalysts & Residue:</strong>
-                  <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
-                    ${data.magicReagentsInfo.list.map(ing => `
-                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? "#27ae60" : "#c0392b"};">
-                        <span>${ing.satisfied ? "✔️" : "❌"} ${ing.label}</span>
-                        <span>(You have: ${ing.available})</span>
-                      </div>
-                    `).join("")}
+                  <div>
+                    <label class="aeris-field-label">Required Magical Catalysts & Residue</label>
+                    <div class="aeris-req-list">
+                      ${data.magicReagentsInfo.list.map(ing => `
+                        <div class="aeris-req-row ${ing.satisfied ? "ok" : "missing"}">
+                          <span>${ing.satisfied ? "✔️" : "❌"} ${ing.label}</span>
+                          <span>(Have: ${ing.available})</span>
+                        </div>
+                      `).join("")}
+                    </div>
                   </div>
 
-                  <div style="background:#faf5ff; border:1px solid #d6bcfa; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#44337a; line-height:1.35;">
-                    <div><strong>DC Formula:</strong> Base ${data.magicBaseDc} + Linear (${data.magicLinear} × ${data.totalEquivalentBonus}) + Quad (${data.magicQuad} × ${Math.pow(data.totalEquivalentBonus, 2)}) ${data.isRushedMagic ? `+ Rush (${data.rushedPenalty})` : ""} = <strong style="color:#6b46c1;">Total DC ${data.compoundingMagicDc}</strong></div>
-                    <div><strong>Upgrade Cost:</strong> ${totalGoldCost} GP | <strong>Min Rolls:</strong> 5 Enchantment Shifts</div>
-                    ${!isEnhAllowed ? `<div style="color:#c0392b; font-weight:bold; margin-top:2px;">⚠️ Exceeds rank cap (+${data.magicPrereqs.maxAllowedBaseEnh} Enh / +${data.magicPrereqs.maxAllowedTotalTier} Tier allowed at ${data.magicPrereqs.effectiveRank} ranks).</div>` : ""}
+                  <div class="aeris-callout callout-magic">
+                    <div><strong>DC Formula:</strong> Base ${data.magicBaseDc} + Linear (${data.magicLinear} × ${data.totalEquivalentBonus}) + Quad (${data.magicQuad} × ${Math.pow(data.totalEquivalentBonus, 2)}) ${data.isRushedMagic ? `+ Rush (${data.rushedPenalty})` : ""} = <strong style="color:var(--aeris-magic);">Total DC ${data.compoundingMagicDc}</strong></div>
+                    <div><strong>Upgrade Cost:</strong> ${formatGp(totalGoldCost)} GP · <strong>Min Rolls:</strong> 5 Enchantment Shifts</div>
+                    ${!isEnhAllowed ? `<div style="color:var(--aeris-danger); font-weight:700; margin-top:3px;">⚠️ Exceeds rank cap (+${data.magicPrereqs.maxAllowedBaseEnh} Enh / +${data.magicPrereqs.maxAllowedTotalTier} Tier allowed at ${data.magicPrereqs.effectiveRank} ranks).</div>` : ""}
                   </div>
                 </div>
 
-                <button type="button" id="start-magic-project-btn" ${(!data.magicReagentsInfo.allSatisfied || !isEnhAllowed) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ""} style="margin-top:auto; padding:8px; font-weight:bold; background:#8e44ad; color:#fff; border:none; border-radius:4px; cursor:pointer;">
+                <button type="button" id="start-magic-project-btn" class="aeris-btn-magic" ${(!data.magicReagentsInfo.allSatisfied || !isEnhAllowed) ? "disabled" : ""} style="margin-top:auto;">
                   ${!isEnhAllowed ? "⚠️ Rank Too Low for This Tier" : data.magicReagentsInfo.allSatisfied ? "🔮 Infuse & Begin Magic Project" : "⚠️ Missing Required Catalysts or Residue"}
                 </button>
-              ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select an item from your inventory on the left to configure enchantments.</p>'}
+              ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select an item from your inventory on the left to configure enchantments.</div>'}
             </div>
           `}
         </div>
       ` : data.activeTab === "repair" ? `
-        <div style="display:flex; flex:1; gap:12px; overflow:hidden;">
-          <div style="flex:1.1; display:flex; flex-direction:column; gap:6px; border-right:1px solid var(--color-border-light-2); padding-right:8px; overflow-y:auto;">
-            <strong style="font-size:0.85em;">Damaged or Broken Equipment:</strong>
-            <div style="flex-grow:1; max-height:540px; overflow-y:auto; border:1px solid #ced6e0; border-radius:4px; padding:4px; background:#fff;">
-              ${repairRows || '<p style="padding:10px; font-size:0.85em; color:#777;">All equipment in inventory is currently in pristine condition.</p>'}
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div class="aeris-section-title" style="color:var(--aeris-warn);">Damaged or Broken Equipment</div>
+            <div class="aeris-list">
+              ${repairRows || '<div class="aeris-empty-state">All equipment in inventory is currently in pristine condition.</div>'}
             </div>
           </div>
 
-          <div style="flex:1.2; display:flex; flex-direction:column; gap:6px; background:rgba(0,0,0,0.02); padding:8px; border-radius:6px; border:1px solid #ced6e0; overflow-y:auto;">
-            <strong style="font-size:0.9em; border-bottom:1px solid #ccc; padding-bottom:3px;">🔧 Repair Assessment & Materials</strong>
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+            <div class="aeris-section-title" style="color:var(--aeris-warn);">🔧 Repair Assessment & Materials</div>
 
             ${data.selectedRepairItem ? `
-              <div style="font-size:0.82em; line-height:1.35;">
-                <div style="display:flex; align-items:center; gap:6px; margin-bottom:4px;">
-                  <img src="${data.selectedRepairItem.img}" width="30" height="30" style="border-radius:3px;" />
+              <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
+                <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                  <img src="${data.selectedRepairItem.img}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-warn);" />
                   <div>
-                    <strong style="font-size:1.05em;">${data.selectedRepairItem.name}</strong><br/>
-                    <span style="color:#c0392b;">Status: ${data.selectedRepairItem.system?.broken ? "Broken" : "Damaged"} (${data.selectedRepairItem.system?.hp?.value ?? 0} / ${data.selectedRepairItem.system?.hp?.max ?? 10} HP)</span>
+                    <strong style="font-size:1.05em; color:var(--aeris-accent-strong);">${data.selectedRepairItem.name}</strong><br/>
+                    <span style="color:var(--aeris-danger);">Status: ${data.selectedRepairItem.system?.broken ? "Broken" : "Damaged"} (${data.selectedRepairItem.system?.hp?.value ?? 0} / ${data.selectedRepairItem.system?.hp?.max ?? 10} HP)</span>
                   </div>
                 </div>
 
-                <div style="margin-bottom:6px;">
-                  <label style="display:flex; align-items:center; gap:4px; font-size:0.8em; font-weight:bold; cursor:pointer;">
-                    <input type="checkbox" id="repair-waive-materials" ${data.waiveRepairMaterials ? "checked" : ""}>
-                    <span>Waive Material Requirements (Free Time-Only Repair)</span>
-                  </label>
-                </div>
+                <label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+                  <input type="checkbox" id="repair-waive-materials" ${data.waiveRepairMaterials ? "checked" : ""}>
+                  <span>Waive Material Requirements (Free Time-Only Repair)</span>
+                </label>
 
                 ${!data.waiveRepairMaterials ? `
-                  <strong style="font-size:0.8em;">Required Half-Stock Materials:</strong>
-                  <div style="background:#fff; border:1px solid #ced6e0; border-radius:4px; padding:4px; margin:2px 0 6px 0;">
-                    ${data.repairRequirements.ingredients.map(ing => `
-                      <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.75em; padding:1px 0; color:${ing.satisfied ? "#27ae60" : "#c0392b"};">
-                        <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}x ${ing.label}</span>
-                        <span>(You have: ${ing.available})</span>
-                      </div>
-                    `).join("")}
+                  <div>
+                    <label class="aeris-field-label">Required Half-Stock Materials</label>
+                    <div class="aeris-req-list">
+                      ${data.repairRequirements.ingredients.map(ing => `
+                        <div class="aeris-req-row ${ing.satisfied ? "ok" : "missing"}">
+                          <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}× ${ing.label}</span>
+                          <span>(Have: ${ing.available})</span>
+                        </div>
+                      `).join("")}
+                    </div>
                   </div>
                 ` : ""}
 
-                <div style="background:#fffaf0; border:1px solid #feebc8; border-radius:4px; padding:5px 8px; font-size:0.75em; color:#7b341e; line-height:1.35;">
+                <div class="aeris-callout callout-repair">
                   <div>• <strong>Repair DC:</strong> ${data.repairRequirements.dc} (Highest DC of Base or Enchantment)</div>
                   <div>• <strong>Restoration Rate:</strong> Restores ⌊Roll / 10⌋ HP per shift on success.</div>
                   <div>• <strong>Integrity Milestone:</strong> Reaching 25% Max HP removes the Broken condition.</div>
@@ -1229,14 +1254,14 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 </div>
               </div>
 
-              <button type="button" id="execute-repair-shift-btn" ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? 'disabled style="opacity:0.6; cursor:not-allowed;"' : ""} style="margin-top:auto; padding:8px; font-weight:bold; background:#d35400; color:#fff; border:none; border-radius:4px; cursor:pointer;">
+              <button type="button" id="execute-repair-shift-btn" class="aeris-btn-repair" ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? "disabled" : ""} style="margin-top:auto;">
                 ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? "⚠️ Missing Repair Materials" : "🔨 Work 1-Hour Repair Shift"}
               </button>
-            ` : '<p style="text-align:center; color:#777; margin-top:60px;">Select a damaged item on the left to inspect repair specifications.</p>'}
+            ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a damaged item on the left to inspect repair specifications.</div>'}
           </div>
         </div>
       ` : `
-        <div style="flex:1; overflow-y:auto; padding-right:4px;">
+        <div class="aeris-col aeris-col-scroll" style="flex:1;">
           ${activeProjectsHtml}
         </div>
       `}
@@ -1245,10 +1270,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   }
 
   _replaceHTML(result, content) {
-    const prevScroll = content.querySelector("#workshop-blueprint-list")?.scrollTop ?? 0;
+    this._pendingScrollTop = content.querySelector("#workshop-blueprint-list")?.scrollTop ?? 0;
     content.replaceChildren(result);
-    const nextList = content.querySelector("#workshop-blueprint-list");
-    if (nextList && prevScroll > 0) nextList.scrollTop = prevScroll;
   }
 
   _onRender() {
@@ -1280,20 +1303,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     root.querySelector("#workshop-sort-select")?.addEventListener("change", e => {
       this.recipeSortBy = e.target.value;
-      this.render();
+      this._renderBlueprintList(root);
     });
 
-    const applySearchFilter = () => {
-      root.querySelectorAll(".bench-item-row").forEach(el => {
-        el.style.display = el.textContent.toLowerCase().includes(this.searchTerm) ? "flex" : "none";
-      });
-    };
+    if (this.activeTab === "bench") {
+      this._renderBlueprintList(root);
+      const listEl = root.querySelector("#workshop-blueprint-list");
+      if (listEl && this._pendingScrollTop > 0) {
+        listEl.scrollTop = this._pendingScrollTop;
+      }
+      this._pendingScrollTop = 0;
+    }
 
     root.querySelector("#workshop-search-input")?.addEventListener("input", e => {
-      this.searchTerm = e.target.value.toLowerCase();
-      applySearchFilter();
+      this.searchTerm = e.target.value;
+      this._renderBlueprintList(root);
     });
-    if (this.searchTerm) applySearchFilter();
 
     root.querySelector("#workshop-blueprint-list")?.addEventListener("click", async e => {
       const row = e.target.closest(".bench-item-row");
