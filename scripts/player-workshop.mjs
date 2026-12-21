@@ -42,6 +42,120 @@ const CRAFTABLE_ITEM_TYPES = new Set([
   "container"
 ]);
 
+/**
+ * Smart Craft & Profession category definitions covering official PF1e
+ * Craft subskills, PF1e Profession list, and common artisan synonyms.
+ */
+export const SMART_DISCIPLINE_CATEGORIES = {
+  blacksmith: {
+    label: "Blacksmith & Metalwork",
+    packs: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"],
+    pattern: /\b(blacksmith|smith|smithing|metalsmith|metalwork|bladesmith|swordsmith|ironwork|forging|metallurgy|farrier|foundry|smelt)/i
+  },
+  weapon: {
+    label: "Weaponsmith",
+    packs: ["pf1.weapons-and-ammo"],
+    pattern: /\b(weapon|weapons|weaponsmith|armament|cutler|melee|sword|axe|dagger|blade)/i
+  },
+  armor: {
+    label: "Armorsmith",
+    packs: ["pf1.armors-and-shields"],
+    pattern: /\b(armor|armour|armorer|armourer|armorsmith|shieldsmith|mailmaker|platemail|chainmail|shield)/i
+  },
+  bow: {
+    label: "Bowyer & Fletcher",
+    packs: ["pf1.weapons-and-ammo"],
+    pattern: /\b(bow|bows|bowyer|fletcher|fletching|archery|crossbow|crossbowyer|arrow|bolt)/i
+  },
+  firearm: {
+    label: "Gunsmith & Firearms",
+    packs: ["pf1.weapons-and-ammo"],
+    pattern: /\b(firearm|firearms|gun|guns|gunsmith|black\s*powder|munition|bombardier|musket|pistol)/i
+  },
+  alchemy: {
+    label: "Alchemy & Brewing",
+    packs: ["pf1.items", "pf1.weapons-and-ammo"],
+    pattern: /\b(alchem|apothecary|chemist|herbal|distill|brewer|brewing|vintner|winemaker|elixir|potion)/i
+  },
+  poison: {
+    label: "Poison & Toxins",
+    packs: ["pf1.items"],
+    pattern: /\b(poison|toxin|toxicolog|venom|assassin)/i
+  },
+  leather: {
+    label: "Leather, Cobbler & Saddler",
+    packs: ["pf1.armors-and-shields", "pf1.items", "pf1.weapons-and-ammo"],
+    pattern: /\b(leather|leatherwork|tanner|tanning|cobbler|shoemaker|cordwainer|bootmaker|saddler|harness|furrier|skinner|hide|pelt)/i
+  },
+  clothing: {
+    label: "Tailor, Clothier & Weaver",
+    packs: ["pf1.items"],
+    pattern: /\b(cloth|clothing|tailor|weaver|weaving|seamstress|dressmaker|clothier|milliner|hatter|draper|dyer|silk|textile|upholster|rope|sailmaker)/i
+  },
+  carpentry: {
+    label: "Carpentry & Woodcraft",
+    packs: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"],
+    pattern: /\b(carpent|woodwork|woodcraft|woodcut|lumber|timber|cabinet|cooper|shipwright|wainwright|cartwright|wheelwright|basket|joiner|luthier|fiddle|instrument|carving|whittl)/i
+  },
+  jewelry: {
+    label: "Jewelry, Clockwork & Glass",
+    packs: ["pf1.items"],
+    pattern: /\b(jewel|goldsmith|silversmith|gemcut|lapidary|clockwork|watchmaker|tinker|locksmith|glass|glassblow|optics|lens|sculpt)/i
+  },
+  traps: {
+    label: "Traps, Siege & Engineering",
+    packs: ["pf1.weapons-and-ammo", "pf1.items"],
+    pattern: /\b(trap|siege|engineer|mechanic|architect|miner|mining|mason|stonemason|stonework|sapper|demolition)/i
+  },
+  scribe: {
+    label: "Scribe, Books & Pottery",
+    packs: ["pf1.items"],
+    pattern: /\b(calligraph|book|bookbind|scribe|librarian|cartograph|mapmaker|barrister|clerk|paint|artist|potter|pottery|ceramic|clay|tattoo|paper|ink)/i
+  },
+  cooking: {
+    label: "Provisioner, Healer & Trade",
+    packs: ["pf1.items"],
+    pattern: /\b(cook|chef|baker|baking|butcher|fisherman|angler|farmer|gardener|shepherd|innkeeper|miller|midwife|healer|doctor|surgeon|sailor|soldier|mercenary|merchant|trader|stable|driver|porter|gambler|guide|courtesan|executioner|trapper|hunter|woodsman)/i
+  },
+  general: {
+    label: "All Craftable Gear",
+    packs: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"],
+    pattern: null
+  }
+};
+
+function resolveSmartDisciplineType(name, identifier = "") {
+  const hay = `${name || ""} ${identifier || ""}`.toLowerCase();
+  const shortKeyMap = {
+    cw: "weapon",
+    wea: "weapon",
+    weapons: "weapon",
+    arm: "armor",
+    armor: "armor",
+    bow: "bow",
+    bows: "bow",
+    gun: "firearm",
+    fir: "firearm",
+    firearms: "firearm",
+    alc: "alchemy",
+    alchemy: "alchemy",
+    poi: "poison",
+    poison: "poison",
+    siege: "traps",
+    traps: "traps",
+    blk: "blacksmith",
+    blacksmith: "blacksmith"
+  };
+
+  const idLow = String(identifier || "").toLowerCase().trim();
+  if (shortKeyMap[idLow]) return shortKeyMap[idLow];
+
+  for (const [typeKey, cfg] of Object.entries(SMART_DISCIPLINE_CATEGORIES)) {
+    if (cfg.pattern && cfg.pattern.test(hay)) return typeKey;
+  }
+  return "general";
+}
+
 function getSafeSetting(key, fallback) {
   try {
     return game.settings.get(MODULE_ID, key) || fallback;
@@ -123,6 +237,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     classes: ["aeris-workshop-app"]
   };
 
+  get title() {
+    return this.actor?.name
+      ? `⚒️ Artisan's Workbench — ${this.actor.name}`
+      : "⚒️ Artisan's Workbench & Crafting Forge";
+  }
+
   _getActorBuffModifiers() {
     const flags = this.actor.flags?.[MODULE_ID] || {};
     const checkBonus = Number(flags.craftingCheckBonus || 0);
@@ -137,62 +257,119 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   }
 
   _getAvailableCraftDisciplines() {
-    const subSkills = this.actor.system?.skills?.crf?.subSkills || {};
     const disciplines = [];
+    const seenKeys = new Set();
 
-    const disciplineMap = {
-      cw: { label: "Craft (Weapons)", type: "weapon" },
-      wea: { label: "Craft (Weapons)", type: "weapon" },
-      arm: { label: "Craft (Armor)", type: "armor" },
-      bow: { label: "Craft (Bows)", type: "bow" },
-      gun: { label: "Craft (Firearms)", type: "firearm" },
-      fir: { label: "Craft (Firearms)", type: "firearm" },
-      alc: { label: "Craft (Alchemy)", type: "alchemy" },
-      poi: { label: "Craft (Poison)", type: "poison" },
-      siege: { label: "Craft (Siege Engines)", type: "siege" }
+    const pushDiscipline = ({ key, subKey, rawName, groupLabel, rank, mod }) => {
+      const dedupeKey = String(key).toLowerCase();
+      if (seenKeys.has(dedupeKey)) return;
+      seenKeys.add(dedupeKey);
+
+      const cleanSub = String(rawName || subKey || "")
+        .replace(/^(craft|profession)\s*[:(]\s*/i, "")
+        .replace(/\)\s*$/, "")
+        .trim();
+
+      const matchedType = resolveSmartDisciplineType(cleanSub, subKey);
+      const catLabel = SMART_DISCIPLINE_CATEGORIES[matchedType]?.label || "General";
+      const displayName = cleanSub
+        ? `${groupLabel} (${cleanSub})`
+        : `${groupLabel} (${String(subKey || "General").toUpperCase()})`;
+
+      const numRank = Number(rank) || 0;
+      const numMod = Number(mod) || 0;
+
+      disciplines.push({
+        key,
+        subKey: String(subKey || cleanSub).toLowerCase(),
+        label: displayName,
+        categoryLabel: catLabel,
+        type: matchedType,
+        rank: numRank,
+        mod: numMod,
+        isGoldMode: numRank >= 100,
+        hasMagicAccess: numRank >= 50,
+        canReEnchant: numRank >= 100
+      });
     };
 
-    for (const [key, sub] of Object.entries(subSkills)) {
-      const subName = (sub.name || "").toLowerCase();
-      let matchedType = "general";
+    // 1. PF1e v12 Native Embedded Skill Items (actor.itemTypes.skill)
+    const skillItems = this.actor.itemTypes?.skill || this.actor.items?.filter(i => i.type === "skill") || [];
+    for (const skl of skillItems) {
+      const sys = skl.system || {};
+      // Skip parent grouping containers (e.g., top-level "Craft" / "Profession" containers that hold subskills)
+      if (sys.subskills === true && !sys.grouping) continue;
 
-      if (disciplineMap[key]) matchedType = disciplineMap[key].type;
-      else if (subName.includes("weap") || subName.includes("blacksmith")) matchedType = "weapon";
-      else if (subName.includes("arm")) matchedType = "armor";
-      else if (subName.includes("bow") || subName.includes("fletch")) matchedType = "bow";
-      else if (subName.includes("gun") || subName.includes("firearm")) matchedType = "firearm";
-      else if (subName.includes("alc")) matchedType = "alchemy";
-      else if (subName.includes("poi") || subName.includes("tox")) matchedType = "poison";
-      else if (subName.includes("siege")) matchedType = "siege";
+      const grouping = String(sys.grouping || "").toLowerCase();
+      const identifier = String(sys.identifier || "").toLowerCase();
+      const name = String(skl.name || "").trim();
+      const nameLow = name.toLowerCase();
 
-      const rank = sub.rank ?? sub.ranks ?? 0;
-      disciplines.push({
-        key: `subSkills.${key}`,
-        subKey: key,
-        label: sub.name ? `Craft (${sub.name})` : (disciplineMap[key]?.label || `Craft (${key.toUpperCase()})`),
-        type: matchedType,
-        rank,
-        mod: sub.mod || 0,
-        isGoldMode: rank >= 100,
-        hasMagicAccess: rank >= 50,
-        canReEnchant: rank >= 100
-      });
+      const isCraft = grouping === "craft" || grouping === "crf"
+        || /^craft\b/i.test(nameLow)
+        || /^craft\./i.test(identifier);
+      const isProf = grouping === "profession" || grouping === "pro"
+        || /^profession\b/i.test(nameLow)
+        || /^prof(ession)?\./i.test(identifier);
+
+      if (isCraft || isProf) {
+        const groupLabel = isProf ? "Profession" : "Craft";
+        const fullId = sys.fullIdentifier || (grouping ? `${grouping}.${identifier || skl.id}` : (identifier || skl.id));
+        pushDiscipline({
+          key: `skill:${fullId}`,
+          subKey: identifier || nameLow,
+          rawName: name,
+          groupLabel,
+          rank: sys.rank ?? sys.ranks ?? 0,
+          mod: sys.mod ?? 0
+        });
+      }
     }
 
-    if (disciplines.length === 0) {
-      const baseRank = this.actor.system?.skills?.crf?.rank ?? this.actor.system?.skills?.crf?.ranks ?? 0;
-      disciplines.push({
-        key: "general",
-        subKey: "general",
-        label: "Craft (General)",
-        type: "general",
-        rank: baseRank,
-        mod: this.actor.system?.skills?.crf?.mod || 0,
-        isGoldMode: baseRank >= 100,
-        hasMagicAccess: baseRank >= 50,
-        canReEnchant: baseRank >= 100
-      });
+    // 2. Fallback / Legacy actor.system.skills (supports both v12 `craft`/`profession` and v11 `crf`/`pro`)
+    const skillGroups = [
+      { obj: this.actor.system?.skills?.craft, prefix: "craft", label: "Craft" },
+      { obj: this.actor.system?.skills?.crf, prefix: "crf", label: "Craft" },
+      { obj: this.actor.system?.skills?.profession, prefix: "profession", label: "Profession" },
+      { obj: this.actor.system?.skills?.pro, prefix: "pro", label: "Profession" }
+    ];
+
+    for (const grp of skillGroups) {
+      const subs = grp.obj?.subSkills;
+      if (!subs || typeof subs !== "object") continue;
+      for (const [subKey, sub] of Object.entries(subs)) {
+        if (!sub) continue;
+        const fullId = sub.fullIdentifier || `${grp.prefix}.${subKey}`;
+        pushDiscipline({
+          key: `skill:${fullId}`,
+          subKey,
+          rawName: sub.name || sub.parent?.name || subKey,
+          groupLabel: grp.label,
+          rank: sub.rank ?? sub.ranks ?? 0,
+          mod: sub.mod ?? 0
+        });
+      }
     }
+
+    // Sort detected character skills by highest rank, then highest mod, then name
+    disciplines.sort((a, b) => (b.rank - a.rank) || (b.mod - a.mod) || a.label.localeCompare(b.label));
+
+    // Always provide a Craft (General) fallback at the end (or primary if character has no Craft/Profession skills)
+    const parentCraft = this.actor.system?.skills?.craft || this.actor.system?.skills?.crf;
+    const baseRank = parentCraft?.rank ?? parentCraft?.ranks ?? 0;
+    const baseMod = parentCraft?.mod ?? this.actor.system?.abilities?.int?.mod ?? 0;
+    disciplines.push({
+      key: "general",
+      subKey: "general",
+      label: "Craft (General)",
+      categoryLabel: "All Craftable Gear",
+      type: "general",
+      rank: baseRank,
+      mod: baseMod,
+      isGoldMode: baseRank >= 100,
+      hasMagicAccess: baseRank >= 50,
+      canReEnchant: baseRank >= 100
+    });
 
     return disciplines;
   }
@@ -211,7 +388,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   _checkMagicCraftPrerequisites() {
     const hasFeat = this.actor.items.some(i => /\b(craft magic arms|craft magic arms and armor)\b/i.test(i.name));
-    const spellcraftRank = this.actor.system?.skills?.spl?.rank ?? this.actor.system?.skills?.spl?.ranks ?? 0;
+    const spellcraftItem = (this.actor.itemTypes?.skill || []).find(s =>
+      ["spellcraft", "spl"].includes(String(s.system?.identifier || "").toLowerCase())
+      || /^spellcraft$/i.test(String(s.name || "").trim())
+    );
+    const spellcraftRank = spellcraftItem?.system?.rank
+      ?? this.actor.system?.skills?.spellcraft?.rank
+      ?? this.actor.system?.skills?.spl?.rank
+      ?? this.actor.system?.skills?.spl?.ranks
+      ?? 0;
     const disciplines = this._getAvailableCraftDisciplines();
     const currentDisc = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
 
@@ -492,10 +677,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   async _loadCompendiumItemsForDiscipline(disciplineType) {
     const savedPacksMap = getSafeSetting("craftCompendiums", {});
-    const packKeys = savedPacksMap[disciplineType];
+    const packKeys = savedPacksMap[disciplineType] || SMART_DISCIPLINE_CATEGORIES[disciplineType]?.packs;
 
     const targetPacks = CompendiumCache.resolvePacks(packKeys, (p) => {
-      if (["weapon", "bow", "firearm", "siege"].includes(disciplineType)) {
+      if (["weapon", "bow", "firearm"].includes(disciplineType)) {
         return p.collection.includes("weapon") || p.metadata.label.toLowerCase().includes("weapon");
       }
       if (disciplineType === "armor") {
@@ -522,45 +707,102 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     if (!CRAFTABLE_ITEM_TYPES.has(type)) return false;
     const subType = (item.system?.subType || item.system?.weaponSubtype || "").toLowerCase();
     const eqType = (item.system?.equipmentType || "").toLowerCase();
+    const slot = (item.system?.slot || "").toLowerCase();
     const wpnGroup = toArray(item.system?.weaponGroups).map(g => String(g).toLowerCase());
     const name = item.name.toLowerCase();
 
+    const isBow = wpnGroup.includes("bows") || wpnGroup.includes("crossbows") || /\b(bow|longbow|shortbow|crossbow|arbalest|sling)\b/i.test(name);
+    const isFirearm = wpnGroup.includes("firearms") || /\b(pistol|musket|rifle|culverin|blunderbuss|firearm|pepperbox|dragon pistol)\b/i.test(name);
+    const isWoodWeapon = /\b(club|greatclub|quarterstaff|staff|bo staff|nunchaku|blowgun|boomerang|javelin|spear|longspear|shortspear|trident|lance|whip|net|bola)\b/i.test(name);
+    const isArmorOrShield = type === "armor" || type === "shield" || ["armor", "shield"].includes(eqType) || ["armor", "shield"].includes(subType) || item.system?.armor !== undefined;
+    const isLeatherOrClothArmor = /\b(leather|padded|hide|quilted|silken|haramaki|lamellar\s*\(leather|studded|fur|cloth)\b/i.test(name);
+    const isWoodShield = /\b(wooden|darkwood|wicker|reed)\b/i.test(name);
+
+    if (disciplineType === "blacksmith") {
+      if (type === "weapon" && subType !== "ammo" && !isBow && !isFirearm && !isWoodWeapon) return true;
+      if (isArmorOrShield && !isLeatherOrClothArmor && !isWoodShield) return true;
+      if (/\b(anvil|chain|crowbar|piton|spike|manacle|grappling|hook|horseshoe|iron|steel|hammer|tongs|lock|caltrop|bell|kettle|pot|skillet|shovel|pick|spade|saw|chisel|file|wire|needle|buckle|lantern|cage|crampon|drill|pliers)\b/i.test(name)) return true;
+      return false;
+    }
+
     if (disciplineType === "weapon") {
       if (type !== "weapon" || subType === "ammo") return false;
-      if (wpnGroup.includes("bows") || wpnGroup.includes("crossbows") || wpnGroup.includes("firearms")) return false;
-      if (/\b(bow|crossbow|pistol|musket|rifle|blunderbuss)\b/i.test(name)) return false;
+      if (isBow || isFirearm) return false;
       return true;
     }
 
     if (disciplineType === "bow") {
-      if (type === "weapon" && (wpnGroup.includes("bows") || wpnGroup.includes("crossbows") || /\b(bow|crossbow|arbalest)\b/i.test(name))) return true;
-      if (type === "ammo" && /\b(arrow|arrows|bolt|bolts)\b/i.test(name)) return true;
+      if (type === "weapon" && isBow) return true;
+      if (type === "ammo" && /\b(arrow|arrows|bolt|bolts|quarrel|sling\s*bullet|pellet|quiver)\b/i.test(name)) return true;
+      if (/\b(quiver|bowstring|fletch|bracer.*archer)\b/i.test(name)) return true;
       return false;
     }
 
     if (disciplineType === "armor") {
-      if (type === "armor" || type === "shield" || ["armor", "shield"].includes(eqType) || ["armor", "shield"].includes(subType)) return true;
-      return false;
+      return isArmorOrShield;
     }
 
     if (disciplineType === "firearm") {
-      if (type === "weapon" && (wpnGroup.includes("firearms") || /\b(pistol|musket|rifle|culverin|blunderbuss)\b/i.test(name))) return true;
-      if (type === "ammo" && /\b(bullet|bullets|cartridge|cartridges|powder)\b/i.test(name)) return true;
+      if (type === "weapon" && isFirearm) return true;
+      if (type === "ammo" && /\b(bullet|bullets|cartridge|cartridges|powder|pellet|shot|paper\s*cartridge)\b/i.test(name)) return true;
+      if (/\b(gunsmith|powder\s*horn|powder\s*keg|bayonet|ramrod|bandolier)\b/i.test(name)) return true;
       return false;
     }
 
     if (disciplineType === "alchemy") {
-      if (subType === "potion" || eqType === "alchemical" || subType === "alchemical" || /\b(alchemist|acid|fire|tanglefoot|smokestick|sunrod|flask)\b/i.test(name)) return true;
+      if (subType === "potion" || eqType === "alchemical" || subType === "alchemical") return true;
+      if (/\b(alchem|acid|tanglefoot|smokestick|sunrod|thunderstone|tindertwig|antitoxin|antiplague|elixir|tonic|salve|oil|unguent|balm|draught|brew|ale|wine|mead|absinthe|spirits|flask|vial|incense|perfume|soothe|smelling\s*salt|bloodblock|weapon\s*blanch|holy\s*water|unholy\s*water)\b/i.test(name)) return true;
       return false;
     }
 
     if (disciplineType === "poison") {
-      if (subType === "poison" || /\b(poison|toxin|venom|bane|belladonna)\b/i.test(name)) return true;
+      if (subType === "poison") return true;
+      if (/\b(poison|toxin|venom|bane|belladonna|arsenic|nightshade|hemlock|aconite|black\s*lotus|drow|antitoxin|antidote|extract|bile)\b/i.test(name)) return true;
       return false;
     }
 
-    if (disciplineType === "siege") {
-      if (wpnGroup.includes("siege") || /\b(ballista|catapult|trebuchet|ram|cannon)\b/i.test(name)) return true;
+    if (disciplineType === "leather") {
+      if (isArmorOrShield && (isLeatherOrClothArmor || subType === "light")) return true;
+      if (["feet", "hands", "belt", "wrists"].includes(slot)) return true;
+      if (/\b(leather|hide|fur|pelt|boot|boots|shoe|shoes|slipper|sandal|moccasin|belt|glove|gauntlet|bracer|backpack|pouch|satchel|bag|sack|saddle|bridle|harness|whip|sling|scabbard|sheath|holster|bandolier|waterskin|wineskin|quiver|pack|cloak.*fur|apron)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "clothing") {
+      if (["body", "chest", "shoulders", "head", "headband", "eyes"].includes(slot) && !isArmorOrShield) return true;
+      if (/\b(outfit|robe|cloak|cape|mantle|tunic|vest|coat|jacket|shirt|trouser|pants|dress|gown|hat|hood|cap|helm.*cloth|headband|scarf|sash|tabard|banner|flag|blanket|bedroll|tent|hammock|rope|net|sail|silk|cloth|linen|wool|velvet|canvas|thread|yarn|ribbon|veil|mask|gloves.*cloth|bandana|cushion|carpet|rug|tapestry)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "carpentry") {
+      if (type === "weapon" && isWoodWeapon) return true;
+      if (isArmorOrShield && isWoodShield) return true;
+      if (type === "container" && /\b(chest|barrel|crate|box|case|cask|keg|coffer|trunk|basket|cage|bucket)\b/i.test(name)) return true;
+      if (/\b(wood|timber|plank|club|staff|quarterstaff|spear|javelin|pole|ladder|torch|wagon|cart|carriage|sled|sleigh|boat|skiff|raft|canoe|oar|paddle|chest|barrel|cask|keg|crate|bucket|basket|table|chair|bed|crutch|peg|stake|mallet|lute|harp|flute|drum|violin|fiddle|horn|instrument|abacus|carpenter)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "jewelry") {
+      if (["ring", "neck", "head", "headband", "eyes", "wrists"].includes(slot)) return true;
+      if (/\b(ring|amulet|necklace|pendant|brooch|locket|crown|tiara|circlet|diadem|earring|bracelet|anklet|torc|medallion|charm|talisman|gem|jewel|ruby|sapphire|emerald|diamond|pearl|opal|gold|silver|platinum|holy\s*symbol|spyglass|magnifying|lens|mirror|glass|crystal|bottle|vial|decanter|hourglass|compass|astrolabe|clockwork|lock|thieves.*tool|watch|pocket|spectacles|goggles|monocle|prism|figurine|statue|idol|chalice|goblet)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "traps" || disciplineType === "siege") {
+      if (wpnGroup.includes("siege")) return true;
+      if (/\b(trap|snare|caltrop|ballista|catapult|trebuchet|ram|cannon|bombard|mangonel|siege|pick|shovel|spade|sledge|crowbar|piton|grappling|pulley|block\s*and\s*tackle|winch|chain|rope|lantern|climbing|miner|mason|chisel|hammer|drill|gear|spring|wire|fuse|powder|explosive|bomb|mine)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "scribe") {
+      if (subType === "scroll") return true;
+      if (/\b(scroll|book|tome|journal|diary|ledger|manual|grimoire|spellbook|map|atlas|chart|ink|pen|quill|paper|parchment|vellum|chalk|charcoal|wax|seal|stamp|case.*scroll|case.*map|paint|brush|canvas|easel|pigment|dye|tattoo|pot|jug|mug|pitcher|bowl|plate|cup|urn|vase|jar|amphora|ceramic|clay|porcelain|earthenware)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "cooking") {
+      if (subType === "food" || eqType === "food") return true;
+      if (/\b(ration|food|bread|cheese|meat|jerky|fruit|spice|salt|sugar|honey|tea|coffee|ale|wine|beer|mead|water|meal|feast|biscuit|pie|cake|stew|soup|cook|pot|pan|skillet|kettle|utensil|mess\s*kit|fish|hook|net|tackle|bait|healer|bandage|salve|herb|kit|torch|flint|tinder|bedroll|blanket|tent|waterskin|dice|cards|board|chess|gaming|rope|backpack|sack|pouch|soap|oil|candle|lantern)\b/i.test(name)) return true;
       return false;
     }
 
@@ -634,9 +876,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     if (!this.selectedDiscipline && disciplines.length > 0) {
       this.selectedDiscipline = disciplines[0].key;
-    } else if (this.selectedDiscipline && !this.selectedDiscipline.startsWith("subSkills.")) {
+    } else if (this.selectedDiscipline && !disciplines.some(d => d.key === this.selectedDiscipline)) {
       const match = disciplines.find(d => d.subKey === this.selectedDiscipline || d.type === this.selectedDiscipline);
-      if (match) this.selectedDiscipline = match.key;
+      this.selectedDiscipline = match ? match.key : (disciplines[0]?.key || "general");
     }
 
     const currentDiscipline = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
@@ -833,7 +1075,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   async _renderHTML(data) {
     const discOpts = data.disciplines.map(d =>
-      `<option value="${d.key}" ${d.key === data.selectedDiscipline ? "selected" : ""}>${d.label} (+${d.mod + data.buffInfo.totalCheckMod} | ${d.rank} Ranks${d.isGoldMode ? " ⚡ Gold" : ""}${d.hasMagicAccess ? " ✨ Magic" : ""})</option>`
+      `<option value="${d.key}" ${d.key === data.selectedDiscipline ? "selected" : ""}>${d.label} [${d.categoryLabel}] (${d.mod + data.buffInfo.totalCheckMod >= 0 ? "+" : ""}${d.mod + data.buffInfo.totalCheckMod} | ${d.rank} Ranks${d.isGoldMode ? " ⚡ Gold" : ""}${d.hasMagicAccess ? " ✨ Magic" : ""})</option>`
     ).join("");
 
     const matOpts = Object.entries(data.validMaterials).map(([k, v]) =>
@@ -2376,87 +2618,106 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const activePacks = new Set(savedPacksMap[currentDisc.type] || []);
     const allItemPacks = game.packs.filter(p => p.documentName === "Item");
 
-    const checkboxes = allItemPacks.map(p => `
-      <label style="display:flex; align-items:center; gap:6px; font-size:0.85em; margin-bottom:4px; cursor:pointer;">
+    const nonEquipRegex = /(class|spell|feat|buff|race|racial|template|skill|monster-abil|companion|mythic)/i;
+    const primaryPacks = allItemPacks.filter(p => !nonEquipRegex.test(`${p.collection} ${p.metadata.label}`));
+    const otherPacks = allItemPacks.filter(p => nonEquipRegex.test(`${p.collection} ${p.metadata.label}`));
+
+    const renderPackCb = (p) => `
+      <label class="aeris-pack-item" title="${p.metadata.label} (${p.collection})">
         <input type="checkbox" class="gm-pack-cb" value="${p.collection}" ${activePacks.has(p.collection) ? "checked" : ""}>
-        <span>${p.metadata.label} <code style="color:#777; font-size:0.85em;">(${p.collection})</code></span>
+        <span>${p.metadata.label} <code>(${p.collection})</code></span>
       </label>
-    `).join("");
+    `;
 
     new DialogV2({
-      window: { title: `⚙️ Workshop Settings & Tuning (${currentDisc.label})`, icon: "fas fa-cog", resizable: true },
-      position: { width: 580, height: "auto" },
+      window: { title: `⚙️ Workshop Settings — ${currentDisc.label}`, icon: "fas fa-cog", resizable: true },
+      position: { width: 680, height: 680 },
+      classes: ["aeris-workshop-app", "aeris-settings-dialog"],
       content: `
-        <form style="max-height:480px; overflow-y:auto; padding:6px; font-size:0.85em;">
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin-bottom:6px;">Allowed Shift Increments</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:4px; margin-bottom:6px;">
-            <label><input type="checkbox" id="gm-shift-1h" ${gmSettings.enable1HourShift !== false ? "checked" : ""}> 1 Hour</label>
-            <label><input type="checkbox" id="gm-shift-4h" ${gmSettings.enable4HourShift !== false ? "checked" : ""}> 4 Hours</label>
-            <label><input type="checkbox" id="gm-shift-8h" ${gmSettings.enable8HourShift !== false ? "checked" : ""}> 8 Hours</label>
-            <label><input type="checkbox" id="gm-shift-56h" ${gmSettings.enableWeeklyShift !== false ? "checked" : ""}> Weekly (56h)</label>
-          </div>
-
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Degrees of Success & Failure Steps</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:6px;">
-            <div><label>Success Step (MoS per +1 Tier):</label><input type="number" id="gm-step-mos" value="${gmSettings.successStepMos ?? 50}"></div>
-            <div><label>Failure Step (MoF per -1 Tier):</label><input type="number" id="gm-step-mof" value="${gmSettings.failureStepMof ?? 40}"></div>
-          </div>
-
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Mundane Crafting Base DCs</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:6px; margin-bottom:6px;">
-            <div><label>Simple DC:</label><input type="number" id="gm-dc-simple" value="${gmSettings.simpleMundaneDc ?? 120}"></div>
-            <div><label>Martial DC:</label><input type="number" id="gm-dc-martial" value="${gmSettings.martialMundaneDc ?? 150}"></div>
-            <div><label>Exotic DC:</label><input type="number" id="gm-dc-exotic" value="${gmSettings.exoticMundaneDc ?? 180}"></div>
-          </div>
-
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Magic Compounding DC Formula Parameters</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:6px; margin-bottom:6px;">
-            <div><label>Base DC:</label><input type="number" id="gm-dc-magbase" value="${gmSettings.magicBaseDc ?? 220}"></div>
-            <div><label>Linear (×T):</label><input type="number" id="gm-dc-maglin" value="${gmSettings.magicLinear ?? 15}"></div>
-            <div><label>Quad (×T²):</label><input type="number" id="gm-dc-magquad" value="${gmSettings.magicQuad ?? 5}"></div>
-            <div><label>Rush (+DC):</label><input type="number" id="gm-dc-magrush" value="${gmSettings.magicRushedDc ?? 50}"></div>
-          </div>
-
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Arcane Backlash & Damage Settings</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:6px;">
-            <div><label>Backlash Severity Mult:</label><input type="number" step="0.1" id="gm-backlash-mult" value="${gmSettings.backlashSeverityMult ?? 1.0}"></div>
-            <label style="display:flex; align-items:center; gap:4px; margin-top:14px;">
-              <input type="checkbox" id="gm-hardness-soak" ${gmSettings.hardnessSoakEnabled !== false ? "checked" : ""}> Hardness Absorbs Backlash
-            </label>
-          </div>
-
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Failure & Strike Tolerances</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:6px;">
-            <div>
-              <label>Failure Mode:</label>
-              <select id="gm-fail-mode">
-                <option value="strikes" ${gmSettings.failMode === "strikes" ? "selected" : ""}>Strikes Tolerance</option>
-                <option value="zero" ${gmSettings.failMode === "zero" ? "selected" : ""}>Zero-Progress Ruin (0 GP)</option>
-              </select>
-            </div>
-            <div>
-              <label>Strike Limit:</label>
-              <input type="number" id="gm-fixed-strikes" value="${gmSettings.fixedStrikes || 3}" min="1" max="10">
+        <form class="aeris-dialog-form">
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Allowed Shift Increments</div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px;">
+              <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-1h" ${gmSettings.enable1HourShift !== false ? "checked" : ""}> 1 Hour</label>
+              <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-4h" ${gmSettings.enable4HourShift !== false ? "checked" : ""}> 4 Hours</label>
+              <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-8h" ${gmSettings.enable8HourShift !== false ? "checked" : ""}> 8 Hours</label>
+              <label style="display:flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="gm-shift-56h" ${gmSettings.enableWeeklyShift !== false ? "checked" : ""}> Weekly (56h)</label>
             </div>
           </div>
 
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Flaws, Boons & Limit-Breaks</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; margin-bottom:6px;">
-            <label style="display:flex; align-items:center; gap:4px;">
-              <input type="checkbox" id="gm-flaw-boon-cb" ${gmSettings.flawBoonEnabled ? "checked" : ""}> Enable Nat 1-10 Flaws & 191-200 Boons
-            </label>
-            <div>
-              <label>Limit-Break Min Rank / Daily Uses:</label>
-              <div style="display:flex; gap:4px;">
-                <input type="number" id="gm-lb-rank" value="${gmSettings.limitBreakMinRank || 100}" min="10" placeholder="Rank">
-                <input type="number" id="gm-lb-daily" value="${gmSettings.limitBreakMaxDaily || 1}" min="1" max="10" placeholder="Uses">
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Degrees of Success & Mundane Base DCs</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+              <div><label class="aeris-field-label">Success Step (MoS per +1 Tier)</label><input type="number" id="gm-step-mos" value="${gmSettings.successStepMos ?? 50}"></div>
+              <div><label class="aeris-field-label">Failure Step (MoF per -1 Tier)</label><input type="number" id="gm-step-mof" value="${gmSettings.failureStepMof ?? 40}"></div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+              <div><label class="aeris-field-label">Simple DC</label><input type="number" id="gm-dc-simple" value="${gmSettings.simpleMundaneDc ?? 120}"></div>
+              <div><label class="aeris-field-label">Martial DC</label><input type="number" id="gm-dc-martial" value="${gmSettings.martialMundaneDc ?? 150}"></div>
+              <div><label class="aeris-field-label">Exotic DC</label><input type="number" id="gm-dc-exotic" value="${gmSettings.exoticMundaneDc ?? 180}"></div>
+            </div>
+          </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Magic Compounding DC & Arcane Backlash</div>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:8px;">
+              <div><label class="aeris-field-label">Base DC</label><input type="number" id="gm-dc-magbase" value="${gmSettings.magicBaseDc ?? 220}"></div>
+              <div><label class="aeris-field-label">Linear (×T)</label><input type="number" id="gm-dc-maglin" value="${gmSettings.magicLinear ?? 15}"></div>
+              <div><label class="aeris-field-label">Quad (×T²)</label><input type="number" id="gm-dc-magquad" value="${gmSettings.magicQuad ?? 5}"></div>
+              <div><label class="aeris-field-label">Rush (+DC)</label><input type="number" id="gm-dc-magrush" value="${gmSettings.magicRushedDc ?? 50}"></div>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; align-items:end;">
+              <div><label class="aeris-field-label">Backlash Severity Mult</label><input type="number" step="0.1" id="gm-backlash-mult" value="${gmSettings.backlashSeverityMult ?? 1.0}"></div>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; padding-bottom:4px;">
+                <input type="checkbox" id="gm-hardness-soak" ${gmSettings.hardnessSoakEnabled !== false ? "checked" : ""}> Hardness Absorbs Backlash
+              </label>
+            </div>
+          </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Failure Tolerance, Flaws/Boons & Limit-Breaks</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+              <div>
+                <label class="aeris-field-label">Failure Mode</label>
+                <select id="gm-fail-mode">
+                  <option value="strikes" ${gmSettings.failMode === "strikes" ? "selected" : ""}>Strikes Tolerance</option>
+                  <option value="zero" ${gmSettings.failMode === "zero" ? "selected" : ""}>Zero-Progress Ruin (0 GP)</option>
+                </select>
+              </div>
+              <div>
+                <label class="aeris-field-label">Strike Limit</label>
+                <input type="number" id="gm-fixed-strikes" value="${gmSettings.fixedStrikes || 3}" min="1" max="10">
+              </div>
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; align-items:end;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer; padding-bottom:4px;">
+                <input type="checkbox" id="gm-flaw-boon-cb" ${gmSettings.flawBoonEnabled ? "checked" : ""}> Nat 1–10 Flaws & 191–200 Boons
+              </label>
+              <div>
+                <label class="aeris-field-label">Limit-Break Min Rank / Daily Uses</label>
+                <div style="display:flex; gap:6px;">
+                  <input type="number" id="gm-lb-rank" value="${gmSettings.limitBreakMinRank || 100}" min="10" placeholder="Rank">
+                  <input type="number" id="gm-lb-daily" value="${gmSettings.limitBreakMaxDaily || 1}" min="1" max="10" placeholder="Uses">
+                </div>
               </div>
             </div>
           </div>
 
-          <div style="font-weight:bold; border-bottom:1px solid #ccc; margin:8px 0 6px 0;">Source Compendiums for ${currentDisc.label}</div>
-          <p style="font-size:0.8em; color:#555;">Check all compendiums to search for blueprints under this discipline:</p>
-          ${checkboxes}
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Source Compendiums for ${currentDisc.label} (${currentDisc.categoryLabel})</div>
+            <p style="font-size:0.8em; color:var(--aeris-text-muted); margin:0 0 8px 0;">Select equipment packs to search for blueprints under <strong>${currentDisc.type}</strong> (leave unchecked to use smart defaults):</p>
+            <div class="aeris-pack-grid">
+              ${primaryPacks.map(renderPackCb).join("")}
+            </div>
+            ${otherPacks.length > 0 ? `
+              <details class="aeris-details" style="margin-top:8px;">
+                <summary>Other / Non-Equipment Packs (${otherPacks.length})</summary>
+                <div class="aeris-pack-grid" style="margin-top:6px;">
+                  ${otherPacks.map(renderPackCb).join("")}
+                </div>
+              </details>
+            ` : ""}
+          </div>
         </form>
       `,
       buttons: [

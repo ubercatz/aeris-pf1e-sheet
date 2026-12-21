@@ -691,26 +691,44 @@ export class GranularForgeApp extends ApplicationV2 {
       batch: "📦 Batch Loot Hoard"
     };
 
-    const checkboxes = allItemPacks.map(p => `
-      <label style="display:flex; align-items:center; gap:6px; font-size:0.85em; margin-bottom:4px; cursor:pointer;">
+    const nonEquipRegex = /(class|spell|feat|buff|race|racial|template|skill|monster-abil|companion|mythic)/i;
+    const primaryPacks = allItemPacks.filter(p => !nonEquipRegex.test(`${p.collection} ${p.metadata.label}`));
+    const otherPacks = allItemPacks.filter(p => nonEquipRegex.test(`${p.collection} ${p.metadata.label}`));
+
+    const renderPackCb = (p) => `
+      <label class="aeris-pack-item" title="${p.metadata.label} (${p.collection})">
         <input type="checkbox" class="gm-forge-pack-cb" value="${p.collection}" ${activePacks.has(p.collection) ? "checked" : ""}>
-        <span>${p.metadata.label} <code style="color:#777; font-size:0.85em;">(${p.collection})</code></span>
+        <span>${p.metadata.label} <code>(${p.collection})</code></span>
       </label>
-    `).join("");
+    `;
 
     new DialogV2({
-      window: { title: `⚙️ Source Packs for ${tabLabels[this.activeTab] || this.activeTab}`, icon: "fas fa-cog", resizable: true },
-      position: { width: 480, height: "auto" },
+      window: { title: `⚙️ Source Packs — ${tabLabels[this.activeTab] || this.activeTab}`, icon: "fas fa-cog", resizable: true },
+      position: { width: 580, height: 520 },
+      classes: ["aeris-gear-gen-app", "aeris-settings-dialog"],
       content: `
-        <form style="max-height:380px; overflow-y:auto; padding:6px;">
-          <p style="font-size:0.8em; color:#555;">Select all compendium packs to aggregate blueprints for the <strong>${tabLabels[this.activeTab]}</strong> tab:</p>
-          ${checkboxes}
+        <form class="aeris-dialog-form">
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Equipment & Gear Compendiums</div>
+            <p style="font-size:0.82em; color:var(--aeris-text-muted); margin:0 0 8px 0;">Select compendium packs to aggregate blueprints for <strong>${tabLabels[this.activeTab]}</strong>:</p>
+            <div class="aeris-pack-grid">
+              ${primaryPacks.map(renderPackCb).join("")}
+            </div>
+          </div>
+          ${otherPacks.length > 0 ? `
+            <details class="aeris-details">
+              <summary>Other / Non-Equipment Packs (${otherPacks.length})</summary>
+              <div class="aeris-pack-grid" style="margin-top:8px;">
+                ${otherPacks.map(renderPackCb).join("")}
+              </div>
+            </details>
+          ` : ""}
         </form>
       `,
       buttons: [
         {
           action: "save",
-          label: "Save Packs",
+          label: "Save Source Packs",
           default: true,
           callback: async (event, button, dialog) => {
             const selected = Array.from(dialog.element.querySelectorAll(".gm-forge-pack-cb:checked")).map(el => el.value);

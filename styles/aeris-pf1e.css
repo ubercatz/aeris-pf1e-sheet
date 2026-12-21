@@ -565,3 +565,97 @@
 .aeris-shift-log-row:nth-child(even) {
   background: #181d29;
 }
+
+/* ─── DialogV2 Settings Modals (Workshop & Forge) ────────────────────────── */
+.aeris-settings-dialog .window-content {
+  background: var(--aeris-bg-root) !important;
+  color: var(--aeris-text) !important;
+  padding: 12px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+}
+
+.aeris-settings-dialog .dialog-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.aeris-settings-dialog .aeris-dialog-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 6px;
+  color: var(--aeris-text);
+  font-size: 0.86em;
+}
+
+.aeris-settings-dialog .form-footer {
+  flex-shrink: 0;
+  padding-top: 10px;
+  margin-top: 8px;
+  border-top: 1px solid var(--aeris-border);
+}
+
+.aeris-settings-dialog .form-footer button {
+  background: linear-gradient(135deg, #e5be6b, #c7973c);
+  color: #14171f;
+  font-weight: 700;
+  border: 1px solid #f0cf85;
+  border-radius: 6px;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+
+.aeris-settings-dialog .aeris-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.aeris-settings-dialog .aeris-pack-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  background: #11141c;
+  border: 1px solid var(--aeris-border);
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.84em;
+  color: var(--aeris-text);
+  min-width: 0;
+}
+
+.aeris-settings-dialog .aeris-pack-item:hover {
+  border-color: var(--aeris-accent);
+  background: var(--aeris-bg-hover);
+}
+
+.aeris-settings-dialog .aeris-pack-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aeris-settings-dialog .aeris-pack-item code {
+  color: var(--aeris-text-muted);
+  font-size: 0.85em;
+}
+
+.aeris-settings-dialog input[type="number"],
+.aeris-settings-dialog input[type="text"],
+.aeris-settings-dialog select {
+  width: 100%;
+  background: #11141c;
+  color: var(--aeris-text);
+  border: 1px solid var(--aeris-border-strong);
+  border-radius: 5px;
+  padding: 4px 7px;
+}

@@ -123,8 +123,8 @@ export class AerisFloatingHud {
       icon: "fas fa-tools",
       tooltip: "Open Player Workshop",
       onClick: async () => {
-        const actor = game.user.character
-          || canvas.tokens.controlled.find(t => t.actor?.isOwner)?.actor
+        const actor = canvas.tokens.controlled.find(t => t.actor?.isOwner)?.actor
+          || game.user.character
           || game.actors.find(a => a.isOwner && a.type === "character");
 
         if (!actor) {
