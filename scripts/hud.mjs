@@ -112,7 +112,7 @@ export class AerisFloatingHud {
         if (game.aeris?.openForge) {
           game.aeris.openForge();
         } else if (game.aeris?.GranularForgeApp) {
-          new game.aeris.GranularForgeApp().render(true);
+          new game.aeris.GranularForgeApp().render({ force: true });
         }
       }
     });
@@ -151,7 +151,7 @@ export class AerisFloatingHud {
         if (engine?.lastAuditPayload) {
           const dialogClass = engine.MonsterKnowledgeAuditDialog;
           if (dialogClass) {
-            new dialogClass(engine.lastAuditPayload).render(true);
+            new dialogClass(engine.lastAuditPayload).render({ force: true });
           }
         } else {
           ui.notifications.info("No knowledge checks audited yet this session.");

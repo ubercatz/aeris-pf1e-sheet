@@ -28,6 +28,158 @@ function safeSet(obj, prop, value) {
   }
 }
 
+let _vanillaPf1Config = null;
+
+function _assignConfigMap(target, source) {
+  if (!target || !source) return;
+  for (const [k, v] of Object.entries(source)) {
+    if (v && typeof v === "object" && !Array.isArray(v) && target[k] && typeof target[k] === "object") {
+      _assignConfigMap(target[k], v);
+    } else {
+      safeSet(target, k, v);
+    }
+  }
+}
+
+/**
+ * Applies or restores 10x Granularity formulas directly on `pf1.config`
+ * so PF1e v12's native ClassModel, BaseCharacterModel, Action, and Change
+ * systems calculate BAB, Saving Throws, Size Mods, and Iterative Attacks
+ * consistently across sheets, attack dialogs, tooltips, and chat rolls.
+ */
+function apply10xConfig({ resetActors = false } = {}) {
+  if (!pf1?.config) return;
+
+  if (!_vanillaPf1Config) {
+    _vanillaPf1Config = {
+      classSkillBonus: pf1.config.classSkillBonus,
+      nonProficiencyPenalty: pf1.config.nonProficiencyPenalty,
+      iterativeExtraAttacks: pf1.config.iterativeExtraAttacks,
+      iterativeAttackModifier: pf1.config.iterativeAttackModifier,
+      naturalSecondaryPenalty: pf1.config.naturalAttacks?.secondary?.penalty,
+      flurryBonus: pf1.config.extraAttacks?.flurry?.bonus,
+      flurryModToAll: pf1.config.extraAttacks?.flurry?.modToAll,
+      classBABFormulas: foundry.utils.deepClone(pf1.config.classBABFormulas),
+      classFractionalBABFormulas: foundry.utils.deepClone(pf1.config.classFractionalBABFormulas),
+      classSavingThrowFormulas: foundry.utils.deepClone(pf1.config.classSavingThrowFormulas),
+      classFractionalSavingThrowFormulas: foundry.utils.deepClone(pf1.config.classFractionalSavingThrowFormulas),
+      sizeMods: foundry.utils.deepClone(pf1.config.sizeMods),
+      sizeSpecialMods: foundry.utils.deepClone(pf1.config.sizeSpecialMods),
+      sizeFlyMods: foundry.utils.deepClone(pf1.config.sizeFlyMods),
+      sizeStealthMods: foundry.utils.deepClone(pf1.config.sizeStealthMods)
+    };
+  }
+
+  let is10x = true;
+  let useFractional = true;
+  try {
+    is10x = game.settings.get(MODULE_ID, "enable10xGranularity");
+    useFractional = game.settings.get(MODULE_ID, "enableFractionalProgression");
+  } catch (e) {
+    // Fallback to defaults if called before settings are readable
+  }
+
+  if (is10x) {
+    pf1.config.classSkillBonus = 30;
+    pf1.config.nonProficiencyPenalty = -40;
+    pf1.config.iterativeExtraAttacks = "min(3, ceil(@bab / 50) - 1)";
+    pf1.config.iterativeAttackModifier = "@attackCount * -50";
+    if (pf1.config.naturalAttacks?.secondary) {
+      safeSet(pf1.config.naturalAttacks.secondary, "penalty", "-50");
+    }
+    if (pf1.config.extraAttacks?.flurry) {
+      safeSet(pf1.config.extraAttacks.flurry, "bonus", "-(@attackSetCount * 50)");
+      safeSet(pf1.config.extraAttacks.flurry, "modToAll", "-(@fullAttack * 20)");
+    }
+
+    // Class BAB progression (natively feeds ClassModel.babBase, _bab change, CMB, CMD, attacks)
+    if (pf1.config.classBABFormulas) {
+      if (useFractional) {
+        safeSet(pf1.config.classBABFormulas, "low", "@hitDice * 5");
+        safeSet(pf1.config.classBABFormulas, "med", "@hitDice * 7.5");
+        safeSet(pf1.config.classBABFormulas, "high", "@hitDice * 10");
+      } else {
+        safeSet(pf1.config.classBABFormulas, "low", "floor(@hitDice * 0.5) * 10");
+        safeSet(pf1.config.classBABFormulas, "med", "floor(@hitDice * 0.75) * 10");
+        safeSet(pf1.config.classBABFormulas, "high", "@hitDice * 10");
+      }
+    }
+    if (pf1.config.classFractionalBABFormulas) {
+      safeSet(pf1.config.classFractionalBABFormulas, "low", "@hitDice * 5");
+      safeSet(pf1.config.classFractionalBABFormulas, "med", "@hitDice * 7.5");
+      safeSet(pf1.config.classFractionalBABFormulas, "high", "@hitDice * 10");
+    }
+
+    // Class Saving Throw progression (10x scaled natively in ClassModel)
+    if (pf1.config.classSavingThrowFormulas) {
+      for (const clsType of ["base", "npc", "racial"]) {
+        if (pf1.config.classSavingThrowFormulas[clsType]) {
+          safeSet(pf1.config.classSavingThrowFormulas[clsType], "low", "floor(@hitDice / 3) * 10");
+          safeSet(pf1.config.classSavingThrowFormulas[clsType], "high", "20 + floor(@hitDice / 2) * 10");
+        }
+      }
+      if (pf1.config.classSavingThrowFormulas.prestige) {
+        safeSet(pf1.config.classSavingThrowFormulas.prestige, "low", "floor((1 + @hitDice) / 3) * 10");
+        safeSet(pf1.config.classSavingThrowFormulas.prestige, "high", "floor((1 + @hitDice) / 2) * 10");
+      }
+    }
+    if (pf1.config.classFractionalSavingThrowFormulas) {
+      safeSet(pf1.config.classFractionalSavingThrowFormulas, "goodSaveBonus", "20");
+      for (const clsType of ["base", "prestige", "npc", "racial"]) {
+        if (pf1.config.classFractionalSavingThrowFormulas[clsType]) {
+          safeSet(pf1.config.classFractionalSavingThrowFormulas[clsType], "low", "@hitDice * 10 / 3");
+          safeSet(pf1.config.classFractionalSavingThrowFormulas[clsType], "high", "@hitDice * 5");
+        }
+      }
+    }
+
+    // Size Modifiers (10x scaled natively for AC, Attacks, CMB, CMD, Fly, Stealth)
+    for (const key of ["sizeMods", "sizeSpecialMods", "sizeFlyMods", "sizeStealthMods"]) {
+      if (pf1.config[key] && _vanillaPf1Config[key]) {
+        for (const [sz, val] of Object.entries(_vanillaPf1Config[key])) {
+          safeSet(pf1.config[key], sz, val * 10);
+        }
+      }
+    }
+  } else {
+    pf1.config.classSkillBonus = _vanillaPf1Config.classSkillBonus;
+    pf1.config.nonProficiencyPenalty = _vanillaPf1Config.nonProficiencyPenalty;
+    pf1.config.iterativeExtraAttacks = _vanillaPf1Config.iterativeExtraAttacks;
+    pf1.config.iterativeAttackModifier = _vanillaPf1Config.iterativeAttackModifier;
+    if (pf1.config.naturalAttacks?.secondary) {
+      safeSet(pf1.config.naturalAttacks.secondary, "penalty", _vanillaPf1Config.naturalSecondaryPenalty);
+    }
+    if (pf1.config.extraAttacks?.flurry) {
+      safeSet(pf1.config.extraAttacks.flurry, "bonus", _vanillaPf1Config.flurryBonus);
+      safeSet(pf1.config.extraAttacks.flurry, "modToAll", _vanillaPf1Config.flurryModToAll);
+    }
+    for (const key of [
+      "classBABFormulas",
+      "classFractionalBABFormulas",
+      "classSavingThrowFormulas",
+      "classFractionalSavingThrowFormulas",
+      "sizeMods",
+      "sizeSpecialMods",
+      "sizeFlyMods",
+      "sizeStealthMods"
+    ]) {
+      if (pf1.config[key] && _vanillaPf1Config[key]) {
+        _assignConfigMap(pf1.config[key], foundry.utils.deepClone(_vanillaPf1Config[key]));
+      }
+    }
+  }
+
+  if (resetActors && game.actors?.contents) {
+    for (const actor of game.actors.contents) {
+      try {
+        actor.reset();
+      } catch (e) {
+        console.warn(`D200 Master | Failed to reset actor ${actor.name}:`, e);
+      }
+    }
+  }
+}
+
 // ─── INIT: CONFIG, SETTINGS & STYLES ───────────────────────────────────────
 
 Hooks.once("init", () => {
@@ -109,7 +261,10 @@ Hooks.once("init", () => {
     config: true,
     type: Boolean,
     default: true,
-    onChange: () => apply10xConditionRegistry()
+    onChange: () => {
+      apply10xConfig({ resetActors: true });
+      apply10xConditionRegistry();
+    }
   });
 
   game.settings.register(MODULE_ID, "enableFractionalProgression", {
@@ -118,7 +273,8 @@ Hooks.once("init", () => {
     scope: "world",
     config: true,
     type: Boolean,
-    default: true
+    default: true,
+    onChange: () => apply10xConfig({ resetActors: true })
   });
 
   game.settings.register(MODULE_ID, "scaleSmallBuffs", {
@@ -138,10 +294,7 @@ Hooks.once("init", () => {
     default: {}
   });
 
-  if (pf1.config) {
-    pf1.config.classSkillBonus = 30;
-    pf1.config.nonProficiencyPenalty = -40;
-  }
+  apply10xConfig();
 
   // Inject Chat Card & Anti-Tamper CSS
   const aerisStyles = document.createElement("style");
@@ -270,10 +423,7 @@ Hooks.once("ready", () => {
     ui.notifications.error("PF1e D200 Master requires the 'libWrapper' module to be enabled!");
   }
 
-  if (game.settings.get(MODULE_ID, "enable10xGranularity") && pf1.config) {
-    pf1.config.classSkillBonus = 30;
-    pf1.config.nonProficiencyPenalty = -40;
-  }
+  apply10xConfig();
 
   game.aeris = game.aeris || {};
   game.aeris.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
@@ -304,7 +454,7 @@ Hooks.once("ready", () => {
 Hooks.once("init", () => {
   if (typeof libWrapper === "undefined") return;
 
-  const EXCLUDE_TAG_REGEX = /\b(str|dex|con|int|wis|cha|strength|dexterity|constitution|intelligence|wisdom|charisma|bab|base attack bonus|ranks|rank|skill ranks|acp|armor check penalty|nomulti|nm|nomulti:sheet|nosheet|nmsheet|nms|nomulti:card|nocard|nmcard|nmc|sc|scaled|_pf1arscaled)\b/i;
+  const EXCLUDE_TAG_REGEX = /\b(str|dex|con|int|wis|cha|strength|dexterity|constitution|intelligence|wisdom|charisma|bab|base attack bonus|base|good save|size|iterative|secondary|proficiency|enhancement|armor|shield|natural|ranks|rank|skill ranks|acp|armor check penalty|nomulti|nm|nomulti:sheet|nosheet|nmsheet|nms|nomulti:card|nocard|nmcard|nmc|sc|scaled|_pf1arscaled)\b/i;
 
   // 1. Roll Evaluation Hook (d200 scaling, Ghost-Crit & Fumble protection)
   libWrapper.register(MODULE_ID, "Roll.prototype._evaluate", async function (wrapped, ...args) {
@@ -453,6 +603,10 @@ Hooks.once("init", () => {
       if (this.system?.armor) {
         if (this._source?.system?.armor?.value !== undefined) safeSet(this.system.armor, "value", Number(this._source.system.armor.value) * 10);
         if (this._source?.system?.armor?.acp !== undefined) safeSet(this.system.armor, "acp", Number(this._source.system.armor.acp) * 10);
+        if (this._source?.system?.armor?.dex != null) {
+          const d = Number(this._source.system.armor.dex);
+          if (!isNaN(d) && Math.abs(d) < 10) safeSet(this.system.armor, "dex", d * 10);
+        }
       }
       if (this.system?.enh !== undefined && this._source?.system?.enh !== undefined) {
         safeSet(this.system, "enh", Number(this._source.system.enh) * 10);
@@ -582,32 +736,18 @@ Hooks.once("init", () => {
       });
     }
 
+    if (this.system.attributes?.cmd) {
+      if (this.system.attributes.cmd.total !== undefined) {
+        safeSet(this.system.attributes.cmd, "total", this.system.attributes.cmd.total + 90);
+      }
+      if (this.system.attributes.cmd.flatFootedTotal !== undefined) {
+        safeSet(this.system.attributes.cmd, "flatFootedTotal", this.system.attributes.cmd.flatFootedTotal + 90);
+      }
+    }
+
     if (this.system.attributes?.maxDexBonus != null) {
       const mdb = Number(this.system.attributes.maxDexBonus);
       if (!isNaN(mdb) && Math.abs(mdb) < 10) safeSet(this.system.attributes, "maxDexBonus", mdb * 10);
-    }
-
-    // BAB Calculation (synced to both total & value if writable)
-    let finalBab = null;
-    if (game.settings.get(MODULE_ID, "enableFractionalProgression")) {
-      let granularBab = 0;
-      for (const item of this.items) {
-        if (item.type === "class") {
-          const lvl = item.system.level || 0;
-          const btype = item.system.bab;
-          if (btype === "high") granularBab += lvl * 10;
-          else if (btype === "medium") granularBab += lvl * 7.5;
-          else if (btype === "low") granularBab += lvl * 5;
-        }
-      }
-      finalBab = Math.floor(granularBab);
-    } else if (this.system.attributes?.bab?.total !== undefined) {
-      finalBab = this.system.attributes.bab.total * 10;
-    }
-
-    if (finalBab !== null && this.system.attributes?.bab) {
-      safeSet(this.system.attributes.bab, "total", finalBab);
-      if (this.system.attributes.bab.value !== undefined) safeSet(this.system.attributes.bab, "value", finalBab);
     }
 
     if (this.system.attributes?.encumbrance && this.system.abilities?.str?.total) {

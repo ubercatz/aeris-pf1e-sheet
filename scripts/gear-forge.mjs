@@ -30,6 +30,13 @@ function getActionsList(actions) {
   return Array.isArray(actions) ? actions : Object.values(actions);
 }
 
+function getItemPrice(item) {
+  const p = item?.system?.price;
+  if (typeof p === "number") return p;
+  if (p && typeof p === "object") return Number(p.value ?? p.total ?? 0) || 0;
+  return Number(p) || 0;
+}
+
 export class GranularForgeApp extends ApplicationV2 {
   constructor(options = {}) {
     super(options);
@@ -264,7 +271,7 @@ export class GranularForgeApp extends ApplicationV2 {
       <div class="gear-row ${data.selectedItem?._id === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection}" style="display:flex;align-items:center;padding:5px;cursor:pointer;border-bottom:1px solid rgba(0,0,0,0.08);background:${data.selectedItem?._id === i._id ? "rgba(0,150,255,0.15)" : "transparent"}">
         <img src="${i.img || "icons/svg/item-bag.svg"}" width="28" height="28" style="margin-right:6px;border-radius:4px;" />
         <span style="font-size:0.85em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">${i.name}</span>
-        <span style="font-size:0.75em;color:#777;">${i.system?.price || 0} GP</span>
+        <span style="font-size:0.75em;color:#777;">${getItemPrice(i)} GP</span>
       </div>
     `).join("");
 

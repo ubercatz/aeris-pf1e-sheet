@@ -30,6 +30,24 @@ function getActionsList(actions) {
   return Array.isArray(actions) ? actions : Object.values(actions);
 }
 
+function getItemPrice(item) {
+  const p = item?.system?.price;
+  if (typeof p === "number") return p;
+  if (p && typeof p === "object") return Number(p.value ?? p.total ?? 0) || 0;
+  return Number(p) || 0;
+}
+
+const CRAFTABLE_ITEM_TYPES = new Set([
+  "weapon",
+  "equipment",
+  "consumable",
+  "loot",
+  "ammo",
+  "armor",
+  "shield",
+  "container"
+]);
+
 function getSafeSetting(key, fallback) {
   try {
     return game.settings.get(MODULE_ID, key) || fallback;
@@ -497,7 +515,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       } else if (disciplineType === "armor") {
         targetPacks = allItemPacks.filter(p => p.collection.includes("armor") || p.metadata.label.toLowerCase().includes("armor"));
       } else {
-        targetPacks = allItemPacks;
+        targetPacks = allItemPacks.filter(p => {
+          const hay = `${p.collection} ${p.metadata.label}`.toLowerCase();
+          return /(weapon|armor|shield|equipment|item|consumable|loot|gear|alchemy|poison|ammo)/i.test(hay)
+            && !/(race|feat|spell|class|buff|template|trait|skill)/i.test(hay);
+        });
+        if (targetPacks.length === 0) targetPacks = allItemPacks;
       }
     }
 
@@ -520,6 +543,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   _filterItemByDiscipline(item, disciplineType) {
     const type = item.type;
+    if (!CRAFTABLE_ITEM_TYPES.has(type)) return false;
     const subType = (item.system?.subType || item.system?.weaponSubtype || "").toLowerCase();
     const eqType = (item.system?.equipmentType || "").toLowerCase();
     const wpnGroup = toArray(item.system?.weaponGroups).map(g => String(g).toLowerCase());
@@ -662,8 +686,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     if (this.recipeSortBy === "name_asc") combinedItems.sort((a, b) => a.name.localeCompare(b.name));
     else if (this.recipeSortBy === "dc_asc") combinedItems.sort((a, b) => (a.computedDc || 150) - (b.computedDc || 150));
     else if (this.recipeSortBy === "dc_desc") combinedItems.sort((a, b) => (b.computedDc || 150) - (a.computedDc || 150));
-    else if (this.recipeSortBy === "price_asc") combinedItems.sort((a, b) => (a.system?.price || 0) - (b.system?.price || 0));
-    else if (this.recipeSortBy === "price_desc") combinedItems.sort((a, b) => (b.system?.price || 0) - (a.system?.price || 0));
+    else if (this.recipeSortBy === "price_asc") combinedItems.sort((a, b) => getItemPrice(a) - getItemPrice(b));
+    else if (this.recipeSortBy === "price_desc") combinedItems.sort((a, b) => getItemPrice(b) - getItemPrice(a));
 
     const validMaterials = this._getValidMaterialsForItem(this.selectedBaseItem);
     if (!validMaterials[this.selectedMaterial]) {
@@ -812,7 +836,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" style="border-radius:3px;" />
         <div style="flex:1; overflow:hidden;">
           <strong style="font-size:0.85em; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${i.name}</strong>
-          <span style="font-size:0.75em; color:#777;">DC ${i.computedDc || 150} | Val: ${i.system?.price || 0} GP</span>
+          <span style="font-size:0.75em; color:#555;">DC ${i.computedDc || 150} | Val: ${getItemPrice(i)} GP</span>
         </div>
       </div>
     `).join("");

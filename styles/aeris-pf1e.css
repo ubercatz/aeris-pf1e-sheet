@@ -10,3 +10,24 @@
     text-shadow: 0 0 4px rgba(170, 2, 0, 0.3) !important;
     border-color: #aa0200 !important; /* Optional: Tints the box border too! */
 }
+
+/* Ensure crisp dark text inside light-surface panels on Foundry v14 dark themes */
+.aeris-workshop-app [style*="background:#fff"],
+.aeris-workshop-app [style*="background: #fff"],
+.aeris-workshop-app [style*="background:#f1f2f6"],
+.aeris-workshop-app [style*="background: #f1f2f6"],
+.aeris-gear-gen-app [style*="background:#fff"],
+.aeris-gear-gen-app [style*="background: #fff"],
+.aeris-gear-gen-app [style*="background:#f1f2f6"],
+.aeris-gear-gen-app [style*="background: #f1f2f6"] {
+    color: #191813;
+}
+
+.aeris-workshop-app [style*="background:#fff"] input,
+.aeris-workshop-app [style*="background: #fff"] input,
+.aeris-gear-gen-app [style*="background:#fff"] input,
+.aeris-gear-gen-app [style*="background: #fff"] input {
+    color: #191813;
+    background: #f8f9fa;
+    border: 1px solid #adb5bd;
+}
