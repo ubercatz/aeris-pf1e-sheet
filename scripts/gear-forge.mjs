@@ -1431,11 +1431,15 @@ export class GranularForgeApp extends ApplicationV2 {
 
         const hardRoll = rollStat("Hardness", "durability");
         const hpRoll = rollStat("Hit Points", "durability");
-        const bHard = (typeof newItemData.system.hardness === "object" ? newItemData.system.hardness.value : newItemData.system.hardness) || 0;
-        const bHp = (newItemData.system.hp?.base ?? newItemData.system.hp?.max ?? 0);
-        newItemData.system.hardness = Math.max(0, Math.round((bHard * 10 + mat.hardnessMod) * hardRoll.mult));
-        const fHp = Math.max(1, Math.round((bHp * 10 * mat.hpMult) * hpRoll.mult));
-        newItemData.system.hp = { base: fHp, max: fHp, value: fHp };
+        const rawSrc = baseDoc._source?.system || newItemData.system;
+        const already10x = baseDoc.flags?.[MODULE_ID]?.is10xScaled === true;
+        const rawHardVal = (typeof rawSrc.hardness === "object" ? rawSrc.hardness?.value : rawSrc.hardness) ?? 0;
+        const rawHpVal = rawSrc.hp?.base ?? rawSrc.hp?.max ?? 0;
+        const bHard = already10x ? rawHardVal : rawHardVal * 10;
+        const bHp = already10x ? rawHpVal : rawHpVal * 10;
+        newItemData.system.hardness = Math.max(0, Math.round((bHard + mat.hardnessMod) * hardRoll.mult));
+        const fHp = Math.max(1, Math.round((bHp * mat.hpMult) * hpRoll.mult));
+        newItemData.system.hp = { base: fHp, offset: 0 };
 
         if (mat.name !== "Base" && mat.name !== "Steel") {
           identifiedTraits.push(`<strong>Material (${mat.name}):</strong> Hardness ${newItemData.system.hardness}, HP ${newItemData.system.hp.max}. ${mat.desc || ""}`);
@@ -1680,15 +1684,19 @@ export class GranularForgeApp extends ApplicationV2 {
       const hpRoll = rollStat("Hit Points", "durability");
       logOutput += `<div style="padding-bottom: 2px;"><strong>Hardness / HP:</strong> <span style="float:right;">${((hardRoll.mult - 1) * 100).toFixed(2)}% / ${((hpRoll.mult - 1) * 100).toFixed(2)}%</span></div>`;
 
-      let baseHardness = 0;
-      if (newItemData.system.hardness) {
-        baseHardness = typeof newItemData.system.hardness === "object" ? newItemData.system.hardness.value : newItemData.system.hardness;
+      const rawSrc = this.selectedBaseItem._source?.system || newItemData.system;
+      const already10x = this.selectedBaseItem.flags?.[MODULE_ID]?.is10xScaled === true;
+      let rawHardness = 0;
+      if (rawSrc.hardness !== undefined && rawSrc.hardness !== null) {
+        rawHardness = typeof rawSrc.hardness === "object" ? rawSrc.hardness.value : rawSrc.hardness;
       }
-      const baseHp = (newItemData.system.hp?.base ?? newItemData.system.hp?.max ?? 0);
-      newItemData.system.hardness = Math.max(0, Math.round((baseHardness * 10 + mat.hardnessMod) * hardRoll.mult));
+      const rawHp = rawSrc.hp?.base ?? rawSrc.hp?.max ?? 0;
+      const scaledBaseHard = already10x ? rawHardness : rawHardness * 10;
+      const scaledBaseHp = already10x ? rawHp : rawHp * 10;
+      newItemData.system.hardness = Math.max(0, Math.round((scaledBaseHard + mat.hardnessMod) * hardRoll.mult));
 
-      const finalHp = Math.max(1, Math.round((baseHp * 10 * mat.hpMult) * hpRoll.mult));
-      newItemData.system.hp = { base: finalHp, max: finalHp, value: finalHp };
+      const finalHp = Math.max(1, Math.round((scaledBaseHp * mat.hpMult) * hpRoll.mult));
+      newItemData.system.hp = { base: finalHp, offset: 0 };
 
       if (mat.name !== "Base" && mat.name !== "Steel") {
         identifiedTraits.push(`<strong>Material (${mat.name}):</strong> Hardness ${newItemData.system.hardness}, HP ${newItemData.system.hp.max}. ${mat.desc || ""}`);
@@ -1869,6 +1877,9 @@ export class GranularForgeApp extends ApplicationV2 {
       }
 
       const matTitle = mat.name !== "Base" ? `${mat.name} ` : "";
+      const cleanBaseTitle = String(this.selectedBaseItem.name || "")
+        .replace(/^(Catastrophic|Ruined|Flawed|Worn|Serviceable|Tempered|Honed|Superior|Mastercraft|Masterwork Paragon)\s+/i, "")
+        .trim();
       let finalName = "";
 
       if (this.useShortCompoundNames && this.selectedProperties.size > 0) {
@@ -1877,10 +1888,10 @@ export class GranularForgeApp extends ApplicationV2 {
         const levelKey = `${this.magicLevel}_${multiKey}`;
 
         if (COMPOUND_FUSIONS[levelKey]) {
-          finalName = `${prefix} ${matTitle}${COMPOUND_FUSIONS[levelKey]} ${this.selectedBaseItem.name}`.trim();
+          finalName = `${prefix} ${matTitle}${COMPOUND_FUSIONS[levelKey]} ${cleanBaseTitle}`.trim();
         } else if (COMPOUND_FUSIONS[multiKey]) {
           const eSuf = enhSuffix ? ` ${enhSuffix}` : "";
-          finalName = `${prefix} ${matTitle}${COMPOUND_FUSIONS[multiKey]} ${this.selectedBaseItem.name}${eSuf}`.trim();
+          finalName = `${prefix} ${matTitle}${COMPOUND_FUSIONS[multiKey]} ${cleanBaseTitle}${eSuf}`.trim();
         }
       }
 
@@ -1888,7 +1899,7 @@ export class GranularForgeApp extends ApplicationV2 {
         const pPre = propPrefixes.length ? `${propPrefixes.join(" ")} ` : "";
         const pSuf = propSuffixes.length ? ` ${propSuffixes.join(" ")}` : "";
         const eSuf = enhSuffix ? ` ${enhSuffix}` : "";
-        finalName = `${prefix} ${matTitle}${pPre}${this.selectedBaseItem.name}${pSuf}${eSuf}`.trim();
+        finalName = `${prefix} ${matTitle}${pPre}${cleanBaseTitle}${pSuf}${eSuf}`.trim();
       }
 
       newItemData.name = finalName;

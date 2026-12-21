@@ -3,6 +3,12 @@ import { CompendiumCache } from "./compendium-cache.mjs";
 import { GranularForgeApp } from "./gear-forge.mjs";
 import { MonsterKnowledgeEngine } from "./monster-knowledge.mjs";
 import { AerisFloatingHud } from "./hud.mjs";
+import { injectActorSheetCraftButtons } from "./sheet-craft-buttons.mjs";
+import {
+  ensureArtisanToolsCompendium,
+  checkCraftingStationProximity,
+  tagSelectedPlaceableAsStation
+} from "./artisan-tools-registry.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 
@@ -295,6 +301,33 @@ Hooks.once("init", () => {
     default: {}
   });
 
+  game.settings.register(MODULE_ID, "requireTradeTools", {
+    name: "Workshop: Require Artisan Trade Tools",
+    hint: "When enabled, characters must carry the appropriate trade tools (Standard, Masterwork +20, or Runeforged +50) to craft in that discipline.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: true
+  });
+
+  game.settings.register(MODULE_ID, "requireCraftingStation", {
+    name: "Workshop: Require Nearby Workbench / Station / Region",
+    hint: "When enabled (OFF by default), players can only craft when within range of a matching workbench token, tile, or scene region.",
+    scope: "world",
+    config: true,
+    type: Boolean,
+    default: false
+  });
+
+  game.settings.register(MODULE_ID, "craftingStationRange", {
+    name: "Workshop: Workbench Proximity Range (ft)",
+    hint: "Maximum distance in feet from a matching workbench token or tile when station proximity is enabled.",
+    scope: "world",
+    config: true,
+    type: Number,
+    default: 15
+  });
+
   apply10xConfig();
 
   // Ensure Cloudflare/browsers never serve a stale cached aeris-pf1e.css
@@ -425,6 +458,10 @@ Hooks.on("renderItemSheet", _injectItemSheet10xControls);
 Hooks.on("renderItemSheetV2", _injectItemSheet10xControls);
 Hooks.on("renderItemSheetPF", _injectItemSheet10xControls);
 
+Hooks.on("renderActorSheet", injectActorSheetCraftButtons);
+Hooks.on("renderActorSheetV2", injectActorSheetCraftButtons);
+Hooks.on("renderActorSheetPF", injectActorSheetCraftButtons);
+
 // ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
 
 Hooks.once("ready", () => {
@@ -442,6 +479,9 @@ Hooks.once("ready", () => {
   game.aeris.identifyMonster = (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token);
   game.aeris.GranularForgeApp = GranularForgeApp;
   game.aeris.openForge = () => new GranularForgeApp().render({ force: true });
+  game.aeris.checkCraftingStationProximity = checkCraftingStationProximity;
+  game.aeris.tagSelectedPlaceableAsStation = tagSelectedPlaceableAsStation;
+  game.aeris.openArtisanToolsCompendium = () => ensureArtisanToolsCompendium({ openAfter: true, notify: true });
 
   AerisFloatingHud.init();
   game.aeris.hud = AerisFloatingHud;
@@ -449,6 +489,13 @@ Hooks.once("ready", () => {
 
   apply10xConditionRegistry();
   CompendiumCache.schedulePrewarm();
+
+  // Auto-seed the persistent Artisan Tools world compendium for GMs on first load
+  if (game.user.isGM) {
+    setTimeout(() => {
+      ensureArtisanToolsCompendium({ openAfter: false, notify: false }).catch(() => {});
+    }, 1500);
+  }
 
   const moduleObj = game.modules.get(MODULE_ID);
   if (moduleObj) {

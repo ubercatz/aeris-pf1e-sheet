@@ -5,6 +5,13 @@
 
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
 import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
+import {
+  WORKBENCH_STATION_RULES,
+  evaluateActorTradeTool,
+  checkCraftingStationProximity,
+  tagSelectedPlaceableAsStation,
+  ensureArtisanToolsCompendium
+} from "./artisan-tools-registry.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -124,7 +131,7 @@ export const SMART_DISCIPLINE_CATEGORIES = {
   }
 };
 
-function resolveSmartDisciplineType(name, identifier = "") {
+export function resolveSmartDisciplineType(name, identifier = "") {
   const hay = `${name || ""} ${identifier || ""}`.toLowerCase();
   const shortKeyMap = {
     cw: "weapon",
@@ -243,16 +250,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       : "⚒️ Artisan's Workbench & Crafting Forge";
   }
 
-  _getActorBuffModifiers() {
+  _getActorBuffModifiers(tradeType = null) {
     const flags = this.actor.flags?.[MODULE_ID] || {};
     const checkBonus = Number(flags.craftingCheckBonus || 0);
     const speedMultiplier = Number(flags.craftingSpeedMult || 1.0);
     const facilityBonus = Number(flags.facilityCheckBonus || 0);
     const facilitySpeed = Number(flags.facilitySpeedMult || 1.0);
 
+    let toolCheckBonus = 0;
+    let toolSpeedMult = 1.0;
+    if (tradeType) {
+      const tInfo = evaluateActorTradeTool(this.actor, tradeType);
+      toolCheckBonus = tInfo.checkBonus || 0;
+      toolSpeedMult = tInfo.speedMult || 1.0;
+    }
+
     return {
-      totalCheckMod: checkBonus + facilityBonus,
-      totalSpeedMult: Math.max(0.1, speedMultiplier * facilitySpeed)
+      totalCheckMod: checkBonus + facilityBonus + toolCheckBonus,
+      totalSpeedMult: Number(Math.max(0.1, speedMultiplier * facilitySpeed * toolSpeedMult).toFixed(2)),
+      toolCheckBonus,
+      toolSpeedMult
     };
   }
 
@@ -858,11 +875,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   async _prepareContext() {
     const rawProjects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
     const disciplines = this._getAvailableCraftDisciplines();
+    if (!this.selectedDiscipline && disciplines.length > 0) {
+      this.selectedDiscipline = disciplines[0].key;
+    } else if (this.selectedDiscipline && !disciplines.some(d => d.key === this.selectedDiscipline)) {
+      const match = disciplines.find(d => d.subKey === this.selectedDiscipline || d.type === this.selectedDiscipline);
+      this.selectedDiscipline = match ? match.key : (disciplines[0]?.key || "general");
+    }
+    const currentDiscipline = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
+
     const magicPrereqs = this._checkMagicCraftPrerequisites();
     const limitBreakInfo = this._getLimitBreakAvailability();
-    const buffInfo = this._getActorBuffModifiers();
+    const buffInfo = this._getActorBuffModifiers(this.activeTab === "magic" ? "magic" : currentDiscipline.type);
     const suppliesGrid = this._getInventorySuppliesGrid();
     const gmConfig = getSafeSetting("workshopGmConfig", {});
+    const requireTradeTools = getSafeSetting("requireTradeTools", true) !== false;
+    const toolInfo = evaluateActorTradeTool(this.actor, currentDiscipline.type);
+    const stationInfo = checkCraftingStationProximity(this.actor, currentDiscipline.type);
+    const magicToolInfo = evaluateActorTradeTool(this.actor, "magic");
+    const magicStationInfo = checkCraftingStationProximity(this.actor, "magic");
 
     const magicBaseDc = gmConfig.magicBaseDc ?? 220;
     const magicLinear = gmConfig.magicLinear ?? 15;
@@ -874,14 +904,6 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const enable8Hour = gmConfig.enable8HourShift !== false;
     const enableWeekly = gmConfig.enableWeeklyShift !== false;
 
-    if (!this.selectedDiscipline && disciplines.length > 0) {
-      this.selectedDiscipline = disciplines[0].key;
-    } else if (this.selectedDiscipline && !disciplines.some(d => d.key === this.selectedDiscipline)) {
-      const match = disciplines.find(d => d.subKey === this.selectedDiscipline || d.type === this.selectedDiscipline);
-      this.selectedDiscipline = match ? match.key : (disciplines[0]?.key || "general");
-    }
-
-    const currentDiscipline = disciplines.find(d => d.key === this.selectedDiscipline) || disciplines[0];
     let combinedItems = [];
     if (this.activeTab === "bench") {
       this.compendiumItems = await this._loadCompendiumItemsForDiscipline(currentDiscipline.type);
@@ -991,6 +1013,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       applyLimitBreak: this.applyLimitBreak,
       suppliesGrid,
       baseItemMetrics,
+      requireTradeTools,
+      toolInfo,
+      stationInfo,
+      magicToolInfo,
+      magicStationInfo,
       enable1Hour,
       enable4Hour,
       enable8Hour,
@@ -1330,6 +1357,29 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 ` : ""}
 
                 <div>
+                  <label class="aeris-field-label">Required Artisan Tool & Station</label>
+                  <div class="aeris-req-list">
+                    ${data.toolInfo?.required ? `
+                      <div class="aeris-req-row ${data.toolInfo.satisfied || !data.requireTradeTools ? "ok" : "missing"}">
+                        <span>${data.toolInfo.satisfied ? "✔️" : (data.requireTradeTools ? "❌" : "⚠️")} ${data.toolInfo.satisfied ? data.toolInfo.matchedItem.name : `${data.toolInfo.toolName} (${data.requireTradeTools ? "Required" : "Optional"})`}</span>
+                        <span>${data.toolInfo.tier === "magic" ? "Runeforged (+50 / 1.25×)" : data.toolInfo.tier === "masterwork" ? "Masterwork (+20)" : data.toolInfo.satisfied ? "Standard" : "Missing"}</span>
+                      </div>
+                    ` : `
+                      <div class="aeris-req-row ok">
+                        <span>✔️ General Crafting (No Specialized Tool Required)</span>
+                        <span>Ready</span>
+                      </div>
+                    `}
+                    ${data.stationInfo?.enforced ? `
+                      <div class="aeris-req-row ${data.stationInfo.allowed ? "ok" : "missing"}">
+                        <span>${data.stationInfo.allowed ? "✔️" : "❌"} Workbench: ${data.stationInfo.allowed ? data.stationInfo.matchedStation : `${data.stationInfo.requiredLabel} (${data.stationInfo.maxFeet} ft)`}</span>
+                        <span>${data.stationInfo.allowed ? "In Range" : "Out of Range"}</span>
+                      </div>
+                    ` : ""}
+                  </div>
+                </div>
+
+                <div>
                   <label class="aeris-field-label">Required Inventory Materials</label>
                   <div class="aeris-req-list">
                     ${data.ingredientsInfo.list.map(ing => `
@@ -1351,13 +1401,28 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 <div class="aeris-callout">
                   <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.baseItemMetrics.isSimple ? "Simple" : data.baseItemMetrics.isExotic ? "Exotic" : "Martial"}) + Pacing (+${data.acceleratedDcBonus}) = <strong style="color:var(--aeris-accent-strong);">Total DC ${data.selectedBaseItem.isRefiningRecipe ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
                   <div><strong>Min Variance Rolls:</strong> 5 Distinct Facet Rolls Guaranteed</div>
-                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check · ${data.buffInfo.totalSpeedMult}× Speed Multiplier</div>
+                  <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check${data.buffInfo.toolCheckBonus ? ` (incl. +${data.buffInfo.toolCheckBonus} Tool)` : ""} · ${data.buffInfo.totalSpeedMult}× Speed Multiplier</div>
                 </div>
               </div>
 
-              <button type="button" id="start-project-btn" class="aeris-btn-primary" ${!data.ingredientsInfo.allSatisfied ? "disabled" : ""} style="margin-top:auto;">
-                ${data.ingredientsInfo.allSatisfied ? "🔥 Consume Materials & Begin Project" : "⚠️ Missing Required Ingredients in Inventory"}
-              </button>
+              ${(() => {
+                const toolBlocked = !data.selectedBaseItem.isRefiningRecipe && data.requireTradeTools && data.toolInfo?.required && !data.toolInfo.satisfied;
+                const stationBlocked = data.stationInfo?.enforced && !data.stationInfo.allowed;
+                const matBlocked = !data.ingredientsInfo.allSatisfied;
+                const blocked = toolBlocked || stationBlocked || matBlocked;
+                const label = stationBlocked
+                  ? `⚠️ Must Be Near ${data.stationInfo.requiredLabel}`
+                  : toolBlocked
+                    ? `⚠️ Missing Tool: ${data.toolInfo.toolName}`
+                    : matBlocked
+                      ? "⚠️ Missing Required Ingredients in Inventory"
+                      : "🔥 Consume Materials & Begin Project";
+                return `
+                  <button type="button" id="start-project-btn" class="aeris-btn-primary" ${blocked ? "disabled" : ""} style="margin-top:auto;">
+                    ${label}
+                  </button>
+                `;
+              })()}
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a blueprint on the left to inspect required materials and DC.</div>'}
           </div>
         </div>
@@ -1436,13 +1501,28 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                   <div class="aeris-callout callout-magic">
                     <div><strong>DC Formula:</strong> Base ${data.magicBaseDc} + Linear (${data.magicLinear} × ${data.totalEquivalentBonus}) + Quad (${data.magicQuad} × ${Math.pow(data.totalEquivalentBonus, 2)}) ${data.isRushedMagic ? `+ Rush (${data.rushedPenalty})` : ""} = <strong style="color:var(--aeris-magic);">Total DC ${data.compoundingMagicDc}</strong></div>
                     <div><strong>Upgrade Cost:</strong> ${formatGp(totalGoldCost)} GP · <strong>Min Rolls:</strong> 5 Enchantment Shifts</div>
+                    ${data.magicToolInfo?.satisfied ? `<div><strong>Arcane Tool:</strong> ${data.magicToolInfo.matchedItem.name}${data.magicToolInfo.checkBonus ? ` (+${data.magicToolInfo.checkBonus} Check, ${data.magicToolInfo.speedMult}× Speed)` : ""}</div>` : ""}
+                    ${data.magicStationInfo?.enforced ? `<div style="color:${data.magicStationInfo.allowed ? "var(--aeris-success)" : "var(--aeris-danger)"}; font-weight:700;">${data.magicStationInfo.allowed ? `✔️ Station: ${data.magicStationInfo.matchedStation}` : `❌ Must be within ${data.magicStationInfo.maxFeet} ft of ${data.magicStationInfo.requiredLabel}`}</div>` : ""}
                     ${!isEnhAllowed ? `<div style="color:var(--aeris-danger); font-weight:700; margin-top:3px;">⚠️ Exceeds rank cap (+${data.magicPrereqs.maxAllowedBaseEnh} Enh / +${data.magicPrereqs.maxAllowedTotalTier} Tier allowed at ${data.magicPrereqs.effectiveRank} ranks).</div>` : ""}
                   </div>
                 </div>
 
-                <button type="button" id="start-magic-project-btn" class="aeris-btn-magic" ${(!data.magicReagentsInfo.allSatisfied || !isEnhAllowed) ? "disabled" : ""} style="margin-top:auto;">
-                  ${!isEnhAllowed ? "⚠️ Rank Too Low for This Tier" : data.magicReagentsInfo.allSatisfied ? "🔮 Infuse & Begin Magic Project" : "⚠️ Missing Required Catalysts or Residue"}
-                </button>
+                ${(() => {
+                  const magicStationBlocked = data.magicStationInfo?.enforced && !data.magicStationInfo.allowed;
+                  const disabled = !data.magicReagentsInfo.allSatisfied || !isEnhAllowed || magicStationBlocked;
+                  const lbl = magicStationBlocked
+                    ? `⚠️ Must Be Near ${data.magicStationInfo.requiredLabel}`
+                    : !isEnhAllowed
+                      ? "⚠️ Rank Too Low for This Tier"
+                      : data.magicReagentsInfo.allSatisfied
+                        ? "🔮 Infuse & Begin Magic Project"
+                        : "⚠️ Missing Required Catalysts or Residue";
+                  return `
+                    <button type="button" id="start-magic-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="margin-top:auto;">
+                      ${lbl}
+                    </button>
+                  `;
+                })()}
               ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select an item from your inventory on the left to configure enchantments.</div>'}
             </div>
           `}
@@ -1732,6 +1812,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       if (!this.selectedBaseItem) return;
 
       const isRefining = this.selectedBaseItem.isRefiningRecipe === true;
+      const disciplinesPre = this._getAvailableCraftDisciplines();
+      const currentDiscPre = disciplinesPre.find(d => d.key === this.selectedDiscipline) || disciplinesPre[0];
+
+      const stationCheck = checkCraftingStationProximity(this.actor, currentDiscPre.type);
+      if (!stationCheck.allowed) {
+        return ui.notifications.warn(`⚒️ ${stationCheck.reason}`);
+      }
+
+      const requireTools = getSafeSetting("requireTradeTools", true) !== false;
+      if (!isRefining && requireTools) {
+        const toolCheck = evaluateActorTradeTool(this.actor, currentDiscPre.type);
+        if (toolCheck.required && !toolCheck.satisfied) {
+          return ui.notifications.error(`Missing Required Trade Tool: ${toolCheck.toolName} (check the "PF1e D200 Master: Artisan Tools" compendium).`);
+        }
+      }
+
       const ingredientsInfo = this._calculateRequiredIngredients(this.selectedBaseItem, this.selectedMaterial, this.isMasterwork);
       if (!ingredientsInfo.allSatisfied) {
         return ui.notifications.error("You do not have all required ingredients in inventory!");
@@ -1841,6 +1937,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     root.querySelector("#start-magic-project-btn")?.addEventListener("click", async () => {
       if (!this.selectedMagicItem) return;
 
+      const magicStation = checkCraftingStationProximity(this.actor, "magic");
+      if (!magicStation.allowed) {
+        return ui.notifications.warn(`🔮 ${magicStation.reason}`);
+      }
+
       const curHp = this.selectedMagicItem.system?.hp?.value ?? this.selectedMagicItem.system?.hp?.max ?? 10;
       const maxHp = this.selectedMagicItem.system?.hp?.max ?? curHp;
       if (this.selectedMagicItem.system?.broken || curHp <= 0 || curHp < Math.ceil(maxHp * 0.25)) {
@@ -1888,7 +1989,17 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const baseItemBackup = this.selectedMagicItem.toObject();
       const baseItemDocId = this.selectedMagicItem.id;
-      baseItemBackup.system.hp = { value: curHp, max: maxHp, base: maxHp };
+      const oldEnhVal = Number(this.selectedMagicItem.system?.enh || 0);
+      const trueBaseHp = Number(
+        this.selectedMagicItem._source?.system?.hp?.base
+        ?? Math.max(10, maxHp - (oldEnhVal * 10))
+      );
+      baseItemBackup.system.hp = {
+        base: trueBaseHp,
+        offset: Math.min(0, curHp - maxHp),
+        value: curHp,
+        max: maxHp
+      };
       await this.selectedMagicItem.delete();
 
       const gmSettings = getSafeSetting("workshopGmConfig", { failMode: "strikes", fixedStrikes: 3 });
@@ -2047,36 +2158,39 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         let backlashLogText = `Failed Strike (-${(shiftProgress * 0.15).toFixed(1)} GP)`;
 
         if (proj.isMagic && proj.baseItemData?.system?.hp) {
+          const is10x = Boolean(getSafeSetting("enable10xGranularity", true));
+          const scale = is10x ? 10 : 1;
           const absMos = Math.abs(mos);
           let degreeLabel = "Minor Stress";
-          let baseDmg = 2 + Math.floor(Math.random() * 2);
+          let baseDmg = (2 + Math.floor(Math.random() * 2)) * scale;
 
           if (isNatFlaw || absMos > 100) {
             degreeLabel = "Catastrophic Backlash";
-            baseDmg = 12 + Math.floor(Math.random() * 6);
+            baseDmg = (12 + Math.floor(Math.random() * 6)) * scale;
           } else if (absMos > 50) {
             degreeLabel = "Severe Rupture";
-            baseDmg = 7 + Math.floor(Math.random() * 4);
+            baseDmg = (7 + Math.floor(Math.random() * 4)) * scale;
           } else if (absMos > 25) {
             degreeLabel = "Moderate Fracture";
-            baseDmg = 4 + Math.floor(Math.random() * 3);
+            baseDmg = (4 + Math.floor(Math.random() * 3)) * scale;
           }
 
           const baseSeverity = gmConfig.backlashSeverityMult ?? 1.0;
-          const rawBacklash = Math.max(1, Math.round(baseDmg * baseSeverity));
+          const rawBacklash = Math.max(scale, Math.round(baseDmg * baseSeverity));
 
           let absorbed = 0;
-          const itemHardness = (typeof proj.baseItemData.system.hardness === "object" ? proj.baseItemData.system.hardness.value : proj.baseItemData.system.hardness) || 10;
+          const itemHardness = (typeof proj.baseItemData.system.hardness === "object" ? proj.baseItemData.system.hardness.value : proj.baseItemData.system.hardness) || (10 * scale);
           if (gmConfig.hardnessSoakEnabled !== false) {
-            absorbed = Math.min(rawBacklash - 1, Math.floor(itemHardness / 10));
+            absorbed = Math.min(rawBacklash - scale, Math.floor(itemHardness / 2));
           }
 
           const netDmg = Math.max(1, rawBacklash - Math.max(0, absorbed));
 
-          let curHp = proj.baseItemData.system.hp.value ?? proj.baseItemData.system.hp.max ?? 10;
+          let curHp = proj.baseItemData.system.hp.value ?? proj.baseItemData.system.hp.max ?? (10 * scale);
           const maxHp = proj.baseItemData.system.hp.max ?? curHp;
           curHp = Math.max(0, curHp - netDmg);
           proj.baseItemData.system.hp.value = curHp;
+          proj.baseItemData.system.hp.offset = Math.min(0, curHp - maxHp);
 
           if (curHp <= 0 || curHp < Math.ceil(maxHp * 0.25)) {
             proj.baseItemData.system.broken = true;
@@ -2126,16 +2240,17 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               const restoredData = foundry.utils.deepClone(proj.baseItemData);
               const targetHp = (res.isBroken || (restoredData.system.hp?.value ?? 1) <= 0) ? 0 : (restoredData.system.hp?.value ?? 10);
               const targetMaxHp = restoredData.system.hp?.max ?? 10;
+              const preservedBase = restoredData.system.hp?.base ?? Math.max(10, targetMaxHp - ((Number(restoredData.system?.enh) || 0) * 10));
+              const hpOffset = Math.min(0, targetHp - targetMaxHp);
               const isBrokenCondition = targetHp <= 0 || targetHp < Math.ceil(targetMaxHp * 0.25);
 
-              restoredData.system.hp = { value: targetHp, max: targetMaxHp, base: targetMaxHp };
+              restoredData.system.hp = { base: preservedBase, offset: hpOffset };
               restoredData.system.broken = isBrokenCondition;
 
               const [restoredDoc] = await this.actor.createEmbeddedDocuments("Item", [restoredData]);
               if (restoredDoc) {
                 await restoredDoc.update({
-                  "system.hp.value": targetHp,
-                  "system.hp.max": targetMaxHp,
+                  "system.hp.offset": hpOffset,
                   "system.broken": isBrokenCondition
                 });
               }
@@ -2243,16 +2358,17 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           const restoredData = foundry.utils.deepClone(proj.baseItemData);
           const targetHp = restoredData.system.hp?.value ?? restoredData.system.hp?.max ?? 10;
           const targetMaxHp = restoredData.system.hp?.max ?? targetHp;
+          const preservedBase = restoredData.system.hp?.base ?? Math.max(10, targetMaxHp - ((Number(restoredData.system?.enh) || 0) * 10));
+          const hpOffset = Math.min(0, targetHp - targetMaxHp);
           const isBrokenCondition = targetHp <= 0 || targetHp < Math.ceil(targetMaxHp * 0.25);
 
-          restoredData.system.hp = { value: targetHp, max: targetMaxHp, base: targetMaxHp };
+          restoredData.system.hp = { base: preservedBase, offset: hpOffset };
           restoredData.system.broken = isBrokenCondition;
 
           const [restoredDoc] = await this.actor.createEmbeddedDocuments("Item", [restoredData]);
           if (restoredDoc) {
             await restoredDoc.update({
-              "system.hp.value": targetHp,
-              "system.hp.max": targetMaxHp,
+              "system.hp.offset": hpOffset,
               "system.broken": isBrokenCondition
             });
           }
@@ -2388,19 +2504,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       if (precEval.boonCount > 0) tagsList.push("Boon: Flawless Edge");
       if (precEval.flawCount > 0) tagsList.push("Flaw: Imbalanced Polish");
 
+      const alreadyScaled = itemData.flags?.[MODULE_ID]?.is10xScaled === true;
       const rawHardness = (typeof itemData.system.hardness === "object" ? itemData.system.hardness.value : itemData.system.hardness) || 10;
       let rawBaseHp = (itemData.system.hp?.base ?? itemData.system.hp?.max ?? 0);
 
-      if (isWeapon && rawBaseHp < 5) {
+      if (isWeapon && rawBaseHp < (alreadyScaled ? 20 : 2)) {
         const subType = (itemData.system.weaponSubtype || "").toLowerCase();
-        rawBaseHp = subType === "light" ? 5 : subType === "1h" ? 10 : 15;
+        rawBaseHp = (subType === "light" ? 2 : subType === "1h" ? 5 : 10) * (alreadyScaled ? 10 : 1);
       } else if (rawBaseHp === 0) {
-        rawBaseHp = 10;
+        rawBaseHp = alreadyScaled ? 50 : 5;
       }
 
-      itemData.system.hardness = Math.max(0, Math.round((rawHardness * 10 + mat.hardnessMod) * hardEval.mult));
-      const fHp = Math.max(1, Math.round((rawBaseHp * 10 * mat.hpMult) * hardEval.mult));
-      itemData.system.hp = { base: fHp, max: fHp, value: fHp };
+      const scaledHardBase = alreadyScaled ? rawHardness : rawHardness * 10;
+      const scaledHpBase = alreadyScaled ? rawBaseHp : rawBaseHp * 10;
+      itemData.system.hardness = Math.max(0, Math.round((scaledHardBase + mat.hardnessMod) * hardEval.mult));
+      const fHp = Math.max(1, Math.round((scaledHpBase * mat.hpMult) * hardEval.mult));
+      itemData.system.hp = { base: fHp, offset: 0 };
 
       tagsList.push(`Hardness: Tier ${hardEval.tier >= 0 ? `+${hardEval.tier || 1}` : hardEval.tier}`);
       tagsList.push(`Hit Points: Tier ${hardEval.tier >= 0 ? `+${hardEval.tier || 1}` : hardEval.tier}`);
@@ -2456,9 +2575,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         prefix = nameParts[0];
       }
 
-      const currentHp = proj.baseItemData.system?.hp?.value ?? itemData.system?.hp?.value ?? itemData.system?.hp?.max ?? 10;
+      const currentHp = proj.baseItemData.system?.hp?.value ?? itemData.system?.hp?.value ?? itemData.system?.hp?.max ?? 20;
       const maxHp = proj.baseItemData.system?.hp?.max ?? itemData.system?.hp?.max ?? currentHp;
-      itemData.system.hp = { value: currentHp, max: maxHp, base: maxHp };
+      const oldEnh = Number(proj.baseItemData.system?.enh || 0);
+      const preservedBaseHp = proj.baseItemData.system?.hp?.base ?? Math.max(10, maxHp - (oldEnh * 10));
+      const damageTaken = Math.min(0, currentHp - maxHp);
+      itemData.system.hp = { base: preservedBaseHp, offset: damageTaken };
       itemData.system.broken = currentHp <= 0 || currentHp < Math.ceil(maxHp * 0.25);
     }
 
@@ -2537,13 +2659,13 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     const [createdDoc] = await this.actor.createEmbeddedDocuments("Item", [itemData]);
     if (createdDoc) {
-      const finalHp = itemData.system.hp?.value ?? itemData.system.hp?.max ?? 10;
-      const finalMaxHp = itemData.system.hp?.max ?? finalHp;
-      const isBroken = finalHp <= 0 || finalHp < Math.ceil(finalMaxHp * 0.25);
+      const hpOffset = Number(itemData.system.hp?.offset || 0);
+      const docMaxHp = createdDoc.system?.hp?.max ?? itemData.system.hp?.base ?? 20;
+      const docCurHp = Math.max(0, docMaxHp + hpOffset);
+      const isBroken = docCurHp <= 0 || docCurHp < Math.ceil(docMaxHp * 0.25);
 
       await createdDoc.update({
-        "system.hp.value": finalHp,
-        "system.hp.max": finalMaxHp,
+        "system.hp.offset": hpOffset,
         "system.broken": isBroken
       });
     }
@@ -2704,6 +2826,38 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           </div>
 
           <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:6px;">Artisan Tools & Workbench Proximity</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="gm-require-tools" ${getSafeSetting("requireTradeTools", true) !== false ? "checked" : ""}> Require Trade Tools per Discipline
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" id="gm-require-station" ${getSafeSetting("requireCraftingStation", false) === true ? "checked" : ""}> Require Nearby Workbench / Region
+              </label>
+            </div>
+            <div style="display:grid; grid-template-columns: 0.7fr 1.3fr; gap:8px; align-items:end; margin-bottom:8px;">
+              <div>
+                <label class="aeris-field-label">Station Range (ft)</label>
+                <input type="number" id="gm-station-range" value="${getSafeSetting("craftingStationRange", 15)}" min="5" max="200">
+              </div>
+              <div style="display:flex; gap:6px; align-items:end;">
+                <div style="flex:1;">
+                  <label class="aeris-field-label">Tag Selected Token / Tile as Station</label>
+                  <select id="gm-tag-station-type">
+                    <option value="universal">Universal Workshop</option>
+                    ${Object.entries(WORKBENCH_STATION_RULES).filter(([k]) => k !== "general").map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}
+                  </select>
+                </div>
+                <button type="button" id="gm-tag-station-btn" class="aeris-btn-mini" style="height:28px;">🏷️ Tag</button>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-top:6px; border-top:1px solid var(--aeris-border);">
+              <span style="font-size:0.8em; color:var(--aeris-text-muted);">Compendium holds Standard, Masterwork (+20) &amp; Runeforged (+50) tools for all trades:</span>
+              <button type="button" id="gm-open-tools-compendium-btn" class="aeris-btn-mini" style="white-space:nowrap;">📦 Open / Seed Tools Compendium</button>
+            </div>
+          </div>
+
+          <div class="aeris-card">
             <div class="aeris-section-title" style="margin-bottom:6px;">Source Compendiums for ${currentDisc.label} (${currentDisc.categoryLabel})</div>
             <p style="font-size:0.8em; color:var(--aeris-text-muted); margin:0 0 8px 0;">Select equipment packs to search for blueprints under <strong>${currentDisc.type}</strong> (leave unchecked to use smart defaults):</p>
             <div class="aeris-pack-grid">
@@ -2755,6 +2909,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               limitBreakMaxDaily: numInt("#gm-lb-daily", 1)
             });
 
+            await setSafeSetting("requireTradeTools", checked("#gm-require-tools"));
+            await setSafeSetting("requireCraftingStation", checked("#gm-require-station"));
+            await setSafeSetting("craftingStationRange", Math.max(5, numInt("#gm-station-range", 15)));
+
             const selected = Array.from(el.querySelectorAll(".gm-pack-cb:checked")).map(cb => cb.value);
             savedPacksMap[currentDisc.type] = selected;
             await setSafeSetting("craftCompendiums", savedPacksMap);
@@ -2764,7 +2922,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             this.render();
           }
         }
-      ]
+      ],
+      render: (event, dialog) => {
+        const el = dialog?.element || event?.target?.element;
+        if (!el) return;
+        el.querySelector("#gm-tag-station-btn")?.addEventListener("click", async () => {
+          const stType = el.querySelector("#gm-tag-station-type")?.value || "universal";
+          await tagSelectedPlaceableAsStation(stType);
+        });
+        el.querySelector("#gm-open-tools-compendium-btn")?.addEventListener("click", async () => {
+          await ensureArtisanToolsCompendium({ openAfter: true, notify: true });
+        });
+      }
     }).render({ force: true });
   }
 }

@@ -659,3 +659,31 @@
   border-radius: 5px;
   padding: 4px 7px;
 }
+
+/* ─── Inline Character Sheet Skill Workshop Launch Button ────────────────── */
+.aeris-skill-craft-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 20px !important;
+  height: 20px !important;
+  min-width: 20px !important;
+  padding: 0 !important;
+  margin: 0 4px !important;
+  line-height: 1 !important;
+  font-size: 11px !important;
+  border-radius: 4px !important;
+  border: 1px solid #b58d3d !important;
+  background: linear-gradient(135deg, #2b3244, #1c212d) !important;
+  color: #e8c06e !important;
+  cursor: pointer;
+  vertical-align: middle;
+  flex: 0 0 auto !important;
+  transition: transform 0.1s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.aeris-skill-craft-btn:hover {
+  filter: brightness(1.18);
+  box-shadow: 0 0 6px rgba(232, 192, 110, 0.45);
+  transform: translateY(-0.5px);
+}
