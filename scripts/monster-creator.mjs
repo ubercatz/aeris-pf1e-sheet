@@ -445,27 +445,29 @@ export async function createMonsterFromDraft(draft, {
     });
   }
 
-  // 5. Armor / Shield / Deflection / Dodge / Save Bonuses as a clean "Monster Defenses" Buff/Feature if present
+  // 5. Natural Armor / Armor / Shield / Deflection / Dodge / Save Bonuses as a PF1e v12 "Monster Defenses" Feature
+  const scFormula = (val1x) => isD200 ? `${Math.round(val1x * 10)}[sc]` : `${val1x}`;
   const defChanges = [];
-  if (Number(draft.armorAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.armorAc}`, target: "aac", type: "armor" });
-  if (Number(draft.shieldAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.shieldAc}`, target: "sac", type: "shield" });
-  if (Number(draft.deflectionAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.deflectionAc}`, target: "ac", type: "deflection" });
-  if (Number(draft.dodgeAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.dodgeAc}`, target: "ac", type: "dodge" });
-  if (Number(draft.saveBonus?.fort || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.saveBonus.fort}`, target: "fort", type: "untyped" });
-  if (Number(draft.saveBonus?.ref || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.saveBonus.ref}`, target: "ref", type: "untyped" });
-  if (Number(draft.saveBonus?.will || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.saveBonus.will}`, target: "will", type: "untyped" });
-  if (Number(draft.bonusHp || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: `${draft.bonusHp}`, target: "mhp", type: "untyped" });
+  if (Number(ev.natAc1x || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(ev.natAc1x), target: "nac", type: "untyped" });
+  if (Number(draft.armorAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.armorAc), target: "aac", type: "armor" });
+  if (Number(draft.shieldAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.shieldAc), target: "sac", type: "shield" });
+  if (Number(draft.deflectionAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.deflectionAc), target: "ac", type: "deflection" });
+  if (Number(draft.dodgeAc || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.dodgeAc), target: "ac", type: "dodge" });
+  if (Number(draft.saveBonus?.fort || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.saveBonus.fort), target: "fort", type: "untyped" });
+  if (Number(draft.saveBonus?.ref || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.saveBonus.ref), target: "ref", type: "untyped" });
+  if (Number(draft.saveBonus?.will || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.saveBonus.will), target: "will", type: "untyped" });
+  if (Number(draft.bonusHp || 0) !== 0) defChanges.push({ _id: foundry.utils.randomID(8), formula: scFormula(draft.bonusHp), target: "mhp", type: "untyped" });
 
   if (defChanges.length > 0) {
     embeddedItems.push({
-      name: "Monster Defensive Traits",
+      name: "Natural Armor & Monster Defenses",
       type: "feat",
       img: "icons/equipment/shield/heater-steel-worn.webp",
       system: {
         subType: "racial",
         abilityType: "ex",
         changes: defChanges,
-        description: { value: "<p>Inherent armor, deflection, dodge, save, and hit point adjustments configured in Monster Creator.</p>" }
+        description: { value: "<p>Inherent natural armor, armor/shield, deflection, dodge, save, and hit point adjustments configured in Monster Creator.</p>" }
       },
       flags: foundry.utils.deepClone(itemFlags)
     });
@@ -596,7 +598,6 @@ export async function createMonsterFromDraft(draft, {
     system: {
       abilities: abilitiesData,
       attributes: {
-        naturalAC: String(ev.natAc1x * scale),
         speed: speeds,
         sr: { formula: ev.srValue1x > 0 ? String(ev.srValue1x) : "" },
         spells: draft.spellcasting?.enabled ? {
