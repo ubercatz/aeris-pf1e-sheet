@@ -8,6 +8,7 @@
  */
 
 import { CompendiumCache } from "./compendium-cache.mjs";
+import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -185,11 +186,21 @@ function abilityMod(score, isD200 = true) {
   return isD200 ? base * 10 : base;
 }
 
+function getChangesList(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  if (Array.isArray(raw.contents)) return raw.contents;
+  if (typeof raw[Symbol.iterator] === "function") return Array.from(raw);
+  if (typeof raw === "object") return Object.values(raw);
+  return [];
+}
+
 function parseAbilityModsFromRaceDoc(doc) {
   const mods = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
   let hasFlexPlus2 = false;
-  const changes = doc?.system?.changes || [];
+  const changes = getChangesList(doc?.changes ?? doc?.system?.changes);
   for (const ch of changes) {
+    if (!ch) continue;
     const tgt = String(ch.target || ch.subTarget || "").toLowerCase();
     const val = Number(ch.formula);
     if (["str", "dex", "con", "int", "wis", "cha"].includes(tgt) && Number.isFinite(val)) {
@@ -202,6 +213,106 @@ function parseAbilityModsFromRaceDoc(doc) {
     hasFlexPlus2 = true;
   }
   return { mods, hasFlexPlus2 };
+}
+
+function getClassSpellProgression(classDef) {
+  const nameLow = String(classDef?.name || "").toLowerCase();
+  if (!classDef?.isCaster) return "none";
+  if (/\b(paladin|antipaladin|ranger|bloodrager)\b/i.test(nameLow)) return "low4";
+  if (/\b(alchemist|bard|hunter|inquisitor|investigator|magus|mesmerist|occultist|skald|spiritualist|summoner|warpriest|medium)\b/i.test(nameLow)) return "med6";
+  if (/\b(sorcerer|oracle|arcanist)\b/i.test(nameLow)) return "full_spont";
+  return "full_prep";
+}
+
+function getMaxCastableSpellLevel(classDef, classLevels) {
+  const lvl = Number(classLevels || 0);
+  if (!classDef?.isCaster || lvl <= 0) return -1;
+  const prog = getClassSpellProgression(classDef);
+  if (prog === "low4") {
+    if (lvl < 4) return -1;
+    if (lvl >= 13) return 4;
+    if (lvl >= 10) return 3;
+    if (lvl >= 7) return 2;
+    return 1;
+  }
+  if (prog === "med6") {
+    if (lvl >= 16) return 6;
+    if (lvl >= 13) return 5;
+    if (lvl >= 10) return 4;
+    if (lvl >= 7) return 3;
+    if (lvl >= 4) return 2;
+    return 1;
+  }
+  if (prog === "full_spont") {
+    return lvl < 4 ? 1 : Math.min(9, Math.floor(lvl / 2));
+  }
+  return Math.min(9, Math.ceil(lvl / 2));
+}
+
+function getSpellLevelForCasterClass(spellEntry, className) {
+  const learned = spellEntry?.system?.learnedAt?.class;
+  if (!learned) return null;
+
+  const cNorm = String(className || "").toLowerCase().replace(/\([^)]*\)/g, "").trim();
+  const aliasGroups = {
+    wizard: ["wizard", "sorcerer/wizard", "sor/wiz", "arcanist"],
+    sorcerer: ["sorcerer", "sorcerer/wizard", "sor/wiz", "arcanist"],
+    arcanist: ["arcanist", "wizard", "sorcerer", "sorcerer/wizard", "sor/wiz"],
+    cleric: ["cleric", "cleric/oracle", "oracle", "warpriest"],
+    oracle: ["oracle", "cleric/oracle", "cleric"],
+    warpriest: ["warpriest", "cleric", "cleric/oracle"],
+    druid: ["druid", "hunter"],
+    hunter: ["hunter", "druid", "ranger"],
+    bard: ["bard", "skald"],
+    skald: ["skald", "bard"],
+    alchemist: ["alchemist", "investigator"],
+    investigator: ["investigator", "alchemist"],
+    paladin: ["paladin"],
+    antipaladin: ["antipaladin"],
+    ranger: ["ranger"],
+    magus: ["magus"],
+    witch: ["witch"],
+    inquisitor: ["inquisitor"],
+    summoner: ["summoner", "summoner (unchained)"],
+    bloodrager: ["bloodrager"],
+    shaman: ["shaman"],
+    psychic: ["psychic"],
+    occultist: ["occultist"],
+    mesmerist: ["mesmerist"],
+    spiritualist: ["spiritualist"],
+    medium: ["medium"]
+  };
+
+  let acceptedKeys = [cNorm];
+  for (const [k, aliases] of Object.entries(aliasGroups)) {
+    if (cNorm === k || cNorm.includes(k)) {
+      acceptedKeys = aliases;
+      break;
+    }
+  }
+
+  const checkKey = (rawKey) => {
+    const k = String(rawKey || "").toLowerCase().trim();
+    return acceptedKeys.some(ak => k === ak || k.includes(ak));
+  };
+
+  if (Array.isArray(learned)) {
+    for (const pair of learned) {
+      if (Array.isArray(pair) && checkKey(pair[0])) {
+        const n = Number(pair[1]);
+        if (Number.isFinite(n)) return n;
+      }
+    }
+  } else if (typeof learned === "object") {
+    for (const [k, v] of Object.entries(learned)) {
+      if (checkKey(k)) {
+        const n = Number(v);
+        if (Number.isFinite(n)) return n;
+      }
+    }
+  }
+
+  return null;
 }
 
 function estimateClassInfoFromDoc(doc) {
@@ -363,8 +474,9 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     }
   }
 
-  // 2. Aggregated Class documents (per-level multiclass progression!)
+  // 2. Aggregated Class documents (per-level multiclass progression + Racial Alternate Favored Class Bonuses!)
   const classSummaryMap = new Map();
+  let anySpellcaster = false;
   for (const lvl of (payload.levelPlan || [])) {
     if (!lvl.classDef) continue;
     const cKey = lvl.classDef.isCustom ? `custom:${lvl.classDef.name}` : `${lvl.classDef.pack}:${lvl.classDef.id}`;
@@ -374,18 +486,30 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         levels: 0,
         hpTotal: 0,
         fcHp: 0,
-        fcSkill: 0
+        fcSkill: 0,
+        fcAlt: 0,
+        fcAltNotes: []
       });
     }
     const agg = classSummaryMap.get(cKey);
     agg.levels += 1;
     agg.hpTotal += Number(lvl.hpGained || Math.ceil((lvl.classDef.hd || 8) / 2));
     if (lvl.favoredBonus === "hp") agg.fcHp += 1;
-    if (lvl.favoredBonus === "skill") agg.fcSkill += 1;
+    else if (lvl.favoredBonus === "skill") agg.fcSkill += 1;
+    else if (String(lvl.favoredBonus || "").startsWith("alt:")) {
+      agg.fcAlt += 1;
+      const altOpts = getAlternateFavoredClassOptions(payload.race?.name, lvl.classDef.name);
+      const hit = altOpts.find(o => o.id === lvl.favoredBonus);
+      if (hit) agg.fcAltNotes.push(`${hit.label}: ${hit.description}`);
+    }
   }
 
   for (const agg of classSummaryMap.values()) {
+    if (getMaxCastableSpellLevel(agg.def, agg.levels) >= 0) anySpellcaster = true;
     const def = agg.def;
+    const altNotesText = agg.fcAltNotes.length
+      ? Array.from(new Set(agg.fcAltNotes)).map(n => `${n} (×${agg.fcAltNotes.filter(x => x === n).length})`).join(" | ")
+      : "";
     if (!def.isCustom && def.pack && def.id) {
       try {
         const pack = game.packs.get(def.pack);
@@ -399,7 +523,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           obj.system.fc = {
             hp: { value: agg.fcHp },
             skill: { value: agg.fcSkill },
-            alt: { value: 0 }
+            alt: { value: agg.fcAlt, notes: altNotesText }
           };
           embeddedToCreate.push(obj);
           continue;
@@ -432,7 +556,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         fc: {
           hp: { value: agg.fcHp },
           skill: { value: agg.fcSkill },
-          alt: { value: 0 }
+          alt: { value: agg.fcAlt, notes: altNotesText }
         }
       }
     });
@@ -463,20 +587,22 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     });
   }
 
-  // 4. Spells
-  for (const sp of (payload.spells || [])) {
-    if (sp.pack && sp.id) {
-      try {
-        const pack = game.packs.get(sp.pack);
-        const doc = pack ? await pack.getDocument(sp.id) : null;
-        if (doc) {
-          const obj = doc.toObject();
-          delete obj._id;
-          obj.system = obj.system || {};
-          obj.system.spellbook = "primary";
-          embeddedToCreate.push(obj);
-        }
-      } catch (e) {}
+  // 4. Spells (Strictly for characters with an active spellcasting class!)
+  if (anySpellcaster) {
+    for (const sp of (payload.spells || [])) {
+      if (sp.pack && sp.id) {
+        try {
+          const pack = game.packs.get(sp.pack);
+          const doc = pack ? await pack.getDocument(sp.id) : null;
+          if (doc) {
+            const obj = doc.toObject();
+            delete obj._id;
+            obj.system = obj.system || {};
+            obj.system.spellbook = "primary";
+            embeddedToCreate.push(obj);
+          }
+        } catch (e) {}
+      }
     }
   }
 
@@ -774,7 +900,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
     this.featSearch = "";
     this.spellSearch = "";
     this.spellLevelFilter = "all";
+    this.selectedCasterClassName = "";
     this.editingLevelIdx = 0;
+
+    // Migrate older drafts cleanly to per-method stat pools & Male/Female gender
+    this._normalizeDraftStructure();
 
     this.compendiumRaces = [];
     this.compendiumClasses = [];
@@ -797,10 +927,44 @@ export class CharacterCreatorApp extends ApplicationV2 {
     classes: ["aeris-workshop-app", "aeris-creator-app"]
   };
 
+  _normalizeDraftStructure() {
+    const d = this.draft;
+    if (!d) return;
+    if (!["Male", "Female"].includes(d.identity?.gender)) {
+      d.identity = d.identity || {};
+      d.identity.gender = "Male";
+    }
+    const emptyAssign = () => ({ str: "", dex: "", con: "", int: "", wis: "", cha: "" });
+    if (!d.rolledPools || typeof d.rolledPools !== "object") {
+      d.rolledPools = { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [] };
+      if (Array.isArray(d.rolledPool) && d.rolledPool.length && d.rolledPools[d.statMethod]) {
+        d.rolledPools[d.statMethod] = [...d.rolledPool];
+      }
+    }
+    if (!d.rerollsByMethod || typeof d.rerollsByMethod !== "object") {
+      d.rerollsByMethod = { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0 };
+      if (Number(d.rerollsUsed) > 0 && d.rerollsByMethod[d.statMethod] !== undefined) {
+        d.rerollsByMethod[d.statMethod] = Number(d.rerollsUsed);
+      }
+    }
+    if (!d.poolAssignmentsByMethod || typeof d.poolAssignmentsByMethod !== "object") {
+      d.poolAssignmentsByMethod = {
+        roll_4d6_drop: emptyAssign(),
+        roll_2d6_plus_6: emptyAssign(),
+        roll_3d6: emptyAssign(),
+        standard_array: emptyAssign()
+      };
+      if (d.poolAssignments && d.poolAssignmentsByMethod[d.statMethod]) {
+        d.poolAssignmentsByMethod[d.statMethod] = { ...emptyAssign(), ...d.poolAssignments };
+      }
+    }
+  }
+
   _createInitialState(gmCfg) {
     const startLvl = Math.max(1, Math.min(20, Number(gmCfg.minStartingLevel || 1)));
     const allowedMethods = this._getAllowedStatMethods(gmCfg);
     const defaultMethod = allowedMethods.includes(gmCfg.defaultStatMethod) ? gmCfg.defaultStatMethod : (allowedMethods[0] || "point_buy");
+    const emptyAssign = () => ({ str: "", dex: "", con: "", int: "", wis: "", cha: "" });
 
     return {
       isD200: gmCfg.defaultD200Mode !== false,
@@ -810,7 +974,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
         portrait: "icons/svg/mystery-man.svg",
         alignment: gmCfg.allowedAlignments?.[0] || "ng",
         religion: "",
-        gender: "",
+        gender: "Male",
         age: "",
         height: "",
         weight: "",
@@ -821,10 +985,15 @@ export class CharacterCreatorApp extends ApplicationV2 {
       },
       statMethod: defaultMethod,
       baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-      rolledPool: [],
-      poolAssignments: { str: "", dex: "", con: "", int: "", wis: "", cha: "" },
-      rerollsUsed: 0,
-      race: null, // { id, pack, name, img, isCustom, size, speed, mods, hasFlexPlus2, flexAbility, bonusFeat, bonusSkillPerLvl, languages, traits }
+      rolledPools: { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [] },
+      rerollsByMethod: { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0 },
+      poolAssignmentsByMethod: {
+        roll_4d6_drop: emptyAssign(),
+        roll_2d6_plus_6: emptyAssign(),
+        roll_3d6: emptyAssign(),
+        standard_array: emptyAssign()
+      },
+      race: null,
       levelPlan: Array.from({ length: startLvl }, (_, i) => ({
         level: i + 1,
         classDef: null,
@@ -908,14 +1077,16 @@ export class CharacterCreatorApp extends ApplicationV2 {
     const isD200 = Boolean(st.isD200);
     const scale = isD200 ? 10 : 1;
 
-    // Resolve base abilities depending on method
+    // Resolve base abilities depending on method (each roll method has its own isolated pool & assignments!)
+    this._normalizeDraftStructure();
     const base = { ...st.baseAbilities };
     if (["roll_4d6_drop", "roll_3d6", "roll_2d6_plus_6", "standard_array"].includes(st.statMethod)) {
       const pool = st.statMethod === "standard_array"
         ? String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite)
-        : (st.rolledPool || []);
+        : (st.rolledPools?.[st.statMethod] || []);
+      const methodAssign = st.poolAssignmentsByMethod?.[st.statMethod] || {};
       for (const ab of ABILITIES) {
-        const idx = st.poolAssignments?.[ab.key];
+        const idx = methodAssign[ab.key];
         base[ab.key] = (idx !== "" && idx !== undefined && pool[Number(idx)] !== undefined) ? Number(pool[Number(idx)]) : 10;
       }
     }
@@ -982,12 +1153,24 @@ export class CharacterCreatorApp extends ApplicationV2 {
     let fort1x = 0;
     let ref1x = 0;
     let will1x = 0;
+    const casterClasses = [];
     for (const entry of classCounts.values()) {
       bab1x += calcBabForClass(entry.def.bab, entry.levels);
       fort1x += calcSaveForClass(entry.def.goodSaves?.fort, entry.levels);
       ref1x += calcSaveForClass(entry.def.goodSaves?.ref, entry.levels);
       will1x += calcSaveForClass(entry.def.goodSaves?.will, entry.levels);
+      const maxSpellLvl = getMaxCastableSpellLevel(entry.def, entry.levels);
+      if (maxSpellLvl >= 0) {
+        casterClasses.push({
+          name: entry.def.name,
+          levels: entry.levels,
+          maxSpellLevel: maxSpellLvl,
+          castingAbility: entry.def.castingAbility || "int",
+          isCustom: Boolean(entry.def.isCustom)
+        });
+      }
     }
+    hasCaster = casterClasses.length > 0;
 
     const totalSkillSpent = Object.values(st.skillRanks || {}).reduce((a, b) => a + Math.max(0, Number(b || 0)), 0)
       + (st.customSubskills || []).reduce((a, cs) => a + Math.max(0, Number(cs.rank || 0)), 0);
@@ -1022,6 +1205,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       totalSkillSpent,
       classSkills,
       hasCaster,
+      casterClasses,
       classSummary: Array.from(classCounts.values()).map(c => `${c.def.name} ${c.levels}`).join(" / ") || "None",
       totalFeatSlots,
       baseGold,
@@ -1069,7 +1253,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       { num: 4, icon: "⚔️", label: "Classes (Per-Level)", ok: st.levelPlan.every(l => Boolean(l.classDef)) },
       { num: 5, icon: "🎯", label: "Skills", ok: derived.totalSkillSpent <= derived.totalSkillPoints },
       { num: 6, icon: "🏅", label: "Feats & Traits", ok: true },
-      { num: 7, icon: "✨", label: "Spells", ok: true },
+      { num: 7, icon: "✨", label: derived.hasCaster ? "Spells" : "Spells (Casters Only)", ok: true, disabled: !derived.hasCaster },
       { num: 8, icon: "🎒", label: "Gear & Wealth", ok: true },
       { num: 9, icon: "📜", label: "Review & Create", ok: Boolean(st.identity.name?.trim() && st.race && st.levelPlan.every(l => l.classDef)) }
     ];
@@ -1116,8 +1300,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 <input type="text" id="cc-religion" value="${st.identity.religion || ""}" placeholder="e.g. Torag, Desna, None" style="width:100%;">
               </div>
               <div>
-                <label class="aeris-field-label">Gender / Pronouns</label>
-                <input type="text" id="cc-gender" value="${st.identity.gender || ""}" placeholder="e.g. Male, Female, They/Them" style="width:100%;">
+                <label class="aeris-field-label">Gender</label>
+                <select id="cc-gender" style="width:100%;">
+                  <option value="Male" ${st.identity.gender !== "Female" ? "selected" : ""}>Male</option>
+                  <option value="Female" ${st.identity.gender === "Female" ? "selected" : ""}>Female</option>
+                </select>
               </div>
               <div><label class="aeris-field-label">Age</label><input type="text" id="cc-age" value="${st.identity.age || ""}" placeholder="e.g. 24" style="width:100%;"></div>
               <div><label class="aeris-field-label">Height</label><input type="text" id="cc-height" value="${st.identity.height || ""}" placeholder="e.g. 5'10&quot;" style="width:100%;"></div>
@@ -1147,11 +1334,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
         manual: "Manual / Custom Entry"
       };
       const isPoolMethod = ["roll_4d6_drop", "roll_2d6_plus_6", "roll_3d6", "standard_array"].includes(st.statMethod);
-      const activePool = st.statMethod === "standard_array"
+      const methodPool = st.statMethod === "standard_array"
         ? String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite)
-        : (st.rolledPool || []);
+        : (st.rolledPools?.[st.statMethod] || []);
+      const methodAssign = st.poolAssignmentsByMethod?.[st.statMethod] || {};
+      const methodRerolls = Number(st.rerollsByMethod?.[st.statMethod] || 0);
       const canRoll = ["roll_4d6_drop", "roll_2d6_plus_6", "roll_3d6"].includes(st.statMethod)
-        && (st.rolledPool.length === 0 || st.rerollsUsed < Number(gmCfg.maxStatRerolls ?? 2) || isGM);
+        && (methodPool.length === 0 || methodRerolls < Number(gmCfg.maxStatRerolls ?? 2) || isGM);
 
       bodyHtml = `
         <div class="aeris-section-title">Step 2: Ability Score Generation (${st.isD200 ? "D200 10x Modifiers" : "Classic PF1e Modifiers"})</div>
@@ -1169,9 +1358,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
           ` : isPoolMethod && st.statMethod !== "standard_array" ? `
             <div style="display:flex; align-items:center; gap:8px;">
               <button type="button" id="cc-roll-stats-btn" class="aeris-btn-primary" style="padding:7px 14px;" ${!canRoll ? "disabled" : ""}>
-                🎲 ${st.rolledPool.length ? `Reroll Pool (${st.rerollsUsed}/${gmCfg.maxStatRerolls})` : "Roll Stat Pool"}
+                🎲 ${methodPool.length ? `Reroll ${methodLabels[st.statMethod]} (${methodRerolls}/${gmCfg.maxStatRerolls})` : `Roll ${methodLabels[st.statMethod]}`}
               </button>
-              ${activePool.length ? `<span class="aeris-count-pill">Rolled: ${activePool.join(", ")}</span>` : ""}
+              ${methodPool.length ? `<span class="aeris-count-pill">Rolled: ${methodPool.join(", ")}</span>` : ""}
             </div>
           ` : ""}
         </div>
@@ -1198,12 +1387,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 </div>
               `;
             } else if (isPoolMethod) {
-              const assignedIdx = st.poolAssignments?.[ab.key] ?? "";
+              const assignedIdx = methodAssign[ab.key] ?? "";
               baseControl = `
                 <select class="cc-pool-assign" data-ab="${ab.key}" style="width:100%;">
                   <option value="">-- Assign --</option>
-                  ${activePool.map((val, idx) => {
-                    const usedByOther = Object.entries(st.poolAssignments || {}).some(([k, v]) => k !== ab.key && String(v) === String(idx));
+                  ${methodPool.map((val, idx) => {
+                    const usedByOther = Object.entries(methodAssign).some(([k, v]) => k !== ab.key && String(v) === String(idx));
                     return `<option value="${idx}" ${String(assignedIdx) === String(idx) ? "selected" : ""} ${usedByOther ? "disabled" : ""}>${val}${usedByOther ? " (Used)" : ""}</option>`;
                   }).join("")}
                 </select>
@@ -1418,25 +1607,46 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 </div>
               ` : ""}
 
-              <div class="aeris-card" style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-                <div>
-                  <label class="aeris-field-label">Level ${curLvl.level} Hit Die Gain (Rule: ${gmCfg.hpRule})</label>
-                  <div style="display:flex; align-items:center; gap:8px;">
-                    <strong style="font-size:1.15em; color:var(--aeris-success);">+${curLvl.hpGained} HP</strong>
-                    ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || isGM) ? `
-                      <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${curLvl.classDef.hd}</button>
-                    ` : ""}
+              ${(() => {
+                const altFcOpts = getAlternateFavoredClassOptions(st.race?.name, curLvl.classDef.name);
+                const selectedAlt = altFcOpts.find(o => o.id === curLvl.favoredBonus);
+                const timesChosen = selectedAlt
+                  ? st.levelPlan.filter(l => l.favoredBonus === selectedAlt.id).length
+                  : 0;
+                const selectedDesc = curLvl.favoredBonus === "hp"
+                  ? "Gain +1 Hit Point for this level (+10 HP in D200 mode)."
+                  : curLvl.favoredBonus === "skill"
+                    ? "Gain +1 Skill Rank to allocate in Step 5."
+                    : selectedAlt
+                      ? `${selectedAlt.description}${timesChosen > 1 ? ` (Selected ${timesChosen}× across your levels)` : ""}`
+                      : "No standard bonus applied (use for custom house-rule favored class perks).";
+                return `
+                  <div class="aeris-card" style="display:grid; grid-template-columns: 0.8fr 1.2fr; gap:10px;">
+                    <div>
+                      <label class="aeris-field-label">Level ${curLvl.level} Hit Die Gain (Rule: ${gmCfg.hpRule})</label>
+                      <div style="display:flex; align-items:center; gap:8px;">
+                        <strong style="font-size:1.15em; color:var(--aeris-success);">+${curLvl.hpGained} HP</strong>
+                        ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || isGM) ? `
+                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${curLvl.classDef.hd}</button>
+                        ` : ""}
+                      </div>
+                    </div>
+                    <div>
+                      <label class="aeris-field-label">Favored Class Bonus ${st.race ? `(${st.race.name} ${curLvl.classDef.name})` : "(Choose Race in Step 3 for Racial FCBs)"}</label>
+                      <select id="cc-lvl-fc" style="width:100%;">
+                        <option value="hp" ${curLvl.favoredBonus === "hp" ? "selected" : ""}>+1 Hit Point</option>
+                        <option value="skill" ${curLvl.favoredBonus === "skill" ? "selected" : ""}>+1 Skill Rank</option>
+                        ${altFcOpts.map(o => `<option value="${o.id}" ${curLvl.favoredBonus === o.id ? "selected" : ""}>${o.label}</option>`).join("")}
+                        <option value="none" ${curLvl.favoredBonus === "none" ? "selected" : ""}>None / Custom</option>
+                      </select>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <label class="aeris-field-label">Favored Class Bonus</label>
-                  <select id="cc-lvl-fc" style="width:100%;">
-                    <option value="hp" ${curLvl.favoredBonus === "hp" ? "selected" : ""}>+1 Hit Point</option>
-                    <option value="skill" ${curLvl.favoredBonus === "skill" ? "selected" : ""}>+1 Skill Rank</option>
-                    <option value="none" ${curLvl.favoredBonus === "none" ? "selected" : ""}>None / Alternate</option>
-                  </select>
-                </div>
-              </div>
+                  <div class="aeris-callout" style="${selectedAlt ? "border-left-color:var(--aeris-magic);" : ""}">
+                    <div><strong>Favored Class Bonus Effect:</strong> ${selectedDesc}</div>
+                    ${altFcOpts.length > 0 && !selectedAlt ? `<div style="margin-top:4px; font-size:0.9em; color:var(--aeris-text-muted);"><strong>Available Racial Option${altFcOpts.length > 1 ? "s" : ""}:</strong> ${altFcOpts.map(o => `<em>${o.label}</em> — ${o.description}`).join(" | ")}</div>` : ""}
+                  </div>
+                `;
+              })()}
 
               ${curLvl.level % 4 === 0 ? `
                 <div class="aeris-callout">
@@ -1583,55 +1793,84 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 7: SPELLS ──
+    // ── STEP 7: SPELLS (STRICTLY FOR SPELLCASTERS, FILTERED BY CASTER CLASS LIST & MAX CASTABLE LEVEL) ──
     else if (step === 7) {
-      const term = (this.spellSearch || "").trim().toLowerCase();
-      const filteredSpells = data.spells.filter(sp => {
-        if (term && !sp.name.toLowerCase().includes(term)) return false;
-        if (this.spellLevelFilter !== "all") {
-          const lvl = Number(sp.system?.level ?? 0);
-          if (lvl !== Number(this.spellLevelFilter)) return false;
-        }
-        return true;
-      }).slice(0, 120);
+      if (!derived.hasCaster) {
+        bodyHtml = `
+          <div class="aeris-section-title">Step 7: Starting Spells (Spellcasters Only)</div>
+          <div class="aeris-card" style="text-align:center; padding:42px 24px;">
+            <i class="fas fa-ban" style="font-size:2.6em; color:var(--aeris-text-muted); margin-bottom:10px;"></i>
+            <h3 style="margin:0 0 8px 0; color:var(--aeris-accent-strong);">No Active Spellcasting Class</h3>
+            <p style="font-size:0.9em; color:var(--aeris-text-muted); max-width:500px; margin:0 auto;">
+              Spells are only available to characters with an active spellcasting class (note: Paladin, Ranger, and Bloodrager unlock spellcasting at Class Level 4). Continue to Step 8: Gear &amp; Wealth.
+            </p>
+          </div>
+        `;
+      } else {
+        const activeCaster = derived.casterClasses.find(c => c.name === this.selectedCasterClassName) || derived.casterClasses[0];
+        this.selectedCasterClassName = activeCaster.name;
+        const maxCastLvl = activeCaster.maxSpellLevel;
+        const term = (this.spellSearch || "").trim().toLowerCase();
 
-      bodyHtml = `
-        <div class="aeris-section-title">Step 7: Starting Spells ${derived.hasCaster ? "(Spellcaster Detected ✨)" : "(Optional — No Caster Class Selected)"}</div>
-        ${!derived.hasCaster ? `
-          <div class="aeris-callout">None of your selected classes have native spellcasting. You may skip straight to Gear &amp; Wealth, or still browse/add spells if your character has racial spell-like abilities.</div>
-        ` : ""}
-        <div class="aeris-columns" style="min-height:430px;">
-          <div class="aeris-col aeris-panel" style="flex:1.1;">
-            <div style="display:flex; gap:6px;">
-              <input type="text" id="cc-spell-search" value="${this.spellSearch}" placeholder="🔍 Search spells..." style="flex:1;">
-              <select id="cc-spell-lvl" style="width:110px;">
-                <option value="all" ${this.spellLevelFilter === "all" ? "selected" : ""}>All Levels</option>
-                ${[0,1,2,3,4,5,6,7,8,9].map(l => `<option value="${l}" ${String(this.spellLevelFilter) === String(l) ? "selected" : ""}>Level ${l}</option>`).join("")}
-              </select>
+        const classMatchingSpells = [];
+        for (const sp of data.spells) {
+          if (term && !sp.name.toLowerCase().includes(term)) continue;
+          let spLvl = activeCaster.isCustom
+            ? Number(sp.system?.level ?? 0)
+            : getSpellLevelForCasterClass(sp, activeCaster.name);
+          if (spLvl === null || spLvl === undefined) continue;
+          if (spLvl > maxCastLvl) continue;
+          if (this.spellLevelFilter !== "all" && spLvl !== Number(this.spellLevelFilter)) continue;
+          classMatchingSpells.push({ sp, spLvl });
+        }
+        const visibleSpells = classMatchingSpells.slice(0, 120);
+
+        bodyHtml = `
+          <div class="aeris-section-title">
+            <span>Step 7: Starting Spells — ${activeCaster.name} (Up to Spell Level ${maxCastLvl})</span>
+            <span class="aeris-count-pill">${classMatchingSpells.length} matching ${activeCaster.name} spells</span>
+          </div>
+          <div class="aeris-columns" style="min-height:440px;">
+            <div class="aeris-col aeris-panel" style="flex:1.15;">
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                ${derived.casterClasses.length > 1 ? `
+                  <select id="cc-spell-caster" style="min-width:140px;">
+                    ${derived.casterClasses.map(c => `<option value="${c.name}" ${c.name === activeCaster.name ? "selected" : ""}>${c.name} (Lvl ${c.levels}, Max SL ${c.maxSpellLevel})</option>`).join("")}
+                  </select>
+                ` : ""}
+                <input type="text" id="cc-spell-search" value="${this.spellSearch}" placeholder="🔍 Search ${activeCaster.name} spells..." style="flex:1;">
+                <select id="cc-spell-lvl" style="width:110px;">
+                  <option value="all" ${this.spellLevelFilter === "all" ? "selected" : ""}>All (0–${maxCastLvl})</option>
+                  ${Array.from({ length: maxCastLvl + 1 }, (_, l) => `<option value="${l}" ${String(this.spellLevelFilter) === String(l) ? "selected" : ""}>Level ${l}</option>`).join("")}
+                </select>
+              </div>
+              <div class="aeris-list">
+                ${visibleSpells.map(({ sp, spLvl }) => `
+                  <div class="aeris-list-row cc-add-spell-row" data-id="${sp._id}" data-pack="${sp._packCollection}" data-name="${sp.name.replace(/"/g, "&quot;")}" data-img="${sp.img || ""}" data-caster="${activeCaster.name}" data-splvl="${spLvl}">
+                    <img src="${sp.img || "icons/magic/symbols/runes-star-blue.webp"}" width="24" height="24" loading="lazy" />
+                    <div class="aeris-row-main">
+                      <span class="aeris-row-title">${sp.name}</span>
+                      <span class="aeris-row-sub">${activeCaster.name} Level ${spLvl}</span>
+                    </div>
+                    <span class="aeris-price-badge">+ Add</span>
+                  </div>
+                `).join("") || `<div class="aeris-empty-state">No ${activeCaster.name} spells match your filter (Level 0–${maxCastLvl}).</div>`}
+              </div>
             </div>
-            <div class="aeris-list">
-              ${filteredSpells.map(sp => `
-                <div class="aeris-list-row cc-add-spell-row" data-id="${sp._id}" data-pack="${sp._packCollection}" data-name="${sp.name.replace(/"/g, "&quot;")}" data-img="${sp.img || ""}">
-                  <img src="${sp.img || "icons/magic/symbols/runes-star-blue.webp"}" width="24" height="24" loading="lazy" />
-                  <div class="aeris-row-main"><span class="aeris-row-title">${sp.name}</span></div>
-                  <span class="aeris-price-badge">+ Add</span>
-                </div>
-              `).join("")}
+            <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1;">
+              <div class="aeris-section-title">Selected Spells (${st.spells.length})</div>
+              <div class="aeris-list">
+                ${st.spells.map((sp, i) => `
+                  <div class="aeris-list-row" style="justify-content:space-between;">
+                    <span><strong>${sp.name}</strong>${sp.casterClass ? ` <span style="color:var(--aeris-text-muted); font-size:0.85em;">(${sp.casterClass} L${sp.spellLevel ?? 0})</span>` : ""}</span>
+                    <button type="button" class="cc-del-spell-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>
+                  </div>
+                `).join("") || '<div class="aeris-empty-state">No spells selected yet. Click spells on the left to add them.</div>'}
+              </div>
             </div>
           </div>
-          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1;">
-            <div class="aeris-section-title">Selected Spells (${st.spells.length})</div>
-            <div class="aeris-list">
-              ${st.spells.map((sp, i) => `
-                <div class="aeris-list-row" style="justify-content:space-between;">
-                  <span><strong>${sp.name}</strong></span>
-                  <button type="button" class="cc-del-spell-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>
-                </div>
-              `).join("") || '<div class="aeris-empty-state">No spells selected yet.</div>'}
-            </div>
-          </div>
-        </div>
-      `;
+        `;
+      }
     }
 
     // ── STEP 8: STARTING GEAR & WEALTH ──
@@ -1744,9 +1983,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
             <div style="display:flex; flex-direction:column; gap:4px;">
               ${stepsMeta.map(s => `
-                <button type="button" class="cc-step-nav aeris-tab-btn ${step === s.num ? "active" : ""}" data-step="${s.num}" style="justify-content:space-between; padding:7px 9px; font-size:0.82em;">
+                <button type="button" class="cc-step-nav aeris-tab-btn ${step === s.num ? "active" : ""}" data-step="${s.num}" ${s.disabled ? "disabled" : ""} style="justify-content:space-between; padding:7px 9px; font-size:0.82em; ${s.disabled ? "opacity:0.42; cursor:not-allowed;" : ""}">
                   <span>${s.icon} ${s.num}. ${s.label}</span>
-                  <span style="color:${s.ok ? "var(--aeris-success)" : "var(--aeris-text-muted)"};">${s.ok ? "✓" : "○"}</span>
+                  <span style="color:${s.disabled ? "var(--aeris-text-muted)" : s.ok ? "var(--aeris-success)" : "var(--aeris-text-muted)"};">${s.disabled ? "—" : s.ok ? "✓" : "○"}</span>
                 </button>
               `).join("")}
             </div>
@@ -1801,8 +2040,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
     }
     const gmCfg = getCreatorGmConfig();
 
+    const derivedNow = this._computeDerivedStats(gmCfg);
     const goToStep = async (nextStep) => {
-      this.step = Math.max(1, Math.min(9, nextStep));
+      let target = Math.max(1, Math.min(9, nextStep));
+      // Automatically skip Step 7 (Spells) for non-spellcasters
+      if (target === 7 && !derivedNow.hasCaster) {
+        target = nextStep > this.step ? 8 : 6;
+      }
+      this.step = target;
       await this._saveDraft({ silent: true });
       this.render();
     };
@@ -1834,7 +2079,6 @@ export class CharacterCreatorApp extends ApplicationV2 {
     };
     bindIdentity("#cc-name", "name");
     bindIdentity("#cc-religion", "religion");
-    bindIdentity("#cc-gender", "gender");
     bindIdentity("#cc-age", "age");
     bindIdentity("#cc-height", "height");
     bindIdentity("#cc-weight", "weight");
@@ -1842,6 +2086,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
     bindIdentity("#cc-eyes", "eyes");
     bindIdentity("#cc-appearance", "appearance");
     bindIdentity("#cc-bio", "bio");
+
+    root.querySelector("#cc-gender")?.addEventListener("change", e => { this.draft.identity.gender = e.target.value; });
 
     root.querySelector("#cc-alignment")?.addEventListener("change", e => { this.draft.identity.alignment = e.target.value; });
     root.querySelector("#cc-portrait-url")?.addEventListener("input", e => {
@@ -1872,10 +2118,10 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
 
-    // ── Step 2 Listeners ──
+    // ── Step 2 Listeners (Isolated Pools & Rerolls per Stat Method!) ──
     root.querySelector("#cc-stat-method")?.addEventListener("change", e => {
       this.draft.statMethod = e.target.value;
-      this.draft.poolAssignments = { str: "", dex: "", con: "", int: "", wis: "", cha: "" };
+      this._normalizeDraftStructure();
       this.render();
     });
     root.querySelectorAll(".cc-stat-dec").forEach(btn => btn.addEventListener("click", () => {
@@ -1893,23 +2139,29 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
     root.querySelectorAll(".cc-pool-assign").forEach(sel => sel.addEventListener("change", () => {
-      this.draft.poolAssignments[sel.dataset.ab] = sel.value;
+      this._normalizeDraftStructure();
+      const m = this.draft.statMethod;
+      this.draft.poolAssignmentsByMethod[m] = this.draft.poolAssignmentsByMethod[m] || {};
+      this.draft.poolAssignmentsByMethod[m][sel.dataset.ab] = sel.value;
       this.render();
     }));
     root.querySelector("#cc-roll-stats-btn")?.addEventListener("click", async () => {
-      const formula = this.draft.statMethod === "roll_4d6_drop" ? "4d6kh3"
-        : this.draft.statMethod === "roll_2d6_plus_6" ? "2d6 + 6"
+      this._normalizeDraftStructure();
+      const m = this.draft.statMethod;
+      const formula = m === "roll_4d6_drop" ? "4d6kh3"
+        : m === "roll_2d6_plus_6" ? "2d6 + 6"
           : "3d6";
       const results = [];
       for (let i = 0; i < 6; i++) {
         const r = await new Roll(formula).evaluate();
-        // Undo 10x dice scaling if Roll._evaluate scaled d6 -> d60!
         const val = r.total > 25 ? Math.round(r.total / 10) : r.total;
         results.push(Math.max(3, Math.min(18, val)));
       }
-      if (this.draft.rolledPool.length > 0) this.draft.rerollsUsed += 1;
-      this.draft.rolledPool = results.sort((a, b) => b - a);
-      this.draft.poolAssignments = { str: "0", dex: "1", con: "2", int: "3", wis: "4", cha: "5" };
+      if ((this.draft.rolledPools[m] || []).length > 0) {
+        this.draft.rerollsByMethod[m] = Number(this.draft.rerollsByMethod[m] || 0) + 1;
+      }
+      this.draft.rolledPools[m] = results.sort((a, b) => b - a);
+      this.draft.poolAssignmentsByMethod[m] = { str: "0", dex: "1", con: "2", int: "3", wis: "4", cha: "5" };
       this.render();
     });
 
@@ -2139,7 +2391,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
 
-    // ── Step 7 Listeners (Spells) ──
+    // ── Step 7 Listeners (Spells — Caster-Only & Class-Filtered) ──
+    root.querySelector("#cc-spell-caster")?.addEventListener("change", e => {
+      this.selectedCasterClassName = e.target.value;
+      this.spellLevelFilter = "all";
+      this.render();
+    });
     root.querySelector("#cc-spell-search")?.addEventListener("input", e => {
       this.spellSearch = e.target.value;
       this.render();
@@ -2150,7 +2407,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
     });
     root.querySelectorAll(".cc-add-spell-row").forEach(row => row.addEventListener("click", () => {
       if (this.draft.spells.some(s => s.id === row.dataset.id)) return;
-      this.draft.spells.push({ id: row.dataset.id, pack: row.dataset.pack, name: row.dataset.name, img: row.dataset.img });
+      this.draft.spells.push({
+        id: row.dataset.id,
+        pack: row.dataset.pack,
+        name: row.dataset.name,
+        img: row.dataset.img,
+        casterClass: row.dataset.caster || "",
+        spellLevel: Number(row.dataset.splvl ?? 0)
+      });
       this.render();
     }));
     root.querySelectorAll(".cc-del-spell-btn").forEach(btn => btn.addEventListener("click", () => {
@@ -2253,7 +2517,7 @@ export function openCharacterCreatorGmSettings(onSaveCallback = null) {
     </div>
   `).join("");
 
-  new DialogV2({
+  const gmCreatorDialog = new DialogV2({
     window: { title: "⚙️ GM Character Creator Rules & Welcome Screen Designer", icon: "fas fa-hat-wizard", resizable: true },
     position: { width: 780, height: 780 },
     classes: ["aeris-workshop-app", "aeris-settings-dialog"],
@@ -2414,61 +2678,64 @@ export function openCharacterCreatorGmSettings(onSaveCallback = null) {
           if (typeof onSaveCallback === "function") onSaveCallback();
         }
       }
-    ],
-    render: (event, dialog) => {
-      const el = dialog?.element || event?.target?.element;
-      if (!el) return;
+    ]
+  });
 
-      const rebindSlides = () => {
-        const container = el.querySelector("#ccg-slides-container");
-        if (!container) return;
-        container.innerHTML = renderSlidesEditorHtml();
-        container.querySelectorAll(".cc-gm-del-slide").forEach(btn => {
-          btn.addEventListener("click", () => {
-            syncSlidesFromDom();
-            workingSlides.splice(Number(btn.dataset.idx), 1);
-            rebindSlides();
-          });
-        });
-      };
+  gmCreatorDialog.addEventListener("render", () => {
+    const el = gmCreatorDialog.element;
+    if (!el) return;
 
-      const syncSlidesFromDom = () => {
-        workingSlides = Array.from(el.querySelectorAll(".cc-gm-slide-card")).map(card => ({
-          title: card.querySelector(".cc-gm-slide-title")?.value || "",
-          img: card.querySelector(".cc-gm-slide-img")?.value || "",
-          body: card.querySelector(".cc-gm-slide-body")?.value || ""
-        }));
-      };
+    const syncSlidesFromDom = () => {
+      workingSlides = Array.from(el.querySelectorAll(".cc-gm-slide-card")).map(card => ({
+        title: card.querySelector(".cc-gm-slide-title")?.value || "",
+        img: card.querySelector(".cc-gm-slide-img")?.value || "",
+        body: card.querySelector(".cc-gm-slide-body")?.value || ""
+      }));
+    };
 
-      el.querySelector("#ccg-add-slide-btn")?.addEventListener("click", () => {
-        syncSlidesFromDom();
-        workingSlides.push({ title: `Slide ${workingSlides.length + 1}`, img: "", body: "<p>Write your world lore or onboarding instructions here...</p>" });
-        rebindSlides();
-      });
-
-      el.querySelector("#ccg-preview-welcome-btn")?.addEventListener("click", () => {
-        new WorldWelcomeApp(null).render({ force: true });
-      });
-
-      el.querySelectorAll(".cc-approve-sub-btn").forEach(btn => {
-        btn.addEventListener("click", async () => {
-          const uid = btn.dataset.uid;
-          const u = game.users.get(uid);
-          const sub = u?.getFlag(MODULE_ID, "pendingCharacterSubmission");
-          if (!sub?.payload) return;
-          btn.disabled = true;
-          try {
-            const actor = await finalizeActorCreationFromPayload(sub.payload, uid);
-            ui.notifications.info(`Approved & created "${actor.name}" for ${u.name}!`);
-            btn.textContent = "✔️ Created";
-          } catch (err) {
-            ui.notifications.error(`Failed: ${err.message}`);
-            btn.disabled = false;
-          }
+    const rebindSlides = () => {
+      const container = el.querySelector("#ccg-slides-container");
+      if (!container) return;
+      container.innerHTML = renderSlidesEditorHtml();
+      container.querySelectorAll(".cc-gm-del-slide").forEach(btn => {
+        btn.addEventListener("click", () => {
+          syncSlidesFromDom();
+          workingSlides.splice(Number(btn.dataset.idx), 1);
+          rebindSlides();
         });
       });
+    };
 
+    el.querySelector("#ccg-add-slide-btn")?.addEventListener("click", () => {
+      syncSlidesFromDom();
+      workingSlides.push({ title: `Slide ${workingSlides.length + 1}`, img: "", body: "<p>Write your world lore or onboarding instructions here...</p>" });
       rebindSlides();
-    }
-  }).render({ force: true });
+    });
+
+    el.querySelector("#ccg-preview-welcome-btn")?.addEventListener("click", () => {
+      new WorldWelcomeApp(null).render({ force: true });
+    });
+
+    el.querySelectorAll(".cc-approve-sub-btn").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const uid = btn.dataset.uid;
+        const u = game.users.get(uid);
+        const sub = u?.getFlag(MODULE_ID, "pendingCharacterSubmission");
+        if (!sub?.payload) return;
+        btn.disabled = true;
+        try {
+          const actor = await finalizeActorCreationFromPayload(sub.payload, uid);
+          ui.notifications.info(`Approved & created "${actor.name}" for ${u.name}!`);
+          btn.textContent = "✔️ Created";
+        } catch (err) {
+          ui.notifications.error(`Failed: ${err.message}`);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    rebindSlides();
+  });
+
+  gmCreatorDialog.render({ force: true });
 }

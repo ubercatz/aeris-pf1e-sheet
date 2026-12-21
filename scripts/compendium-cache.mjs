@@ -18,7 +18,13 @@ export const COMPENDIUM_INDEX_FIELDS = [
   "system.price.unit",
   "system.weaponGroups",
   "system.baseTypes",
-  "system.cursed"
+  "system.cursed",
+  "system.cl",
+  "system.aura",
+  "system.level",
+  "system.school",
+  "system.learnedAt",
+  "system.learnedAt.class"
 ];
 
 /**

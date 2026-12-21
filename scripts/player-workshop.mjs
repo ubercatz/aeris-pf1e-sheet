@@ -1728,7 +1728,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:0.78em; color:var(--aeris-text-muted); cursor:pointer; padding:2px 2px 0;">
               <span style="display:flex; align-items:center; gap:6px; font-weight:600; color:var(--aeris-text);">
                 <input type="checkbox" id="workshop-have-materials-cb" ${data.onlyCraftable ? "checked" : ""}>
-                <span>✅ Have Materials Only</span>
+                <span>Have Materials Only</span>
               </span>
               <span>${data.isMasterwork ? "Masterwork" : "Standard"} · ${data.validMaterials[data.selectedMaterial]?.name || "Base"}</span>
             </label>
@@ -2039,7 +2039,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; font-size:0.78em; color:var(--aeris-text-muted); cursor:pointer; padding:2px 2px 0;">
               <span style="display:flex; align-items:center; gap:6px; font-weight:600; color:var(--aeris-text);">
                 <input type="checkbox" id="workshop-wondrous-have-mats" ${data.wondrousOnlyCraftable ? "checked" : ""}>
-                <span>✅ Have Materials Only</span>
+                <span>Have Materials Only</span>
               </span>
               <span>Spellcraft: ${data.spellcraftSkill.mod >= 0 ? "+" : ""}${data.spellcraftSkill.mod} (${data.spellcraftSkill.rank} Ranks)</span>
             </label>
@@ -3536,10 +3536,16 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const rolledTiers = [stabilityEval.tier, weightEval.tier];
       const variedNotes = [];
 
-      // 1. Scan PF1e Active Changes (e.g. Cloak +1 saves, Belt +2 STR, Ring +1 AC, Boots +5 Stealth)
-      if (scanNumeric && Array.isArray(itemData.system?.changes) && itemData.system.changes.length > 0) {
-        for (let cIdx = 0; cIdx < itemData.system.changes.length; cIdx++) {
-          const ch = itemData.system.changes[cIdx];
+      // 1. Scan PF1e Active Changes (PF1e v12 Object/Collection OR Array safe!)
+      const rawChanges = itemData.system?.changes;
+      const changesList = Array.isArray(rawChanges)
+        ? rawChanges
+        : rawChanges?.contents
+          ? rawChanges.contents
+          : (rawChanges && typeof rawChanges === "object" ? Object.values(rawChanges) : []);
+      if (scanNumeric && changesList.length > 0) {
+        for (let cIdx = 0; cIdx < changesList.length; cIdx++) {
+          const ch = changesList[cIdx];
           if (!ch || typeof ch.formula !== "string") continue;
           const trimmed = ch.formula.trim();
           const numMatch = trimmed.match(/^([+-]?\d+(?:\.\d+)?)$/);
@@ -4084,7 +4090,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       </label>
     `).join("");
 
-    new DialogV2({
+    const gmDialog = new DialogV2({
       window: { title: `⚙️ GM Workshop Control Center — ${currentDisc.label}`, icon: "fas fa-sliders-h", resizable: true },
       position: { width: 780, height: 760 },
       classes: ["aeris-workshop-app", "aeris-settings-dialog"],
@@ -4358,18 +4364,21 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             this.render();
           }
         }
-      ],
-      render: (event, dialog) => {
-        const el = dialog?.element || event?.target?.element;
-        if (!el) return;
-        el.querySelector("#gm-tag-station-btn")?.addEventListener("click", async () => {
-          const stType = el.querySelector("#gm-tag-station-type")?.value || "universal";
-          await tagSelectedPlaceableAsStation(stType);
-        });
-        el.querySelector("#gm-open-tools-compendium-btn")?.addEventListener("click", async () => {
-          await ensureArtisanToolsCompendium({ openAfter: true, notify: true });
-        });
-      }
-    }).render({ force: true });
+      ]
+    });
+
+    gmDialog.addEventListener("render", () => {
+      const el = gmDialog.element;
+      if (!el) return;
+      el.querySelector("#gm-tag-station-btn")?.addEventListener("click", async () => {
+        const stType = el.querySelector("#gm-tag-station-type")?.value || "universal";
+        await tagSelectedPlaceableAsStation(stType);
+      });
+      el.querySelector("#gm-open-tools-compendium-btn")?.addEventListener("click", async () => {
+        await ensureArtisanToolsCompendium({ openAfter: true, notify: true });
+      });
+    });
+
+    gmDialog.render({ force: true });
   }
 }

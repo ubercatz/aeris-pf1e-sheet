@@ -147,7 +147,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(poisoner.*kit|poison.*kit|toxicolog.*kit|alchemist.*lab|alchemist.*kit|artisan's\s*tools.*poison)/i,
     basePrice: 50,
     weight: 3,
-    img: "icons/tools/laboratory/vials-blue-pink.webp",
+    img: "icons/tools/laboratory/vial-blue-liquid.webp",
     desc: "Stoppered glass phials, fine syringes, filter cloth, and protective gloves for safely extracting toxins."
   },
   leather: {
@@ -155,7 +155,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(leatherwork.*kit|leatherwork.*tool|cobbler.*kit|cobbler.*tool|tanner.*tool|saddler.*tool|artisan's\s*tools.*(leather|cobbler|shoe|tan|saddle))/i,
     basePrice: 10,
     weight: 4,
-    img: "icons/tools/hand/awl-steel-brown.webp",
+    img: "icons/tools/hand/scissors-steel-grey.webp",
     desc: "Stitching awls, skiving knives, wooden lasts, and waxed sinew thread for leather armor, boots, and saddlery."
   },
   clothing: {
@@ -187,7 +187,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(trapmak.*kit|trap.*tool|engineer.*kit|engineer.*tool|siege.*tool|thieves.*tool|mason.*tool|artisan's\s*tools.*(trap|siege|engineer|mason|min))/i,
     basePrice: 25,
     weight: 5,
-    img: "icons/tools/hand/gears-brass-brown.webp",
+    img: "icons/tools/hand/wrench-steel-grey.webp",
     desc: "Tension springs, calipers, wire cutters, plumb lines, and pry bars for traps, masonry, and engineering."
   },
   scribe: {
@@ -211,7 +211,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(arcane\s*etcher|runecarver's\s*chisel|enchanting\s*stylus|arcane\s*scribe)/i,
     basePrice: 150,
     weight: 1,
-    img: "icons/tools/hand/chisel.webp",
+    img: "icons/tools/scribal/ink-quill-red.webp",
     desc: "A finely balanced crystal-tipped etching stylus used to inscribe arcane resonance matrices onto masterwork gear."
   }
 };
@@ -1236,6 +1236,7 @@ export function buildArtisanToolCompendiumEntries() {
         price: { base: baseGp, unit: "gp" },
         weight: { value: def.weight },
         identified: true,
+        uses: { per: "", value: 0, maxFormula: "" },
         description: {
           value: `<p>${def.desc}</p><p><strong>Workshop Tier:</strong> Standard (Unlocks <em>${tradeKey}</em> crafting).</p>`
         }
@@ -1263,6 +1264,7 @@ export function buildArtisanToolCompendiumEntries() {
         price: { base: mwkGp, unit: "gp" },
         weight: { value: def.weight },
         identified: true,
+        uses: { per: "", value: 0, maxFormula: "" },
         description: {
           value: `<p>${def.desc}</p><p><strong>Workshop Tier:</strong> Masterwork (Unlocks <em>${tradeKey}</em> crafting and grants <strong>+20</strong> circumstance bonus on 10x crafting checks).</p>`
         }
@@ -1290,8 +1292,7 @@ export function buildArtisanToolCompendiumEntries() {
         price: { base: magicGp, unit: "gp" },
         weight: { value: Math.max(0.5, Number((def.weight * 0.5).toFixed(1))) },
         identified: true,
-        aura: { school: "trs" },
-        cl: 7,
+        uses: { per: "", value: 0, maxFormula: "" },
         description: {
           value: `<p>${def.desc}</p><p><strong>Workshop Tier:</strong> Magical Runeforged (Unlocks <em>${tradeKey}</em> crafting, grants <strong>+50</strong> competence bonus on 10x crafting checks, and boosts crafting progress speed by <strong>1.25×</strong>).</p>`
         }
