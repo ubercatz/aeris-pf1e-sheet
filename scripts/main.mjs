@@ -567,12 +567,14 @@ Hooks.once("ready", () => {
     }, 1500);
   } else {
     // Auto-open Character Creator on login if player has no assigned character and no pending submission
-    setTimeout(() => {
+    setTimeout(async () => {
       const cfg = getCreatorGmConfig();
       const hasAssignedChar = Boolean(game.user.character);
       const hasPending = Boolean(game.user.getFlag(MODULE_ID, "pendingCharacterSubmission")?.payload);
       if (cfg.enabled !== false && cfg.autoOpenForNewPlayers !== false && !hasAssignedChar && !hasPending) {
-        new CharacterCreatorApp().render({ force: true });
+        const app = new CharacterCreatorApp();
+        await app.render({ force: true });
+        if (typeof app.bringToFront === "function") app.bringToFront();
       }
     }, 1200);
   }

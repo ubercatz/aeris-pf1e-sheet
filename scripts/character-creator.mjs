@@ -715,12 +715,30 @@ export class WorldWelcomeApp extends ApplicationV2 {
   }
 
   _replaceHTML(result, content) {
+    const activeEl = document.activeElement;
+    if (activeEl && content.contains(activeEl) && activeEl.id) {
+      this._restoreFocusId = activeEl.id;
+      this._restoreSelectionStart = typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+    } else {
+      this._restoreFocusId = null;
+    }
     content.replaceChildren(result);
   }
 
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    if (this._restoreFocusId) {
+      const target = root.querySelector(`#${CSS.escape(this._restoreFocusId)}`);
+      if (target && typeof target.focus === "function") {
+        target.focus();
+        if (this._restoreSelectionStart !== null && typeof target.setSelectionRange === "function") {
+          try { target.setSelectionRange(this._restoreSelectionStart, this._restoreSelectionStart); } catch (e) {}
+        }
+      }
+      this._restoreFocusId = null;
+    }
     root.querySelector("#welcome-prev-btn")?.addEventListener("click", () => {
       this.slideIdx = Math.max(0, this.slideIdx - 1);
       this.render();
@@ -746,8 +764,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
     const savedDraft = game.user.getFlag(MODULE_ID, "characterCreatorDraft");
 
     this.step = savedDraft?.step || 1;
-    this.state = savedDraft?.state
-      ? foundry.utils.deepClone(savedDraft.state)
+    const savedPayload = savedDraft?.draft || savedDraft?.state;
+    this.draft = savedPayload
+      ? foundry.utils.deepClone(savedPayload)
       : this._createInitialState(gmCfg);
 
     this.raceSearch = "";
@@ -855,13 +874,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
   }
 
   _syncLevelPlanLength() {
-    const target = Math.max(1, Math.min(20, Number(this.state.startingLevel || 1)));
-    while (this.state.levelPlan.length < target) {
-      const lvlNum = this.state.levelPlan.length + 1;
-      const prevClass = this.state.levelPlan[this.state.levelPlan.length - 1]?.classDef || null;
+    const target = Math.max(1, Math.min(20, Number(this.draft.startingLevel || 1)));
+    while (this.draft.levelPlan.length < target) {
+      const lvlNum = this.draft.levelPlan.length + 1;
+      const prevClass = this.draft.levelPlan[this.draft.levelPlan.length - 1]?.classDef || null;
       const gmCfg = getCreatorGmConfig();
       const autoHp = prevClass ? this._calcDefaultHpForLevel(prevClass.hd || 8, lvlNum, gmCfg.hpRule) : 0;
-      this.state.levelPlan.push({
+      this.draft.levelPlan.push({
         level: lvlNum,
         classDef: prevClass ? foundry.utils.deepClone(prevClass) : null,
         hpGained: autoHp,
@@ -870,8 +889,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
         asiAbility: lvlNum % 4 === 0 ? "str" : ""
       });
     }
-    if (this.state.levelPlan.length > target) {
-      this.state.levelPlan.length = target;
+    if (this.draft.levelPlan.length > target) {
+      this.draft.levelPlan.length = target;
     }
     if (this.editingLevelIdx >= target) this.editingLevelIdx = target - 1;
   }
@@ -885,7 +904,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
   }
 
   _computeDerivedStats(gmCfg) {
-    const st = this.state;
+    const st = this.draft;
     const isD200 = Boolean(st.isD200);
     const scale = isD200 ? 10 : 1;
 
@@ -1014,7 +1033,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     await game.user.setFlag(MODULE_ID, "characterCreatorDraft", {
       step: this.step,
       savedAt: Date.now(),
-      state: this.state
+      state: this.draft
     });
     if (!silent) ui.notifications.info("💾 Character Creator progress saved! You can resume anytime.");
   }
@@ -1028,7 +1047,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       gmCfg,
       isGM: game.user.isGM,
       step: this.step,
-      state: this.state,
+      state: this.draft,
       derived,
       allowedStatMethods: this._getAllowedStatMethods(gmCfg),
       races: this.compendiumRaces,
@@ -1756,12 +1775,30 @@ export class CharacterCreatorApp extends ApplicationV2 {
   }
 
   _replaceHTML(result, content) {
+    const activeEl = document.activeElement;
+    if (activeEl && content.contains(activeEl) && activeEl.id) {
+      this._restoreFocusId = activeEl.id;
+      this._restoreSelectionStart = typeof activeEl.selectionStart === "number" ? activeEl.selectionStart : null;
+    } else {
+      this._restoreFocusId = null;
+    }
     content.replaceChildren(result);
   }
 
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    if (this._restoreFocusId) {
+      const target = root.querySelector(`#${CSS.escape(this._restoreFocusId)}`);
+      if (target && typeof target.focus === "function") {
+        target.focus();
+        if (this._restoreSelectionStart !== null && typeof target.setSelectionRange === "function") {
+          try { target.setSelectionRange(this._restoreSelectionStart, this._restoreSelectionStart); } catch (e) {}
+        }
+      }
+      this._restoreFocusId = null;
+    }
     const gmCfg = getCreatorGmConfig();
 
     const goToStep = async (nextStep) => {
@@ -1784,7 +1821,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       });
       if (!ok) return;
       await game.user.unsetFlag(MODULE_ID, "characterCreatorDraft");
-      this.state = this._createInitialState(gmCfg);
+      this.draft = this._createInitialState(gmCfg);
       this.step = 1;
       this.render();
     });
@@ -1792,7 +1829,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     // ── Step 1 Listeners ──
     const bindIdentity = (sel, key) => {
       root.querySelector(sel)?.addEventListener("input", e => {
-        this.state.identity[key] = e.target.value;
+        this.draft.identity[key] = e.target.value;
       });
     };
     bindIdentity("#cc-name", "name");
@@ -1806,9 +1843,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
     bindIdentity("#cc-appearance", "appearance");
     bindIdentity("#cc-bio", "bio");
 
-    root.querySelector("#cc-alignment")?.addEventListener("change", e => { this.state.identity.alignment = e.target.value; });
+    root.querySelector("#cc-alignment")?.addEventListener("change", e => { this.draft.identity.alignment = e.target.value; });
     root.querySelector("#cc-portrait-url")?.addEventListener("input", e => {
-      this.state.identity.portrait = e.target.value;
+      this.draft.identity.portrait = e.target.value;
       const prev = root.querySelector("#cc-portrait-preview");
       if (prev && e.target.value) prev.src = e.target.value;
     });
@@ -1817,51 +1854,51 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (!FP) return ui.notifications.warn("FilePicker unavailable; paste an image URL instead.");
       new FP({
         type: "image",
-        current: this.state.identity.portrait || "",
+        current: this.draft.identity.portrait || "",
         callback: (path) => {
-          this.state.identity.portrait = path;
+          this.draft.identity.portrait = path;
           this.render();
         }
       }).render(true);
     });
     root.querySelector("#cc-d200-mode")?.addEventListener("change", e => {
-      this.state.isD200 = e.target.checked;
+      this.draft.isD200 = e.target.checked;
       this.render();
     });
     root.querySelector("#cc-start-level")?.addEventListener("change", e => {
       const v = Math.max(gmCfg.minStartingLevel, Math.min(gmCfg.maxStartingLevel, parseInt(e.target.value, 10) || 1));
-      this.state.startingLevel = v;
+      this.draft.startingLevel = v;
       this._syncLevelPlanLength();
       this.render();
     });
 
     // ── Step 2 Listeners ──
     root.querySelector("#cc-stat-method")?.addEventListener("change", e => {
-      this.state.statMethod = e.target.value;
-      this.state.poolAssignments = { str: "", dex: "", con: "", int: "", wis: "", cha: "" };
+      this.draft.statMethod = e.target.value;
+      this.draft.poolAssignments = { str: "", dex: "", con: "", int: "", wis: "", cha: "" };
       this.render();
     });
     root.querySelectorAll(".cc-stat-dec").forEach(btn => btn.addEventListener("click", () => {
       const ab = btn.dataset.ab;
-      this.state.baseAbilities[ab] = Math.max(gmCfg.pointBuyMin, (this.state.baseAbilities[ab] || 10) - 1);
+      this.draft.baseAbilities[ab] = Math.max(gmCfg.pointBuyMin, (this.draft.baseAbilities[ab] || 10) - 1);
       this.render();
     }));
     root.querySelectorAll(".cc-stat-inc").forEach(btn => btn.addEventListener("click", () => {
       const ab = btn.dataset.ab;
-      this.state.baseAbilities[ab] = Math.min(gmCfg.pointBuyMax, (this.state.baseAbilities[ab] || 10) + 1);
+      this.draft.baseAbilities[ab] = Math.min(gmCfg.pointBuyMax, (this.draft.baseAbilities[ab] || 10) + 1);
       this.render();
     }));
     root.querySelectorAll(".cc-manual-stat").forEach(inp => inp.addEventListener("change", () => {
-      this.state.baseAbilities[inp.dataset.ab] = Math.max(3, Math.min(30, parseInt(inp.value, 10) || 10));
+      this.draft.baseAbilities[inp.dataset.ab] = Math.max(3, Math.min(30, parseInt(inp.value, 10) || 10));
       this.render();
     }));
     root.querySelectorAll(".cc-pool-assign").forEach(sel => sel.addEventListener("change", () => {
-      this.state.poolAssignments[sel.dataset.ab] = sel.value;
+      this.draft.poolAssignments[sel.dataset.ab] = sel.value;
       this.render();
     }));
     root.querySelector("#cc-roll-stats-btn")?.addEventListener("click", async () => {
-      const formula = this.state.statMethod === "roll_4d6_drop" ? "4d6kh3"
-        : this.state.statMethod === "roll_2d6_plus_6" ? "2d6 + 6"
+      const formula = this.draft.statMethod === "roll_4d6_drop" ? "4d6kh3"
+        : this.draft.statMethod === "roll_2d6_plus_6" ? "2d6 + 6"
           : "3d6";
       const results = [];
       for (let i = 0; i < 6; i++) {
@@ -1870,9 +1907,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
         const val = r.total > 25 ? Math.round(r.total / 10) : r.total;
         results.push(Math.max(3, Math.min(18, val)));
       }
-      if (this.state.rolledPool.length > 0) this.state.rerollsUsed += 1;
-      this.state.rolledPool = results.sort((a, b) => b - a);
-      this.state.poolAssignments = { str: "0", dex: "1", con: "2", int: "3", wis: "4", cha: "5" };
+      if (this.draft.rolledPool.length > 0) this.draft.rerollsUsed += 1;
+      this.draft.rolledPool = results.sort((a, b) => b - a);
+      this.draft.poolAssignments = { str: "0", dex: "1", con: "2", int: "3", wis: "4", cha: "5" };
       this.render();
     });
 
@@ -1886,7 +1923,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (!doc) return;
       const { mods, hasFlexPlus2 } = parseAbilityModsFromRaceDoc(doc);
       const isHuman = /\bhuman\b/i.test(doc.name);
-      this.state.race = {
+      this.draft.race = {
         id: doc.id,
         pack: row.dataset.pack,
         name: doc.name,
@@ -1904,7 +1941,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
     root.querySelector("#cc-custom-race-btn")?.addEventListener("click", () => {
-      this.state.race = {
+      this.draft.race = {
         isCustom: true,
         name: "Custom Heritage",
         size: "med",
@@ -1920,19 +1957,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
     root.querySelector("#cc-race-flex-ab")?.addEventListener("change", e => {
-      if (this.state.race) this.state.race.flexAbility = e.target.value;
+      if (this.draft.race) this.draft.race.flexAbility = e.target.value;
       this.render();
     });
-    root.querySelector("#cc-cr-name")?.addEventListener("input", e => { if (this.state.race) this.state.race.name = e.target.value; });
-    root.querySelector("#cc-cr-size")?.addEventListener("change", e => { if (this.state.race) this.state.race.size = e.target.value; });
-    root.querySelector("#cc-cr-speed")?.addEventListener("change", e => { if (this.state.race) this.state.race.speed = parseInt(e.target.value, 10) || 30; });
+    root.querySelector("#cc-cr-name")?.addEventListener("input", e => { if (this.draft.race) this.draft.race.name = e.target.value; });
+    root.querySelector("#cc-cr-size")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.size = e.target.value; });
+    root.querySelector("#cc-cr-speed")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.speed = parseInt(e.target.value, 10) || 30; });
     root.querySelectorAll(".cc-cr-mod").forEach(inp => inp.addEventListener("change", () => {
-      if (this.state.race) this.state.race.mods[inp.dataset.ab] = parseInt(inp.value, 10) || 0;
+      if (this.draft.race) this.draft.race.mods[inp.dataset.ab] = parseInt(inp.value, 10) || 0;
     }));
-    root.querySelector("#cc-cr-bfeat")?.addEventListener("change", e => { if (this.state.race) this.state.race.bonusFeat = e.target.checked; });
-    root.querySelector("#cc-cr-bskill")?.addEventListener("change", e => { if (this.state.race) this.state.race.bonusSkillPerLvl = e.target.checked; });
-    root.querySelector("#cc-cr-lang")?.addEventListener("input", e => { if (this.state.race) this.state.race.languages = e.target.value; });
-    root.querySelector("#cc-cr-traits")?.addEventListener("input", e => { if (this.state.race) this.state.race.traits = e.target.value; });
+    root.querySelector("#cc-cr-bfeat")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.bonusFeat = e.target.checked; });
+    root.querySelector("#cc-cr-bskill")?.addEventListener("change", e => { if (this.draft.race) this.draft.race.bonusSkillPerLvl = e.target.checked; });
+    root.querySelector("#cc-cr-lang")?.addEventListener("input", e => { if (this.draft.race) this.draft.race.languages = e.target.value; });
+    root.querySelector("#cc-cr-traits")?.addEventListener("input", e => { if (this.draft.race) this.draft.race.traits = e.target.value; });
 
     // ── Step 4 Listeners (Classes Per-Level) ──
     root.querySelectorAll(".cc-level-tab").forEach(btn => btn.addEventListener("click", () => {
@@ -1944,7 +1981,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
     const assignClassToCurrentLevel = (classDef) => {
-      const cur = this.state.levelPlan[this.editingLevelIdx];
+      const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur) return;
       cur.classDef = foundry.utils.deepClone(classDef);
       cur.hpGained = this._calcDefaultHpForLevel(classDef.hd || 8, cur.level, gmCfg.hpRule);
@@ -1961,7 +1998,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     root.querySelectorAll(".cc-advance-existing-btn").forEach(btn => btn.addEventListener("click", () => {
       const existing = [];
       const seen = new Set();
-      for (const l of this.state.levelPlan) {
+      for (const l of this.draft.levelPlan) {
         if (!l.classDef) continue;
         const k = l.classDef.isCustom ? `custom:${l.classDef.name}` : `${l.classDef.pack}:${l.classDef.id}`;
         if (!seen.has(k)) { seen.add(k); existing.push(l.classDef); }
@@ -1987,17 +2024,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
       });
     });
     root.querySelector("#cc-fill-all-levels-btn")?.addEventListener("click", () => {
-      const cur = this.state.levelPlan[this.editingLevelIdx];
+      const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur?.classDef) return;
-      for (let i = this.editingLevelIdx; i < this.state.levelPlan.length; i++) {
-        this.state.levelPlan[i].classDef = foundry.utils.deepClone(cur.classDef);
-        this.state.levelPlan[i].hpGained = this._calcDefaultHpForLevel(cur.classDef.hd || 8, this.state.levelPlan[i].level, gmCfg.hpRule);
-        this.state.levelPlan[i].hpRolled = false;
+      for (let i = this.editingLevelIdx; i < this.draft.levelPlan.length; i++) {
+        this.draft.levelPlan[i].classDef = foundry.utils.deepClone(cur.classDef);
+        this.draft.levelPlan[i].hpGained = this._calcDefaultHpForLevel(cur.classDef.hd || 8, this.draft.levelPlan[i].level, gmCfg.hpRule);
+        this.draft.levelPlan[i].hpRolled = false;
       }
       this.render();
     });
     root.querySelector("#cc-roll-lvl-hp-btn")?.addEventListener("click", async () => {
-      const cur = this.state.levelPlan[this.editingLevelIdx];
+      const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur?.classDef) return;
       const hd = Number(cur.classDef.hd || 8);
       const r = await new Roll(`1d${hd}`).evaluate();
@@ -2007,16 +2044,16 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
     root.querySelector("#cc-lvl-fc")?.addEventListener("change", e => {
-      const cur = this.state.levelPlan[this.editingLevelIdx];
+      const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (cur) cur.favoredBonus = e.target.value;
       this.render();
     });
     root.querySelector("#cc-lvl-asi")?.addEventListener("change", e => {
-      const cur = this.state.levelPlan[this.editingLevelIdx];
+      const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (cur) cur.asiAbility = e.target.value;
       this.render();
     });
-    const curLvlObj = this.state.levelPlan[this.editingLevelIdx];
+    const curLvlObj = this.draft.levelPlan[this.editingLevelIdx];
     if (curLvlObj?.classDef?.isCustom) {
       root.querySelector("#cc-ccls-name")?.addEventListener("input", e => { curLvlObj.classDef.name = e.target.value; });
       root.querySelector("#cc-ccls-hd")?.addEventListener("change", e => {
@@ -2036,33 +2073,33 @@ export class CharacterCreatorApp extends ApplicationV2 {
     // ── Step 5 Listeners (Skills) ──
     root.querySelectorAll(".cc-sk-dec").forEach(btn => btn.addEventListener("click", () => {
       const id = btn.dataset.id;
-      this.state.skillRanks[id] = Math.max(0, (this.state.skillRanks[id] || 0) - 1);
+      this.draft.skillRanks[id] = Math.max(0, (this.draft.skillRanks[id] || 0) - 1);
       this.render();
     }));
     root.querySelectorAll(".cc-sk-inc").forEach(btn => btn.addEventListener("click", () => {
       const id = btn.dataset.id;
-      this.state.skillRanks[id] = Math.min(this.state.startingLevel, (this.state.skillRanks[id] || 0) + 1);
+      this.draft.skillRanks[id] = Math.min(this.draft.startingLevel, (this.draft.skillRanks[id] || 0) + 1);
       this.render();
     }));
     root.querySelector("#cc-add-subskill-btn")?.addEventListener("click", () => {
       const grp = root.querySelector("#cc-new-sub-group")?.value || "craft";
       const nm = root.querySelector("#cc-new-sub-name")?.value?.trim();
       if (!nm) return ui.notifications.warn("Enter a Craft / Profession / Perform specialty name.");
-      this.state.customSubskills.push({ group: grp, name: nm, rank: 1 });
+      this.draft.customSubskills.push({ group: grp, name: nm, rank: 1 });
       this.render();
     });
     root.querySelectorAll(".cc-sub-dec").forEach(btn => btn.addEventListener("click", () => {
-      const cs = this.state.customSubskills[Number(btn.dataset.idx)];
+      const cs = this.draft.customSubskills[Number(btn.dataset.idx)];
       if (cs) cs.rank = Math.max(0, cs.rank - 1);
       this.render();
     }));
     root.querySelectorAll(".cc-sub-inc").forEach(btn => btn.addEventListener("click", () => {
-      const cs = this.state.customSubskills[Number(btn.dataset.idx)];
-      if (cs) cs.rank = Math.min(this.state.startingLevel, cs.rank + 1);
+      const cs = this.draft.customSubskills[Number(btn.dataset.idx)];
+      if (cs) cs.rank = Math.min(this.draft.startingLevel, cs.rank + 1);
       this.render();
     }));
     root.querySelectorAll(".cc-sub-del").forEach(btn => btn.addEventListener("click", () => {
-      this.state.customSubskills.splice(Number(btn.dataset.idx), 1);
+      this.draft.customSubskills.splice(Number(btn.dataset.idx), 1);
       this.render();
     }));
 
@@ -2072,8 +2109,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
     root.querySelectorAll(".cc-add-feat-row").forEach(row => row.addEventListener("click", () => {
-      if (this.state.feats.some(f => f.id === row.dataset.id)) return;
-      this.state.feats.push({
+      if (this.draft.feats.some(f => f.id === row.dataset.id)) return;
+      this.draft.feats.push({
         id: row.dataset.id,
         pack: row.dataset.pack,
         name: row.dataset.name,
@@ -2084,7 +2121,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
     root.querySelectorAll(".cc-del-feat-btn").forEach(btn => btn.addEventListener("click", () => {
-      this.state.feats.splice(Number(btn.dataset.idx), 1);
+      this.draft.feats.splice(Number(btn.dataset.idx), 1);
       this.render();
     }));
     root.querySelector("#cc-add-cfeat-btn")?.addEventListener("click", () => {
@@ -2092,7 +2129,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const kind = root.querySelector("#cc-cfeat-kind")?.value || "feat";
       const desc = root.querySelector("#cc-cfeat-desc")?.value?.trim() || "";
       if (!name) return ui.notifications.warn("Enter a feat or trait name.");
-      this.state.feats.push({
+      this.draft.feats.push({
         id: foundry.utils.randomID(),
         name,
         desc,
@@ -2112,18 +2149,18 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
     root.querySelectorAll(".cc-add-spell-row").forEach(row => row.addEventListener("click", () => {
-      if (this.state.spells.some(s => s.id === row.dataset.id)) return;
-      this.state.spells.push({ id: row.dataset.id, pack: row.dataset.pack, name: row.dataset.name, img: row.dataset.img });
+      if (this.draft.spells.some(s => s.id === row.dataset.id)) return;
+      this.draft.spells.push({ id: row.dataset.id, pack: row.dataset.pack, name: row.dataset.name, img: row.dataset.img });
       this.render();
     }));
     root.querySelectorAll(".cc-del-spell-btn").forEach(btn => btn.addEventListener("click", () => {
-      this.state.spells.splice(Number(btn.dataset.idx), 1);
+      this.draft.spells.splice(Number(btn.dataset.idx), 1);
       this.render();
     }));
 
     // ── Step 8 Listeners (Starter Kit) ──
     root.querySelectorAll(".cc-kit-radio").forEach(rad => rad.addEventListener("change", e => {
-      this.state.starterKitId = e.target.value;
+      this.draft.starterKitId = e.target.value;
       this.render();
     }));
 
@@ -2134,7 +2171,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const derived = this._computeDerivedStats(gmCfg);
 
       const payload = {
-        ...foundry.utils.deepClone(this.state),
+        ...foundry.utils.deepClone(this.draft),
         finalAbilities: derived.finalAbilities,
         remainingGold: derived.remainingGold
       };
