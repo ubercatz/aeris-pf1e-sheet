@@ -9,6 +9,26 @@
 
 import { CompendiumCache } from "./compendium-cache.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
+import {
+  ALL_BUILTIN_PACKS,
+  POWER_SYSTEM_META,
+  isExternalPackEnabled,
+  getPackSummaries,
+  getExternalCompendiumPackSummaries,
+  getEnabledExpansionClasses,
+  getPackClassById,
+  getArchetypeById,
+  getClassOptionById,
+  getArchetypesForClass,
+  checkArchetypeConflicts,
+  applyArchetypeOverrides,
+  getClassOptionsForClass,
+  checkPrestigePrerequisites,
+  getEnabledPackFeats,
+  getPackFeatById,
+  getEnabledPackPowers,
+  getPackPowerById
+} from "./packs/content-pack-manager.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -25,6 +45,9 @@ export const DEFAULT_CREATOR_GM_CONFIG = {
   allowCustomClass: true,
   allowCustomFeats: true,
   allow3ppFavoredClass: true,
+  // Modular Expansion Content Packs (d20PFSRD 1PP + Library of Metzofitz 3PP + External Compendiums)
+  enabledPacks: {},
+  enabledExternalPacks: {},
   // Race category & individual restrictions
   allowCoreRaces: true,
   allowFeaturedRaces: true,
@@ -101,6 +124,12 @@ export function getCreatorGmConfig() {
       disabledClasses: Array.isArray(saved.disabledClasses)
         ? saved.disabledClasses.map(x => String(x || "").toLowerCase().trim()).filter(Boolean)
         : [],
+      enabledPacks: (saved.enabledPacks && typeof saved.enabledPacks === "object")
+        ? { ...saved.enabledPacks }
+        : {},
+      enabledExternalPacks: (saved.enabledExternalPacks && typeof saved.enabledExternalPacks === "object")
+        ? { ...saved.enabledExternalPacks }
+        : {},
       allowedAlignments: Array.isArray(saved.allowedAlignments) && saved.allowedAlignments.length
         ? saved.allowedAlignments
         : [...DEFAULT_CREATOR_GM_CONFIG.allowedAlignments],
@@ -285,23 +314,27 @@ export function classifyClassEntry(entry) {
   const clean = stripParensName(entry?.name);
   const subType = String(entry?.system?.subType || "").toLowerCase();
   const isUnchained = /\bunchained\b/i.test(full);
-  const isPrestige = subType === "prestige";
+  const isPrestige = Boolean(entry?.isPrestige) || subType === "prestige";
   const isNpc = subType === "npc" || /\b(adept|aristocrat|commoner|expert|warrior)\b/i.test(clean);
 
   let category = "3pp";
   if (isNpc) category = "npc";
   else if (isPrestige) category = "prestige";
+  else if (entry?.is3pp) category = "3pp";
   else if (CORE_CLASSES_SET.has(clean)) category = "core";
   else if (BASE_CLASSES_SET.has(clean)) category = "base";
   else if (HYBRID_CLASSES_SET.has(clean)) category = "hybrid";
   else if (OCCULT_CLASSES_SET.has(clean)) category = "occult";
 
   const casting = entry?.system?.casting || {};
-  const castTypeStr = String(casting.type || "").toLowerCase();
-  const hasCasting = Boolean(castTypeStr && castTypeStr !== "none") || Boolean(casting.ability);
+  const castTypeStr = String(casting.type || entry?.castingType || "").toLowerCase();
+  const pSys = String(entry?.powerSystem || "").toLowerCase();
+  const isPureMartial = pSys === "maneuvers" || (pSys === "spheres" && entry?.sphereTrack === "might") || castTypeStr === "martial";
+  const hasCasting = !isPureMartial && (Boolean(castTypeStr && castTypeStr !== "none") || Boolean(casting.ability) || Boolean(entry?.isCaster));
 
   let casterType = "none";
-  if (PSYCHIC_CASTERS_SET.has(clean) || castTypeStr === "psychic") casterType = "psychic";
+  if (isPureMartial) casterType = "none";
+  else if (pSys === "psionics" || PSYCHIC_CASTERS_SET.has(clean) || castTypeStr === "psychic") casterType = "psychic";
   else if (ARCANE_CASTERS_SET.has(clean) || castTypeStr === "arcane") casterType = "arcane";
   else if (DIVINE_CASTERS_SET.has(clean) || castTypeStr === "divine") casterType = "divine";
   else if (hasCasting) casterType = "other_caster";
@@ -400,17 +433,39 @@ function parseAbilityModsFromRaceDoc(doc) {
 function getClassSpellProgression(classDef) {
   const nameLow = String(classDef?.name || "").toLowerCase();
   if (!classDef?.isCaster) return "none";
-  if (/\b(paladin|antipaladin|ranger|bloodrager)\b/i.test(nameLow)) return "low4";
-  if (/\b(alchemist|bard|hunter|inquisitor|investigator|magus|mesmerist|occultist|skald|spiritualist|summoner|warpriest|medium)\b/i.test(nameLow)) return "med6";
-  if (/\b(sorcerer|oracle|arcanist)\b/i.test(nameLow)) return "full_spont";
+  if (classDef?.castingProgression && ["low4", "med6", "full", "full_spont", "full_prep"].includes(classDef.castingProgression)) {
+    return classDef.castingProgression;
+  }
+  if (classDef?.isPrestige && classDef?.castingProgression && classDef.castingProgression !== "none") {
+    return "full_prep";
+  }
+  if (/\b(paladin|antipaladin|ranger|bloodrager|marksman|dragonrider)\b/i.test(nameLow)) return "low4";
+  if (/\b(alchemist|bard|hunter|inquisitor|investigator|magus|mesmerist|occultist|skald|spiritualist|summoner|warpriest|medium|psychic warrior|cryptic|dread|highlord|voyager)\b/i.test(nameLow)) return "med6";
+  if (/\b(sorcerer|oracle|arcanist|wilder)\b/i.test(nameLow)) return "full_spont";
   return "full_prep";
 }
 
 function getMaxCastableSpellLevel(classDef, classLevels) {
   const lvl = Number(classLevels || 0);
   if (!classDef?.isCaster || lvl <= 0) return -1;
+  const pSys = classDef?.powerSystem || "spells";
+  if (pSys === "spheres") {
+    return Math.min(5, Math.max(1, Math.ceil(lvl / 4)));
+  }
+  if (pSys === "akasha") {
+    return Math.min(5, Math.max(1, Math.ceil(lvl / 3)));
+  }
+  if (pSys === "maneuvers") {
+    return Math.min(9, Math.max(1, Math.ceil(lvl / 2)));
+  }
   const prog = getClassSpellProgression(classDef);
   if (prog === "low4") {
+    if (pSys === "psionics") {
+      if (lvl >= 13) return 4;
+      if (lvl >= 10) return 3;
+      if (lvl >= 7) return 2;
+      return 1;
+    }
     if (lvl < 4) return -1;
     if (lvl >= 13) return 4;
     if (lvl >= 10) return 3;
@@ -712,12 +767,18 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
   }
 
   for (const agg of classSummaryMap.values()) {
-    if (getMaxCastableSpellLevel(agg.def, agg.levels) >= 0) anySpellcaster = true;
-    const def = agg.def;
+    const classArchIds = payload.archetypesByClass?.[agg.def.name] || [];
+    const classArchObjs = classArchIds.map(id => getArchetypeById(id)).filter(Boolean);
+    const effDef = applyArchetypeOverrides(agg.def, classArchObjs);
+
+    if (getMaxCastableSpellLevel(effDef, agg.levels) >= 0) anySpellcaster = true;
+    const def = effDef;
     const altNotesText = agg.fcAltNotes.length
       ? Array.from(new Set(agg.fcAltNotes)).map(n => `${n} (×${agg.fcAltNotes.filter(x => x === n).length})`).join(" | ")
       : "";
-    if (!def.isCustom && def.pack && def.id) {
+    const isPackClass = Boolean(def._isPackEntry || String(def.pack || "").startsWith("pack:"));
+
+    if (!def.isCustom && !isPackClass && def.pack && def.id) {
       try {
         const pack = game.packs.get(def.pack);
         const doc = pack ? await pack.getDocument(def.id) : null;
@@ -727,6 +788,11 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           obj.system = obj.system || {};
           obj.system.level = agg.levels;
           obj.system.hp = agg.hpTotal * scale;
+          if (classArchObjs.length > 0) {
+            obj.system.hd = Number(def.hd || obj.system.hd || 8);
+            obj.system.bab = def.bab || obj.system.bab || "med";
+            obj.system.skillsPerLevel = Number(def.skillsPerLevel ?? obj.system.skillsPerLevel ?? 2);
+          }
           obj.system.fc = {
             hp: { value: agg.fcHp * scale },
             skill: { value: agg.fcSkill * scale },
@@ -743,12 +809,17 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
       }
     }
 
+    const packDescParts = [];
+    if (def._packShortName) packDescParts.push(`<p><strong>Source Pack:</strong> ${def._packShortName}</p>`);
+    if (def.prereqText) packDescParts.push(`<p><strong>Prerequisites:</strong> ${def.prereqText}</p>`);
+    if (def.summary) packDescParts.push(`<p>${def.summary}</p>`);
+
     embeddedToCreate.push({
       name: def.name || "Custom Class",
       type: "class",
       img: def.img || "icons/svg/sword.svg",
       system: {
-        subType: "base",
+        subType: def.isPrestige ? "prestige" : "base",
         level: agg.levels,
         hd: Number(def.hd || 8),
         hp: agg.hpTotal * scale,
@@ -760,9 +831,10 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           will: { value: def.goodSaves?.will ? "high" : "low" }
         },
         classSkills: def.classSkills || {},
-        casting: def.isCaster
+        casting: (def.isCaster && (def.powerSystem || "spells") === "spells")
           ? { type: def.castingType || "prepared", ability: def.castingAbility || "int", progression: "high" }
           : { type: "" },
+        description: { value: packDescParts.join("\n") },
         fc: {
           hp: { value: agg.fcHp * scale },
           skill: { value: agg.fcSkill * scale },
@@ -773,9 +845,46 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     });
   }
 
-  // 3. Feats & Traits
+  // 2b. Selected Archetypes & Class Options (Domains, Bloodlines, Disciplines, Spheres, Passions, etc.)
+  for (const [clsName, archIds] of Object.entries(payload.archetypesByClass || {})) {
+    for (const aId of (Array.isArray(archIds) ? archIds : [])) {
+      const aObj = getArchetypeById(aId);
+      if (!aObj) continue;
+      embeddedToCreate.push({
+        name: `Archetype: ${aObj.name} (${clsName})`,
+        type: "feat",
+        img: "icons/sundries/scrolls/scroll-bound-gold-brown.webp",
+        system: {
+          subType: "classFeat",
+          description: {
+            value: `<p><strong>Base Class:</strong> ${clsName} · <strong>Source:</strong> ${aObj._packShortName || "Expansion Pack"}</p>${aObj.replaces?.length ? `<p><strong>Alters / Replaces:</strong> ${aObj.replaces.join(", ")}</p>` : ""}<p>${aObj.summary || ""}</p>`
+          }
+        }
+      });
+    }
+  }
+  for (const [clsName, optIds] of Object.entries(payload.classOptionsByClass || {})) {
+    for (const oId of (Array.isArray(optIds) ? optIds : [])) {
+      const oObj = getClassOptionById(oId);
+      if (!oObj) continue;
+      embeddedToCreate.push({
+        name: `${oObj.group}: ${oObj.name} (${clsName})`,
+        type: "feat",
+        img: "icons/sundries/books/book-embossed-gold-purple.webp",
+        system: {
+          subType: "classFeat",
+          description: {
+            value: `<p><strong>Class:</strong> ${clsName} · <strong>Option Type:</strong> ${oObj.group} · <strong>Source:</strong> ${oObj._packShortName || "Expansion Pack"}</p><p>${oObj.summary || ""}</p>`
+          }
+        }
+      });
+    }
+  }
+
+  // 3. Feats & Traits (Compendium + Expansion Packs + Custom)
   for (const ft of (payload.feats || [])) {
-    if (!ft.isCustom && ft.pack && ft.id) {
+    const isPackFeat = Boolean(ft._isPackEntry || String(ft.pack || "").startsWith("pack:"));
+    if (!ft.isCustom && !isPackFeat && ft.pack && ft.id) {
       try {
         const pack = game.packs.get(ft.pack);
         const doc = pack ? await pack.getDocument(ft.id) : null;
@@ -787,21 +896,27 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         }
       } catch (e) {}
     }
+    const packFeatObj = isPackFeat ? getPackFeatById(ft.id) : null;
     embeddedToCreate.push({
-      name: ft.name || "Custom Feat",
+      name: ft.name || packFeatObj?.name || "Custom Feat",
       type: "feat",
       img: ft.img || "icons/sundries/books/book-red-exclamation.webp",
       system: {
         subType: ft.isTrait ? "trait" : "feat",
-        description: { value: `<p>${ft.desc || "Custom feat/trait created in Character Creator."}</p>` }
+        description: {
+          value: packFeatObj
+            ? `<p><strong>Source Pack:</strong> ${packFeatObj._packShortName} · <strong>Category:</strong> ${packFeatObj.category || "general"}</p>${packFeatObj.prereqs ? `<p><strong>Prerequisites:</strong> ${packFeatObj.prereqs}</p>` : ""}<p>${packFeatObj.summary || ""}</p>`
+            : `<p>${ft.desc || "Custom feat/trait created in Character Creator."}</p>`
+        }
       }
     });
   }
 
-  // 4. Spells (Strictly for characters with an active spellcasting class!)
+  // 4. Spells, Psionic Powers, Martial Maneuvers, Sphere Talents & Akashic Veils
   if (anySpellcaster) {
     for (const sp of (payload.spells || [])) {
-      if (sp.pack && sp.id) {
+      const isPackPower = Boolean(sp._isPackEntry || String(sp.pack || "").startsWith("pack:"));
+      if (!isPackPower && sp.pack && sp.id) {
         try {
           const pack = game.packs.get(sp.pack);
           const doc = pack ? await pack.getDocument(sp.id) : null;
@@ -813,6 +928,36 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
             embeddedToCreate.push(obj);
           }
         } catch (e) {}
+      } else if (isPackPower) {
+        const pObj = getPackPowerById(sp.id);
+        const sysKind = sp.powerSystem || pObj?.system || "spells";
+        const meta = POWER_SYSTEM_META[sysKind] || POWER_SYSTEM_META.spells;
+        if (sysKind === "spells") {
+          embeddedToCreate.push({
+            name: sp.name || pObj?.name || "Expansion Spell",
+            type: "spell",
+            img: sp.img || "icons/magic/symbols/runes-star-blue.webp",
+            system: {
+              level: Number(sp.spellLevel ?? pObj?.level ?? 1),
+              spellbook: "primary",
+              description: {
+                value: `<p><strong>Source:</strong> ${pObj?._packShortName || "Expansion Pack"}${pObj?.school ? ` · <strong>School:</strong> ${pObj.school}` : ""}</p><p>${pObj?.summary || ""}</p>`
+              }
+            }
+          });
+        } else {
+          embeddedToCreate.push({
+            name: `[${meta.itemLabel} L${sp.spellLevel ?? pObj?.level ?? 1}] ${sp.name || pObj?.name}`,
+            type: "feat",
+            img: sp.img || "icons/magic/symbols/orb-beam-blue.webp",
+            system: {
+              subType: "classFeat",
+              description: {
+                value: `<p><strong>System:</strong> ${meta.label} · <strong>Class:</strong> ${sp.casterClass || "—"} · <strong>Source:</strong> ${pObj?._packShortName || "Expansion Pack"}</p>${pObj?.discipline ? `<p><strong>Discipline / Sphere / Slot:</strong> ${pObj.discipline}</p>` : ""}<p>${pObj?.summary || ""}</p>`
+              }
+            }
+          });
+        }
       }
     }
   }
@@ -1109,9 +1254,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     this.raceSearch = "";
     this.classSearch = "";
+    this.classKindFilter = "all"; // "all" | "core" | "prestige" | "3pp"
+    this.archSearch = "";
+    this.optSearch = "";
     this.featSearch = "";
+    this.featSourceFilter = "all";
     this.spellSearch = "";
     this.spellLevelFilter = "all";
+    this.powerDisciplineFilter = "all";
     this.selectedCasterClassName = "";
     this.editingLevelIdx = 0;
 
@@ -1177,6 +1327,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
     } else if (!d.poolAssignmentsByMethod.custom_roll) {
       d.poolAssignmentsByMethod.custom_roll = emptyAssign();
     }
+    if (!d.archetypesByClass || typeof d.archetypesByClass !== "object") {
+      d.archetypesByClass = {};
+    }
+    if (!d.classOptionsByClass || typeof d.classOptionsByClass !== "object") {
+      d.classOptionsByClass = {};
+    }
   }
 
   _createInitialState(gmCfg) {
@@ -1224,6 +1380,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       })),
       skillRanks: {},
       customSubskills: [],
+      archetypesByClass: {},
+      classOptionsByClass: {},
       feats: [],
       spells: [],
       starterKitId: "adventurer"
@@ -1244,10 +1402,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
   async _ensureCompendiumsLoaded() {
     if (this._packsLoaded) return;
-    const racePacks = CompendiumCache.resolvePacks(["pf1.races"], p => /race/i.test(`${p.collection} ${p.metadata.label}`));
-    const classPacks = CompendiumCache.resolvePacks(["pf1.classes"], p => /class/i.test(`${p.collection} ${p.metadata.label}`) && !/abilit/i.test(p.collection));
-    const featPacks = CompendiumCache.resolvePacks(["pf1.feats"], p => /feat/i.test(`${p.collection} ${p.metadata.label}`));
-    const spellPacks = CompendiumCache.resolvePacks(["pf1.spells"], p => /spell/i.test(`${p.collection} ${p.metadata.label}`));
+    const gmCfg = getCreatorGmConfig();
+    const allowPack = (p) => String(p.collection || "").startsWith("pf1.") || isExternalPackEnabled(p.collection, gmCfg);
+    const racePacks = CompendiumCache.resolvePacks(["pf1.races"], p => allowPack(p) && /race/i.test(`${p.collection} ${p.metadata.label}`));
+    const classPacks = CompendiumCache.resolvePacks(["pf1.classes"], p => allowPack(p) && /class/i.test(`${p.collection} ${p.metadata.label}`) && !/abilit/i.test(p.collection));
+    const featPacks = CompendiumCache.resolvePacks(["pf1.feats"], p => allowPack(p) && /feat/i.test(`${p.collection} ${p.metadata.label}`));
+    const spellPacks = CompendiumCache.resolvePacks(["pf1.spells"], p => allowPack(p) && /spell/i.test(`${p.collection} ${p.metadata.label}`));
 
     const [races, classes, feats, spells] = await Promise.all([
       CompendiumCache.getFilteredItems("creator:races", racePacks, e => e.type === "race"),
@@ -1346,30 +1506,39 @@ export class CharacterCreatorApp extends ApplicationV2 {
       pbSpent += POINT_BUY_COSTS[base[ab.key]] ?? 0;
     }
 
-    // Class aggregates
+    // Class aggregates (applying selected Archetype overrides live!)
     const classCounts = new Map();
+    const archetypeConflicts = [];
     let totalHpScaled = 0;
     let totalSkillPoints = 0;
     let hasCaster = false;
     const classSkills = new Set();
     const intMod1x = Math.floor((finalAbilities.int - 10) / 2);
 
+    const getEffDef = (rawDef) => {
+      if (!rawDef) return rawDef;
+      const archIds = st.archetypesByClass?.[rawDef.name] || [];
+      const archObjs = archIds.map(id => getArchetypeById(id)).filter(Boolean);
+      return applyArchetypeOverrides(rawDef, archObjs);
+    };
+
     for (const lvl of st.levelPlan) {
       if (!lvl.classDef) continue;
-      const key = lvl.classDef.isCustom ? `custom:${lvl.classDef.name}` : `${lvl.classDef.pack}:${lvl.classDef.id}`;
-      if (!classCounts.has(key)) classCounts.set(key, { def: lvl.classDef, levels: 0 });
+      const effDef = getEffDef(lvl.classDef);
+      const key = effDef.isCustom ? `custom:${effDef.name}` : `${effDef.pack}:${effDef.id}`;
+      if (!classCounts.has(key)) classCounts.set(key, { def: effDef, levels: 0 });
       classCounts.get(key).levels += 1;
 
-      if (lvl.classDef.isCaster) hasCaster = true;
-      for (const [sk, ok] of Object.entries(lvl.classDef.classSkills || {})) {
+      if (effDef.isCaster) hasCaster = true;
+      for (const [sk, ok] of Object.entries(effDef.classSkills || {})) {
         if (ok) classSkills.add(sk);
       }
 
-      const hdRoll1x = Number(lvl.hpGained || this._calcDefaultHpForLevel(lvl.classDef.hd || 8, lvl.level, gmCfg.hpRule));
+      const hdRoll1x = Number(lvl.hpGained || this._calcDefaultHpForLevel(effDef.hd || 8, lvl.level, gmCfg.hpRule));
       const hpThis = Math.max(scale, (hdRoll1x * scale) + finalMods.con + (lvl.favoredBonus === "hp" ? scale : 0));
       totalHpScaled += hpThis;
 
-      const skThis = Math.max(1, Number(lvl.classDef.skillsPerLevel ?? 2) + intMod1x)
+      const skThis = Math.max(1, Number(effDef.skillsPerLevel ?? 2) + intMod1x)
         + (lvl.favoredBonus === "skill" ? 1 : 0)
         + (st.race?.bonusSkillPerLvl ? 1 : 0)
         + (gmCfg.enableBackgroundSkills ? 2 : 0);
@@ -1382,6 +1551,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
     let will1x = 0;
     const casterClasses = [];
     for (const entry of classCounts.values()) {
+      const archIds = st.archetypesByClass?.[entry.def.name] || [];
+      const archObjs = archIds.map(id => getArchetypeById(id)).filter(Boolean);
+      for (const c of checkArchetypeConflicts(archObjs)) {
+        archetypeConflicts.push({ className: entry.def.name, ...c });
+      }
       bab1x += calcBabForClass(entry.def.bab, entry.levels);
       fort1x += calcSaveForClass(entry.def.goodSaves?.fort, entry.levels);
       ref1x += calcSaveForClass(entry.def.goodSaves?.ref, entry.levels);
@@ -1393,6 +1567,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
           levels: entry.levels,
           maxSpellLevel: maxSpellLvl,
           castingAbility: entry.def.castingAbility || "int",
+          powerSystem: entry.def.powerSystem || "spells",
           isCustom: Boolean(entry.def.isCustom)
         });
       }
@@ -1437,6 +1612,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       classSkills,
       hasCaster,
       casterClasses,
+      archetypeConflicts,
       classSummary: Array.from(classCounts.values()).map(c => `${c.def.name} ${c.levels}`).join(" / ") || "None",
       totalFeatSlots,
       wblOrOverride,
@@ -1464,8 +1640,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
     }
     const derived = this._computeDerivedStats(gmCfg);
     const allowedRaces = this.compendiumRaces.filter(r => isRaceAllowedByGm(r, gmCfg));
-    const allowedClasses = this.compendiumClasses.filter(c => isClassAllowedByGm(c, gmCfg));
-    const allowedFeats = this.compendiumFeats.filter(f => isFeatAllowedByGm(f, gmCfg));
+
+    // Merge Core PF1e Compendium Classes + Enabled Expansion Pack Classes (deduping exact names)
+    const compClassNames = new Set(this.compendiumClasses.map(c => normalizeEntityKey(c.name)));
+    const packClasses = getEnabledExpansionClasses(gmCfg).filter(c => !compClassNames.has(normalizeEntityKey(c.name)));
+    const mergedClasses = [...this.compendiumClasses, ...packClasses].sort((a, b) => a.name.localeCompare(b.name));
+    const allowedClasses = mergedClasses.filter(c => isClassAllowedByGm(c, gmCfg));
+
+    // Merge Core PF1e Compendium Feats + Enabled Expansion Pack Feats (deduping exact names)
+    const compFeatNames = new Set(this.compendiumFeats.map(f => normalizeEntityKey(f.name)));
+    const packFeats = getEnabledPackFeats(gmCfg).filter(f => !compFeatNames.has(normalizeEntityKey(f.name)));
+    const mergedFeats = [...this.compendiumFeats, ...packFeats].sort((a, b) => a.name.localeCompare(b.name));
+    const allowedFeats = mergedFeats.filter(f => isFeatAllowedByGm(f, gmCfg));
+
     return {
       gmCfg,
       isGM: game.user.isGM,
@@ -1476,10 +1663,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
       races: allowedRaces,
       totalCompendiumRaces: this.compendiumRaces.length,
       classes: allowedClasses,
-      totalCompendiumClasses: this.compendiumClasses.length,
+      totalCompendiumClasses: mergedClasses.length,
       feats: allowedFeats,
-      totalCompendiumFeats: this.compendiumFeats.length,
+      totalCompendiumFeats: mergedFeats.length,
       spells: this.compendiumSpells,
+      packSummaries: getPackSummaries(gmCfg),
       editingLevelIdx: this.editingLevelIdx
     };
   }
@@ -1495,7 +1683,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
       { num: 4, icon: "⚔️", label: "Classes (Per-Level)", ok: st.levelPlan.every(l => Boolean(l.classDef)) },
       { num: 5, icon: "🎯", label: "Skills", ok: derived.totalSkillSpent <= derived.totalSkillPoints },
       { num: 6, icon: "🏅", label: "Feats & Traits", ok: true },
-      { num: 7, icon: "✨", label: derived.hasCaster ? "Spells" : "Spells (Casters Only)", ok: true, disabled: !derived.hasCaster },
+      { num: 7, icon: "✨", label: derived.hasCaster ? (() => {
+        const sysSet = new Set(derived.casterClasses.map(c => c.powerSystem || "spells"));
+        if (sysSet.size === 1) {
+          const only = Array.from(sysSet)[0];
+          return POWER_SYSTEM_META[only]?.plural || "Spells";
+        }
+        return "Spells & Powers";
+      })() : "Spells / Powers", ok: true, disabled: !derived.hasCaster },
       { num: 8, icon: "🎒", label: "Gear & Wealth", ok: true },
       { num: 9, icon: "📜", label: "Review & Create", ok: Boolean(st.identity.name?.trim() && st.race && st.levelPlan.every(l => l.classDef)) }
     ];
@@ -1770,13 +1965,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 4: PER-LEVEL CLASS PROGRESSION ──
+    // ── STEP 4: PER-LEVEL CLASS PROGRESSION + PRESTIGE + ARCHETYPES + CLASS OPTIONS ──
     else if (step === 4) {
       const scale = st.isD200 ? 10 : 1;
+      const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
       const term = (this.classSearch || "").trim().toLowerCase();
-      const filteredClasses = term
-        ? data.classes.filter(c => c.name.toLowerCase().includes(term))
-        : data.classes;
+      const filteredClasses = data.classes.filter(c => {
+        if (term && !c.name.toLowerCase().includes(term) && !String(c._packShortName || "").toLowerCase().includes(term)) return false;
+        const info = classifyClassEntry(c);
+        if (this.classKindFilter === "core") return !info.isPrestige && !c.is3pp && info.category !== "3pp";
+        if (this.classKindFilter === "prestige") return info.isPrestige;
+        if (this.classKindFilter === "3pp") return Boolean(c.is3pp || info.category === "3pp");
+        return true;
+      });
       const restrictedClassNote = data.classes.length < data.totalCompendiumClasses
         ? ` · ${data.classes.length}/${data.totalCompendiumClasses} GM-allowed`
         : "";
@@ -1790,61 +1991,120 @@ export class CharacterCreatorApp extends ApplicationV2 {
       }
       const canMulticlass = gmCfg.allowMulticlassing !== false || this.editingLevelIdx === 0 || existingClasses.length === 0;
 
+      // Archetypes & Class Options for the currently selected class
+      const curClassName = curLvl.classDef?.name || "";
+      const availArchs = curClassName ? getArchetypesForClass(curClassName, gmCfg) : [];
+      const selectedArchIds = curClassName ? (st.archetypesByClass?.[curClassName] || []) : [];
+      const selectedArchObjs = selectedArchIds.map(id => getArchetypeById(id)).filter(Boolean);
+      const curArchConflicts = checkArchetypeConflicts(selectedArchObjs);
+      const effCurDef = curLvl.classDef ? applyArchetypeOverrides(curLvl.classDef, selectedArchObjs) : null;
+
+      const archTerm = (this.archSearch || "").trim().toLowerCase();
+      const visibleArchs = archTerm
+        ? availArchs.filter(a => a.name.toLowerCase().includes(archTerm) || a.summary.toLowerCase().includes(archTerm) || (a._packShortName || "").toLowerCase().includes(archTerm))
+        : availArchs;
+
+      const availOpts = curClassName ? getClassOptionsForClass(curClassName, gmCfg, effCurDef) : [];
+      const selectedOptIds = curClassName ? (st.classOptionsByClass?.[curClassName] || []) : [];
+      const optTerm = (this.optSearch || "").trim().toLowerCase();
+      const visibleOpts = optTerm
+        ? availOpts.filter(o => o.name.toLowerCase().includes(optTerm) || o.group.toLowerCase().includes(optTerm) || o.summary.toLowerCase().includes(optTerm))
+        : availOpts;
+      const optGroups = new Map();
+      for (const o of visibleOpts) {
+        if (!optGroups.has(o.group)) optGroups.set(o.group, []);
+        optGroups.get(o.group).push(o);
+      }
+      const curPrereqCheck = effCurDef?.isPrestige ? checkPrestigePrerequisites(effCurDef, st, derived) : null;
+
       bodyHtml = `
-        <div class="aeris-section-title">Step 4: Per-Level Class Progression (${derived.classSummary} · HP ${derived.totalHp} · BAB +${derived.bab}${restrictedClassNote})</div>
+        <div class="aeris-section-title">Step 4: Per-Level Classes, Archetypes &amp; Options (${derived.classSummary} · HP ${derived.totalHp} · BAB +${derived.bab}${restrictedClassNote})</div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           ${st.levelPlan.map((l, idx) => `
             <button type="button" class="cc-level-tab aeris-btn-mini ${idx === this.editingLevelIdx ? "selected" : ""}" data-idx="${idx}" style="padding:6px 10px; ${idx === this.editingLevelIdx ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:var(--aeris-bg-selected);" : ""}">
-              Lvl ${l.level}: <strong>${l.classDef ? l.classDef.name : "Choose..."}</strong>
+              Lvl ${l.level}: <strong>${l.classDef ? esc(l.classDef.name) : "Choose..."}</strong>
             </button>
           `).join("")}
         </div>
 
-        <div class="aeris-columns" style="min-height:430px;">
-          <div class="aeris-col aeris-panel" style="flex:1;">
+        <div class="aeris-columns" style="min-height:460px;">
+          <div class="aeris-col aeris-panel" style="flex:0.95;">
             <div class="aeris-field-label">Assign Class for Level ${curLvl.level}</div>
             ${existingClasses.length > 0 ? `
               <div style="display:flex; gap:5px; flex-wrap:wrap;">
                 ${existingClasses.map((ec, i) => `
-                  <button type="button" class="cc-advance-existing-btn aeris-btn-mini" data-idx="${i}" style="border-color:var(--aeris-success); color:var(--aeris-success);">⬆ Advance ${ec.name}</button>
+                  <button type="button" class="cc-advance-existing-btn aeris-btn-mini" data-idx="${i}" style="border-color:var(--aeris-success); color:var(--aeris-success);">⬆ Advance ${esc(ec.name)}</button>
                 `).join("")}
               </div>
             ` : ""}
             ${canMulticlass ? `
+              <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                ${[
+                  { id: "all", label: "All" },
+                  { id: "core", label: "Core / Base" },
+                  { id: "prestige", label: "👑 Prestige" },
+                  { id: "3pp", label: "🌌 3PP / Metzofitz" }
+                ].map(f => `
+                  <button type="button" class="cc-cls-kind-btn aeris-btn-mini ${this.classKindFilter === f.id ? "selected" : ""}" data-kind="${f.id}" style="padding:4px 8px; font-size:0.78em; ${this.classKindFilter === f.id ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:var(--aeris-bg-selected);" : ""}">${f.label}</button>
+                `).join("")}
+              </div>
               <div class="aeris-search-wrap">
-                <input type="text" id="cc-class-search" value="${this.classSearch}" placeholder="🔍 Search GM-allowed classes...">
+                <input type="text" id="cc-class-search" value="${esc(this.classSearch)}" placeholder="🔍 Search classes, PrCs, Psionics, Spheres...">
                 <span class="aeris-count-pill">${filteredClasses.length}</span>
               </div>
               ${gmCfg.allowCustomClass !== false ? `
                 <button type="button" id="cc-custom-class-btn" class="aeris-btn-mini" style="padding:6px 10px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">✨ Create Custom Class</button>
               ` : ""}
               <div class="aeris-list">
-                ${filteredClasses.map(c => `
-                  <div class="aeris-list-row cc-class-row ${curLvl.classDef && !curLvl.classDef.isCustom && curLvl.classDef.id === c._id ? "selected" : ""}" data-id="${c._id}" data-pack="${c._packCollection}">
-                    <img src="${c.img || "icons/svg/sword.svg"}" width="26" height="26" loading="lazy" />
-                    <div class="aeris-row-main"><span class="aeris-row-title">${c.name}</span></div>
-                  </div>
-                `).join("") || '<div class="aeris-empty-state">No allowed classes match your search.</div>'}
+                ${filteredClasses.map(c => {
+                  const isPrC = Boolean(c.isPrestige || String(c.system?.subType || "").toLowerCase() === "prestige");
+                  const is3pp = Boolean(c.is3pp);
+                  const prereq = isPrC && c._isPackEntry ? checkPrestigePrerequisites(c, st, derived) : null;
+                  return `
+                    <div class="aeris-list-row cc-class-row ${curLvl.classDef && !curLvl.classDef.isCustom && curLvl.classDef.id === c._id ? "selected" : ""}" data-id="${esc(c._id)}" data-pack="${esc(c._packCollection)}" data-packentry="${c._isPackEntry ? "1" : "0"}">
+                      <img src="${c.img || "icons/svg/sword.svg"}" width="24" height="24" loading="lazy" />
+                      <div class="aeris-row-main">
+                        <span class="aeris-row-title">${esc(c.name)}</span>
+                        ${(c._packShortName || prereq) ? `
+                          <span class="aeris-row-sub">
+                            ${isPrC ? "👑 PrC" : is3pp ? "🌌 3PP" : ""}${c._packShortName ? ` · ${esc(c._packShortName)}` : ""}
+                            ${prereq ? (prereq.eligible ? ` · <span style="color:var(--aeris-success);">✓ Eligible</span>` : ` · <span style="color:#f5c542;">⚠ Prereqs</span>`) : ""}
+                          </span>
+                        ` : ""}
+                      </div>
+                    </div>
+                  `;
+                }).join("") || '<div class="aeris-empty-state">No allowed classes match your filter.</div>'}
               </div>
             ` : `<div class="aeris-callout">Multiclassing is disabled by the GM. Advance your Level 1 class above.</div>`}
           </div>
 
-          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
-            ${curLvl.classDef ? `
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.35;">
+            ${effCurDef ? `
               <div class="aeris-card" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
                 <div style="display:flex; align-items:center; gap:10px;">
-                  <img src="${curLvl.classDef.img || "icons/svg/sword.svg"}" width="36" height="36" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
+                  <img src="${effCurDef.img || "icons/svg/sword.svg"}" width="36" height="36" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
                   <div>
-                    <strong style="font-size:1.1em; color:var(--aeris-accent-strong);">Level ${curLvl.level}: ${curLvl.classDef.name}</strong>
-                    <div style="font-size:0.82em; color:var(--aeris-text-muted);">d${curLvl.classDef.hd * scale} HD · ${curLvl.classDef.bab.toUpperCase()} BAB · ${curLvl.classDef.skillsPerLevel * scale}+INT Skills · ${curLvl.classDef.isCaster ? `✨ Caster (${curLvl.classDef.castingAbility.toUpperCase()})` : "Non-Caster"}</div>
+                    <strong style="font-size:1.1em; color:var(--aeris-accent-strong);">Level ${curLvl.level}: ${esc(effCurDef.name)}${effCurDef.isPrestige ? ' <span class="aeris-price-badge">Prestige</span>' : effCurDef.is3pp ? ' <span class="aeris-price-badge">3PP</span>' : ""}</strong>
+                    <div style="font-size:0.82em; color:var(--aeris-text-muted);">
+                      d${effCurDef.hd * scale} HD · ${String(effCurDef.bab || "med").toUpperCase()} BAB · ${effCurDef.skillsPerLevel * scale}+INT Skills · ${effCurDef.isCaster ? `${POWER_SYSTEM_META[effCurDef.powerSystem || "spells"]?.icon || "✨"} ${POWER_SYSTEM_META[effCurDef.powerSystem || "spells"]?.label || "Caster"} (${String(effCurDef.castingAbility || "int").toUpperCase()})` : "Non-Caster"}
+                    </div>
                   </div>
                 </div>
                 ${st.startingLevel > 1 ? `<button type="button" id="cc-fill-all-levels-btn" class="aeris-btn-mini" title="Apply this class to all remaining levels">Apply to All Lvls</button>` : ""}
               </div>
 
+              ${(effCurDef.summary || effCurDef.prereqText) ? `
+                <div class="aeris-callout" style="font-size:0.84em; ${curPrereqCheck && !curPrereqCheck.eligible ? "border-left-color:#f5c542;" : ""}">
+                  ${effCurDef._packShortName ? `<div style="font-size:0.82em; color:var(--aeris-accent-strong); font-weight:700; margin-bottom:2px;">📦 ${esc(effCurDef._packShortName)}</div>` : ""}
+                  ${effCurDef.prereqText ? `<div style="margin-bottom:4px;"><strong>Prerequisites:</strong> ${esc(effCurDef.prereqText)} ${curPrereqCheck ? (curPrereqCheck.eligible ? `<span style="color:var(--aeris-success); font-weight:700;">(✓ Core prereqs met!)</span>` : `<span style="color:#f5c542;">(⚠ Unmet: ${esc(curPrereqCheck.unmet.join(", "))})</span>`) : ""}</div>` : ""}
+                  ${effCurDef.summary ? `<div>${esc(effCurDef.summary)}</div>` : ""}
+                </div>
+              ` : ""}
+
               ${curLvl.classDef.isCustom ? `
                 <div class="aeris-card" style="display:grid; grid-template-columns: 1.3fr 0.7fr 0.8fr 0.8fr; gap:8px;">
-                  <div><label class="aeris-field-label">Class Name</label><input type="text" id="cc-ccls-name" value="${curLvl.classDef.name}"></div>
+                  <div><label class="aeris-field-label">Class Name</label><input type="text" id="cc-ccls-name" value="${esc(curLvl.classDef.name)}"></div>
                   <div>
                     <label class="aeris-field-label">Hit Die</label>
                     <select id="cc-ccls-hd">
@@ -1895,23 +2155,23 @@ export class CharacterCreatorApp extends ApplicationV2 {
                       <div style="display:flex; align-items:center; gap:8px;">
                         <strong style="font-size:1.15em; color:var(--aeris-success);">+${curLvl.hpGained * scale} HP</strong>
                         ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || isGM) ? `
-                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${curLvl.classDef.hd * scale}</button>
+                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${effCurDef.hd * scale}</button>
                         ` : ""}
                       </div>
                     </div>
                     <div>
-                      <label class="aeris-field-label">Favored Class Bonus ${st.race ? `(${st.race.name} ${curLvl.classDef.name})` : "(Choose Race in Step 3 for Racial FCBs)"}</label>
+                      <label class="aeris-field-label">Favored Class Bonus ${st.race ? `(${esc(st.race.name)} ${esc(curLvl.classDef.name)})` : "(Choose Race in Step 3 for Racial FCBs)"}</label>
                       <select id="cc-lvl-fc" style="width:100%;">
                         <option value="hp" ${curLvl.favoredBonus === "hp" ? "selected" : ""}>+${1 * scale} Hit Point${scale > 1 ? "s" : ""}</option>
                         <option value="skill" ${curLvl.favoredBonus === "skill" ? "selected" : ""}>+${1 * scale} Skill Rank${scale > 1 ? "s" : ""}</option>
-                        ${altFcOpts.map(o => `<option value="${o.id}" ${curLvl.favoredBonus === o.id ? "selected" : ""}>${o.is3pp ? "[3PP] " : ""}${o.label}</option>`).join("")}
+                        ${altFcOpts.map(o => `<option value="${o.id}" ${curLvl.favoredBonus === o.id ? "selected" : ""}>${o.is3pp ? "[3PP] " : ""}${esc(o.label)}</option>`).join("")}
                         <option value="none" ${curLvl.favoredBonus === "none" ? "selected" : ""}>None / Custom</option>
                       </select>
                     </div>
                   </div>
                   <div class="aeris-callout" style="${selectedAlt ? "border-left-color:var(--aeris-magic);" : ""}">
                     <div><strong>Favored Class Bonus Effect:</strong> ${selectedDesc}</div>
-                    ${altFcOpts.length > 0 && !selectedAlt ? `<div style="margin-top:4px; font-size:0.9em; color:var(--aeris-text-muted);"><strong>Available Racial / 3PP Option${altFcOpts.length > 1 ? "s" : ""}:</strong> ${altFcOpts.map(o => `<em>${o.is3pp ? "[3PP] " : ""}${o.label}</em> — ${o.description}`).join(" | ")}</div>` : ""}
+                    ${altFcOpts.length > 0 && !selectedAlt ? `<div style="margin-top:4px; font-size:0.9em; color:var(--aeris-text-muted);"><strong>Available Racial / 3PP Option${altFcOpts.length > 1 ? "s" : ""}:</strong> ${altFcOpts.map(o => `<em>${o.is3pp ? "[3PP] " : ""}${esc(o.label)}</em> — ${esc(o.description)}`).join(" | ")}</div>` : ""}
                   </div>
                 `;
               })()}
@@ -1922,6 +2182,69 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <select id="cc-lvl-asi" style="width:100%;">
                     ${ABILITIES.map(ab => `<option value="${ab.key}" ${curLvl.asiAbility === ab.key ? "selected" : ""}>+${1 * scale} ${ab.label}</option>`).join("")}
                   </select>
+                </div>
+              ` : ""}
+
+              ${availArchs.length > 0 ? `
+                <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <label class="aeris-field-label" style="margin:0; color:var(--aeris-accent-strong);">📜 ${esc(curClassName)} Archetypes (${selectedArchIds.length} selected / ${availArchs.length} available)</label>
+                    <input type="text" id="cc-arch-search" value="${esc(this.archSearch)}" placeholder="Filter archetypes..." style="width:170px; font-size:0.8em; padding:3px 7px;">
+                  </div>
+                  ${curArchConflicts.length > 0 ? `
+                    <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12); font-size:0.82em;">
+                      <strong style="color:var(--aeris-danger);">⚠️ Archetype Feature Conflict Detected:</strong>
+                      ${curArchConflicts.map(c => `<div>• <strong>${esc(c.feature)}</strong> altered/replaced by BOTH <em>${esc(c.archetypes.join(" + "))}</em></div>`).join("")}
+                    </div>
+                  ` : ""}
+                  <div style="max-height:175px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; padding-right:4px;">
+                    ${visibleArchs.map(a => {
+                      const isSel = selectedArchIds.includes(a.id);
+                      return `
+                        <label style="display:flex; align-items:flex-start; gap:7px; padding:5px 7px; border-radius:5px; background:#11141c; border:1px solid ${isSel ? "var(--aeris-accent)" : "var(--aeris-border)"}; cursor:pointer; font-size:0.82em;">
+                          <input type="checkbox" class="cc-arch-cb" data-cls="${esc(curClassName)}" data-archid="${esc(a.id)}" ${isSel ? "checked" : ""} style="margin-top:2px;">
+                          <div style="min-width:0; flex:1;">
+                            <div style="display:flex; justify-content:space-between; gap:6px;">
+                              <strong>${esc(a.name)}</strong>
+                              <span style="font-size:0.78em; color:var(--aeris-text-muted);">${esc(a._packShortName || "")}</span>
+                            </div>
+                            ${a.replaces?.length ? `<div style="font-size:0.82em; color:#f5c542;">Replaces: ${esc(a.replaces.join(", "))}</div>` : ""}
+                            <div style="font-size:0.85em; color:var(--aeris-text-muted);">${esc(a.summary)}</div>
+                          </div>
+                        </label>
+                      `;
+                    }).join("") || '<div style="font-size:0.82em; color:var(--aeris-text-muted);">No archetypes match filter.</div>'}
+                  </div>
+                </div>
+              ` : ""}
+
+              ${availOpts.length > 0 ? `
+                <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <label class="aeris-field-label" style="margin:0; color:var(--aeris-accent-strong);">🎭 ${esc(curClassName)} Class Options (${selectedOptIds.length} chosen · Domains, Bloodlines, Disciplines, Spheres...)</label>
+                    <input type="text" id="cc-opt-search" value="${esc(this.optSearch)}" placeholder="Filter options..." style="width:170px; font-size:0.8em; padding:3px 7px;">
+                  </div>
+                  <div style="max-height:175px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px;">
+                    ${Array.from(optGroups.entries()).map(([grpName, grpItems]) => `
+                      <div>
+                        <div style="font-size:0.76em; font-weight:700; text-transform:uppercase; color:var(--aeris-accent); margin-bottom:3px;">${esc(grpName)} (${grpItems.length})</div>
+                        <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:4px;">
+                          ${grpItems.map(o => {
+                            const isSel = selectedOptIds.includes(o.id);
+                            return `
+                              <label title="${esc(o.summary)}" style="display:flex; align-items:flex-start; gap:6px; padding:4px 6px; border-radius:4px; background:#11141c; border:1px solid ${isSel ? "var(--aeris-success)" : "var(--aeris-border)"}; cursor:pointer; font-size:0.8em;">
+                                <input type="checkbox" class="cc-opt-cb" data-cls="${esc(curClassName)}" data-optid="${esc(o.id)}" ${isSel ? "checked" : ""} style="margin-top:2px;">
+                                <div style="min-width:0;">
+                                  <strong style="display:block;">${esc(o.name)}</strong>
+                                  <span style="font-size:0.82em; color:var(--aeris-text-muted); display:block;">${esc(o.summary)}</span>
+                                </div>
+                              </label>
+                            `;
+                          }).join("")}
+                        </div>
+                      </div>
+                    `).join("") || '<div style="font-size:0.82em; color:var(--aeris-text-muted);">No class options match filter.</div>'}
+                  </div>
                 </div>
               ` : ""}
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Pick a class on the left for Level ' + curLvl.level + '.</div>'}
@@ -2002,41 +2325,58 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 6: FEATS & TRAITS ──
+    // ── STEP 6: FEATS & TRAITS (PF1e COMPENDIUM + ENABLED EXPANSION PACKS) ──
     else if (step === 6) {
+      const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
       const term = (this.featSearch || "").trim().toLowerCase();
-      const filteredFeats = (term ? data.feats.filter(f => f.name.toLowerCase().includes(term)) : data.feats).slice(0, 120);
+      const sourceMatched = data.feats.filter(f => {
+        if (this.featSourceFilter === "compendium") return !f._isPackEntry;
+        if (this.featSourceFilter !== "all") return f._packId === this.featSourceFilter;
+        return true;
+      });
+      const filteredFeats = (term
+        ? sourceMatched.filter(f => f.name.toLowerCase().includes(term) || String(f.summary || "").toLowerCase().includes(term) || String(f.prereqs || "").toLowerCase().includes(term))
+        : sourceMatched
+      ).slice(0, 140);
       const chosenFeats = st.feats.filter(f => !f.isTrait);
       const chosenTraits = st.feats.filter(f => f.isTrait);
+      const enabledFeatPacks = (data.packSummaries || []).filter(p => p.enabled && p.counts.feats > 0);
 
       bodyHtml = `
         <div class="aeris-section-title">
-          <span>Step 6: Feats &amp; Traits</span>
+          <span>Step 6: Feats &amp; Traits (Compendium + Enabled Content Packs)</span>
           <span class="aeris-count-pill">Feats: ${chosenFeats.length} / ${derived.totalFeatSlots}${gmCfg.startingTraitsCount > 0 ? ` · Traits: ${chosenTraits.length} / ${gmCfg.startingTraitsCount}` : ""}</span>
         </div>
         <div class="aeris-columns" style="min-height:460px;">
-          <div class="aeris-col aeris-panel" style="flex:1.1;">
-            <div class="aeris-search-wrap">
-              <input type="text" id="cc-feat-search" value="${this.featSearch}" placeholder="🔍 Search PF1e feats (showing top 120)...">
-              <span class="aeris-count-pill">${data.feats.length} total</span>
+          <div class="aeris-col aeris-panel" style="flex:1.15;">
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <input type="text" id="cc-feat-search" value="${esc(this.featSearch)}" placeholder="🔍 Search PF1e, Psionic, Path of War, Spheres, Akashic feats..." style="flex:1;">
+              <select id="cc-feat-source" style="width:175px;">
+                <option value="all" ${this.featSourceFilter === "all" ? "selected" : ""}>All Sources (${data.feats.length})</option>
+                <option value="compendium" ${this.featSourceFilter === "compendium" ? "selected" : ""}>PF1e Core Compendium</option>
+                ${enabledFeatPacks.map(p => `<option value="${esc(p.id)}" ${this.featSourceFilter === p.id ? "selected" : ""}>📦 ${esc(p.shortName)} (${p.counts.feats})</option>`).join("")}
+              </select>
             </div>
             <div class="aeris-list">
               ${filteredFeats.map(f => `
-                <div class="aeris-list-row cc-add-feat-row" data-id="${f._id}" data-pack="${f._packCollection}" data-name="${f.name.replace(/"/g, "&quot;")}" data-img="${f.img || ""}">
+                <div class="aeris-list-row cc-add-feat-row" data-id="${esc(f._id)}" data-pack="${esc(f._packCollection)}" data-name="${esc(f.name)}" data-img="${esc(f.img || "")}" data-packentry="${f._isPackEntry ? "1" : "0"}">
                   <img src="${f.img || "icons/sundries/books/book-red-exclamation.webp"}" width="24" height="24" loading="lazy" />
-                  <div class="aeris-row-main"><span class="aeris-row-title">${f.name}</span></div>
+                  <div class="aeris-row-main">
+                    <span class="aeris-row-title">${esc(f.name)}${f._packShortName ? ` <span style="font-size:0.75em; color:var(--aeris-accent-strong);">[${esc(f._packShortName)}]</span>` : ""}</span>
+                    ${f.summary ? `<span class="aeris-row-sub">${f.prereqs ? `Req: ${esc(f.prereqs)} · ` : ""}${esc(f.summary)}</span>` : ""}
+                  </div>
                   <span class="aeris-price-badge">+ Add</span>
                 </div>
-              `).join("")}
+              `).join("") || '<div class="aeris-empty-state">No feats match your search / source filter.</div>'}
             </div>
           </div>
 
-          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1;">
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:0.95;">
             <div class="aeris-section-title">Selected Feats &amp; Traits (${st.feats.length})</div>
             <div class="aeris-list" style="max-height:240px;">
               ${st.feats.map((f, i) => `
                 <div class="aeris-list-row" style="justify-content:space-between;">
-                  <span><strong>${f.name}</strong> <span style="color:var(--aeris-text-muted); font-size:0.85em;">(${f.isTrait ? "Trait" : f.isCustom ? "Custom Feat" : "Feat"})</span></span>
+                  <span><strong>${esc(f.name)}</strong> <span style="color:var(--aeris-text-muted); font-size:0.85em;">(${f.isTrait ? "Trait" : f.isCustom ? "Custom Feat" : f._isPackEntry ? "Pack Feat" : "Feat"})</span></span>
                   <button type="button" class="cc-del-feat-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>
                 </div>
               `).join("") || '<div class="aeris-empty-state">Click feats on the left to add them, or create a custom feat/trait below.</div>'}
@@ -2061,79 +2401,136 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 7: SPELLS (STRICTLY FOR SPELLCASTERS, FILTERED BY CASTER CLASS LIST & MAX CASTABLE LEVEL) ──
+    // ── STEP 7: SPELLS, PSIONIC POWERS, MARTIAL MANEUVERS, SPHERE TALENTS & AKASHIC VEILS ──
     else if (step === 7) {
+      const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
       if (!derived.hasCaster) {
         bodyHtml = `
-          <div class="aeris-section-title">Step 7: Starting Spells (Spellcasters Only)</div>
+          <div class="aeris-section-title">Step 7: Spells, Powers, Maneuvers &amp; Spheres</div>
           <div class="aeris-card" style="text-align:center; padding:42px 24px;">
             <i class="fas fa-ban" style="font-size:2.6em; color:var(--aeris-text-muted); margin-bottom:10px;"></i>
-            <h3 style="margin:0 0 8px 0; color:var(--aeris-accent-strong);">No Active Spellcasting Class</h3>
-            <p style="font-size:0.9em; color:var(--aeris-text-muted); max-width:500px; margin:0 auto;">
-              Spells are only available to characters with an active spellcasting class (note: Paladin, Ranger, and Bloodrager unlock spellcasting at Class Level 4). Continue to Step 8: Gear &amp; Wealth.
+            <h3 style="margin:0 0 8px 0; color:var(--aeris-accent-strong);">No Active Spellcasting / Power / Initiator Class</h3>
+            <p style="font-size:0.9em; color:var(--aeris-text-muted); max-width:520px; margin:0 auto;">
+              This step unlocks automatically for Spellcasters, Psionic Manifesters, Path of War Initiators, Spheres of Power/Might classes, Akashic Veilweavers, or classes using a Spell/Maneuver/Sphere Archetype! Continue to Step 8: Gear &amp; Wealth.
             </p>
           </div>
         `;
       } else {
         const activeCaster = derived.casterClasses.find(c => c.name === this.selectedCasterClassName) || derived.casterClasses[0];
         this.selectedCasterClassName = activeCaster.name;
+        const pSys = activeCaster.powerSystem || "spells";
+        const pMeta = POWER_SYSTEM_META[pSys] || POWER_SYSTEM_META.spells;
         const maxCastLvl = activeCaster.maxSpellLevel;
         const term = (this.spellSearch || "").trim().toLowerCase();
 
-        const classMatchingSpells = [];
-        for (const sp of data.spells) {
-          if (term && !sp.name.toLowerCase().includes(term)) continue;
-          let spLvl = activeCaster.isCustom
-            ? Number(sp.system?.level ?? 0)
-            : getSpellLevelForCasterClass(sp, activeCaster.name);
-          if (spLvl === null || spLvl === undefined) continue;
-          if (spLvl > maxCastLvl) continue;
-          if (this.spellLevelFilter !== "all" && spLvl !== Number(this.spellLevelFilter)) continue;
-          classMatchingSpells.push({ sp, spLvl });
+        const classMatchingEntries = [];
+        const disciplinesSet = new Set();
+
+        // 1. Standard PF1e Compendium Spells (only when this class uses Vancian spells)
+        if (pSys === "spells") {
+          for (const sp of data.spells) {
+            let spLvl = activeCaster.isCustom
+              ? Number(sp.system?.level ?? 0)
+              : getSpellLevelForCasterClass(sp, activeCaster.name);
+            if (spLvl === null || spLvl === undefined) continue;
+            if (spLvl > maxCastLvl) continue;
+            if (term && !sp.name.toLowerCase().includes(term)) continue;
+            if (this.spellLevelFilter !== "all" && spLvl !== Number(this.spellLevelFilter)) continue;
+            classMatchingEntries.push({
+              id: sp._id,
+              pack: sp._packCollection,
+              name: sp.name,
+              img: sp.img || "icons/magic/symbols/runes-star-blue.webp",
+              spLvl,
+              sub: `${activeCaster.name} Level ${spLvl}`,
+              summary: "",
+              isPackEntry: false,
+              powerSystem: "spells"
+            });
+          }
         }
-        const visibleSpells = classMatchingSpells.slice(0, 120);
+
+        // 2. Enabled Expansion Pack Spells / Psionic Powers / Martial Maneuvers / Sphere Talents / Akashic Veils
+        const packPowers = getEnabledPackPowers(gmCfg, {
+          powerSystem: pSys,
+          className: activeCaster.name,
+          maxLevel: maxCastLvl
+        });
+        for (const pp of packPowers) {
+          if (pp.discipline || pp.school) disciplinesSet.add(pp.discipline || pp.school);
+          if (this.powerDisciplineFilter !== "all" && (pp.discipline || pp.school) !== this.powerDisciplineFilter) continue;
+          if (this.spellLevelFilter !== "all" && Number(pp.level) !== Number(this.spellLevelFilter)) continue;
+          if (term && !pp.name.toLowerCase().includes(term) && !String(pp.summary || "").toLowerCase().includes(term) && !String(pp.discipline || "").toLowerCase().includes(term)) continue;
+          classMatchingEntries.push({
+            id: pp.id,
+            pack: `pack:${pp._packId}`,
+            name: pp.name,
+            img: pSys === "maneuvers" ? "icons/skills/melee/strike-sword-steel-yellow.webp"
+              : pSys === "psionics" ? "icons/magic/perception/third-eye-blue-red.webp"
+              : pSys === "spheres" ? "icons/magic/symbols/orb-beam-blue.webp"
+              : pSys === "akasha" ? "icons/magic/symbols/runes-star-magenta.webp"
+              : "icons/magic/symbols/runes-star-blue.webp",
+            spLvl: Number(pp.level || 1),
+            sub: `${pp.discipline || pp.school || pMeta.itemLabel} · Tier/Lvl ${pp.level} · [${pp._packShortName}]`,
+            summary: pp.summary || "",
+            isPackEntry: true,
+            powerSystem: pSys
+          });
+        }
+
+        const visibleEntries = classMatchingEntries.slice(0, 140);
+        const sortedDisciplines = Array.from(disciplinesSet).sort();
 
         bodyHtml = `
           <div class="aeris-section-title">
-            <span>Step 7: Starting Spells — ${activeCaster.name} (Up to Spell Level ${maxCastLvl})</span>
-            <span class="aeris-count-pill">${classMatchingSpells.length} matching ${activeCaster.name} spells</span>
+            <span>Step 7: ${pMeta.icon} ${pMeta.label} — ${esc(activeCaster.name)} (Up to Level/Tier ${maxCastLvl})</span>
+            <span class="aeris-count-pill">${classMatchingEntries.length} matching ${pMeta.plural.toLowerCase()}</span>
           </div>
           <div class="aeris-columns" style="min-height:440px;">
-            <div class="aeris-col aeris-panel" style="flex:1.15;">
+            <div class="aeris-col aeris-panel" style="flex:1.2;">
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 ${derived.casterClasses.length > 1 ? `
-                  <select id="cc-spell-caster" style="min-width:140px;">
-                    ${derived.casterClasses.map(c => `<option value="${c.name}" ${c.name === activeCaster.name ? "selected" : ""}>${c.name} (Lvl ${c.levels}, Max SL ${c.maxSpellLevel})</option>`).join("")}
+                  <select id="cc-spell-caster" style="min-width:150px;">
+                    ${derived.casterClasses.map(c => `<option value="${esc(c.name)}" ${c.name === activeCaster.name ? "selected" : ""}>${esc(c.name)} (${POWER_SYSTEM_META[c.powerSystem || "spells"]?.plural || "Spells"} L${c.maxSpellLevel})</option>`).join("")}
                   </select>
                 ` : ""}
-                <input type="text" id="cc-spell-search" value="${this.spellSearch}" placeholder="🔍 Search ${activeCaster.name} spells..." style="flex:1;">
-                <select id="cc-spell-lvl" style="width:110px;">
-                  <option value="all" ${this.spellLevelFilter === "all" ? "selected" : ""}>All (0–${maxCastLvl})</option>
-                  ${Array.from({ length: maxCastLvl + 1 }, (_, l) => `<option value="${l}" ${String(this.spellLevelFilter) === String(l) ? "selected" : ""}>Level ${l}</option>`).join("")}
+                <input type="text" id="cc-spell-search" value="${esc(this.spellSearch)}" placeholder="🔍 Search ${esc(pMeta.label.toLowerCase())}..." style="flex:1;">
+                ${sortedDisciplines.length > 1 ? `
+                  <select id="cc-power-disc" style="width:155px;">
+                    <option value="all" ${this.powerDisciplineFilter === "all" ? "selected" : ""}>All Disciplines / Spheres</option>
+                    ${sortedDisciplines.map(d => `<option value="${esc(d)}" ${this.powerDisciplineFilter === d ? "selected" : ""}>${esc(d)}</option>`).join("")}
+                  </select>
+                ` : ""}
+                <select id="cc-spell-lvl" style="width:105px;">
+                  <option value="all" ${this.spellLevelFilter === "all" ? "selected" : ""}>All (${pSys === "spells" ? "0" : "1"}–${maxCastLvl})</option>
+                  ${Array.from({ length: maxCastLvl + (pSys === "spells" ? 1 : 0) }, (_, idx) => {
+                    const l = pSys === "spells" ? idx : idx + 1;
+                    return `<option value="${l}" ${String(this.spellLevelFilter) === String(l) ? "selected" : ""}>Level ${l}</option>`;
+                  }).join("")}
                 </select>
               </div>
               <div class="aeris-list">
-                ${visibleSpells.map(({ sp, spLvl }) => `
-                  <div class="aeris-list-row cc-add-spell-row" data-id="${sp._id}" data-pack="${sp._packCollection}" data-name="${sp.name.replace(/"/g, "&quot;")}" data-img="${sp.img || ""}" data-caster="${activeCaster.name}" data-splvl="${spLvl}">
-                    <img src="${sp.img || "icons/magic/symbols/runes-star-blue.webp"}" width="24" height="24" loading="lazy" />
+                ${visibleEntries.map(en => `
+                  <div class="aeris-list-row cc-add-spell-row" data-id="${esc(en.id)}" data-pack="${esc(en.pack)}" data-name="${esc(en.name)}" data-img="${esc(en.img)}" data-caster="${esc(activeCaster.name)}" data-splvl="${en.spLvl}" data-packentry="${en.isPackEntry ? "1" : "0"}" data-psys="${esc(en.powerSystem)}">
+                    <img src="${en.img}" width="24" height="24" loading="lazy" />
                     <div class="aeris-row-main">
-                      <span class="aeris-row-title">${sp.name}</span>
-                      <span class="aeris-row-sub">${activeCaster.name} Level ${spLvl}</span>
+                      <span class="aeris-row-title">${esc(en.name)}</span>
+                      <span class="aeris-row-sub">${esc(en.sub)}${en.summary ? ` — ${esc(en.summary)}` : ""}</span>
                     </div>
                     <span class="aeris-price-badge">+ Add</span>
                   </div>
-                `).join("") || `<div class="aeris-empty-state">No ${activeCaster.name} spells match your filter (Level 0–${maxCastLvl}).</div>`}
+                `).join("") || `<div class="aeris-empty-state">No ${esc(pMeta.plural.toLowerCase())} match your filter (Level 0–${maxCastLvl}).</div>`}
               </div>
             </div>
-            <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1;">
-              <div class="aeris-section-title">Selected Spells (${st.spells.length})</div>
+            <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:0.95;">
+              <div class="aeris-section-title">Selected Spells / Powers / Talents (${st.spells.length})</div>
               <div class="aeris-list">
                 ${st.spells.map((sp, i) => `
                   <div class="aeris-list-row" style="justify-content:space-between;">
-                    <span><strong>${sp.name}</strong>${sp.casterClass ? ` <span style="color:var(--aeris-text-muted); font-size:0.85em;">(${sp.casterClass} L${sp.spellLevel ?? 0})</span>` : ""}</span>
+                    <span><strong>${esc(sp.name)}</strong>${sp.casterClass ? ` <span style="color:var(--aeris-text-muted); font-size:0.85em;">(${esc(sp.casterClass)} L${sp.spellLevel ?? 0})</span>` : ""}</span>
                     <button type="button" class="cc-del-spell-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>
                   </div>
-                `).join("") || '<div class="aeris-empty-state">No spells selected yet. Click spells on the left to add them.</div>'}
+                `).join("") || '<div class="aeris-empty-state">Nothing selected yet. Click entries on the left to add them.</div>'}
               </div>
             </div>
           </div>
@@ -2219,14 +2616,39 @@ export class CharacterCreatorApp extends ApplicationV2 {
           `).join("")}
         </div>
 
+        ${(() => {
+          const allArchNames = [];
+          for (const [cls, ids] of Object.entries(st.archetypesByClass || {})) {
+            for (const id of (ids || [])) {
+              const a = getArchetypeById(id);
+              if (a) allArchNames.push(`${a.name} (${cls})`);
+            }
+          }
+          const allOptNames = [];
+          for (const [cls, ids] of Object.entries(st.classOptionsByClass || {})) {
+            for (const id of (ids || [])) {
+              const o = getClassOptionById(id);
+              if (o) allOptNames.push(`${o.name} [${o.group}]`);
+            }
+          }
+          if (!allArchNames.length && !allOptNames.length && !derived.archetypeConflicts?.length) return "";
+          return `
+            <div class="aeris-card" style="display:flex; flex-direction:column; gap:4px; font-size:0.84em;">
+              ${allArchNames.length ? `<div><strong style="color:var(--aeris-accent-strong);">Archetypes:</strong> ${allArchNames.join(", ")}</div>` : ""}
+              ${allOptNames.length ? `<div><strong style="color:var(--aeris-accent-strong);">Class Options:</strong> ${allOptNames.join(", ")}</div>` : ""}
+              ${derived.archetypeConflicts?.length ? `<div style="color:var(--aeris-danger);"><strong>⚠️ Archetype Conflicts:</strong> ${derived.archetypeConflicts.map(c => `${c.className} (${c.feature}: ${c.archetypes.join(" + ")})`).join(" | ")}</div>` : ""}
+            </div>
+          `;
+        })()}
+
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
           <div class="aeris-card">
             <label class="aeris-field-label">Feats &amp; Traits (${st.feats.length})</label>
             <div style="font-size:0.84em;">${st.feats.map(f => f.name).join(", ") || "None selected"}</div>
           </div>
           <div class="aeris-card">
-            <label class="aeris-field-label">Spells (${st.spells.length}) &amp; Skills (${derived.totalSkillSpent * scale}/${derived.totalSkillPoints * scale} ranks)</label>
-            <div style="font-size:0.84em;">${st.spells.length ? st.spells.map(s => s.name).join(", ") : "No spells selected"}</div>
+            <label class="aeris-field-label">Spells / Powers / Talents (${st.spells.length}) &amp; Skills (${derived.totalSkillSpent * scale}/${derived.totalSkillPoints * scale} ranks)</label>
+            <div style="font-size:0.84em;">${st.spells.length ? st.spells.map(s => s.name).join(", ") : "None selected"}</div>
           </div>
         </div>
 
@@ -2503,13 +2925,25 @@ export class CharacterCreatorApp extends ApplicationV2 {
     root.querySelector("#cc-cr-lang")?.addEventListener("input", e => { if (this.draft.race) this.draft.race.languages = e.target.value; });
     root.querySelector("#cc-cr-traits")?.addEventListener("input", e => { if (this.draft.race) this.draft.race.traits = e.target.value; });
 
-    // ── Step 4 Listeners (Classes Per-Level) ──
+    // ── Step 4 Listeners (Classes Per-Level + Prestige + 3PP + Archetypes + Options) ──
     root.querySelectorAll(".cc-level-tab").forEach(btn => btn.addEventListener("click", () => {
       this.editingLevelIdx = Number(btn.dataset.idx);
       this.render();
     }));
+    root.querySelectorAll(".cc-cls-kind-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.classKindFilter = btn.dataset.kind || "all";
+      this.render();
+    }));
     root.querySelector("#cc-class-search")?.addEventListener("input", e => {
       this.classSearch = e.target.value;
+      this.render();
+    });
+    root.querySelector("#cc-arch-search")?.addEventListener("input", e => {
+      this.archSearch = e.target.value;
+      this.render();
+    });
+    root.querySelector("#cc-opt-search")?.addEventListener("input", e => {
+      this.optSearch = e.target.value;
       this.render();
     });
     const assignClassToCurrentLevel = (classDef) => {
@@ -2521,11 +2955,52 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     };
     root.querySelectorAll(".cc-class-row").forEach(row => row.addEventListener("click", async () => {
+      if (row.dataset.packentry === "1") {
+        const packCls = getPackClassById(row.dataset.id);
+        if (!packCls) return;
+        assignClassToCurrentLevel({
+          ...packCls,
+          pack: row.dataset.pack,
+          isCustom: false,
+          classSkills: packCls.classSkills || {}
+        });
+        return;
+      }
       const doc = await CompendiumCache.getDocument(row.dataset.pack, row.dataset.id);
       if (!doc) return;
       const def = estimateClassInfoFromDoc(doc);
       def.pack = row.dataset.pack;
       assignClassToCurrentLevel(def);
+    }));
+    root.querySelectorAll(".cc-arch-cb").forEach(cb => cb.addEventListener("change", () => {
+      const cls = cb.dataset.cls;
+      const archId = cb.dataset.archid;
+      if (!cls || !archId) return;
+      this.draft.archetypesByClass = this.draft.archetypesByClass || {};
+      const list = new Set(this.draft.archetypesByClass[cls] || []);
+      if (cb.checked) list.add(archId);
+      else list.delete(archId);
+      this.draft.archetypesByClass[cls] = Array.from(list);
+      // Re-sync default HP if archetype changed Hit Die (e.g. Legendary Monk d10)
+      const archObjs = this.draft.archetypesByClass[cls].map(id => getArchetypeById(id)).filter(Boolean);
+      for (const lvl of this.draft.levelPlan) {
+        if (lvl.classDef?.name === cls && !lvl.hpRolled) {
+          const eff = applyArchetypeOverrides(lvl.classDef, archObjs);
+          lvl.hpGained = this._calcDefaultHpForLevel(eff.hd || 8, lvl.level, gmCfg.hpRule);
+        }
+      }
+      this.render();
+    }));
+    root.querySelectorAll(".cc-opt-cb").forEach(cb => cb.addEventListener("change", () => {
+      const cls = cb.dataset.cls;
+      const optId = cb.dataset.optid;
+      if (!cls || !optId) return;
+      this.draft.classOptionsByClass = this.draft.classOptionsByClass || {};
+      const list = new Set(this.draft.classOptionsByClass[cls] || []);
+      if (cb.checked) list.add(optId);
+      else list.delete(optId);
+      this.draft.classOptionsByClass[cls] = Array.from(list);
+      this.render();
     }));
     root.querySelectorAll(".cc-advance-existing-btn").forEach(btn => btn.addEventListener("click", () => {
       const existing = [];
@@ -2635,9 +3110,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
 
-    // ── Step 6 Listeners (Feats & Traits) ──
+    // ── Step 6 Listeners (Feats & Traits + Pack Filter) ──
     root.querySelector("#cc-feat-search")?.addEventListener("input", e => {
       this.featSearch = e.target.value;
+      this.render();
+    });
+    root.querySelector("#cc-feat-source")?.addEventListener("change", e => {
+      this.featSourceFilter = e.target.value;
       this.render();
     });
     root.querySelectorAll(".cc-add-feat-row").forEach(row => row.addEventListener("click", () => {
@@ -2647,6 +3126,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
         pack: row.dataset.pack,
         name: row.dataset.name,
         img: row.dataset.img,
+        _isPackEntry: row.dataset.packentry === "1",
         isCustom: false,
         isTrait: false
       });
@@ -2671,14 +3151,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
 
-    // ── Step 7 Listeners (Spells — Caster-Only & Class-Filtered) ──
+    // ── Step 7 Listeners (Spells, Psionic Powers, Maneuvers, Spheres & Veils) ──
     root.querySelector("#cc-spell-caster")?.addEventListener("change", e => {
       this.selectedCasterClassName = e.target.value;
       this.spellLevelFilter = "all";
+      this.powerDisciplineFilter = "all";
       this.render();
     });
     root.querySelector("#cc-spell-search")?.addEventListener("input", e => {
       this.spellSearch = e.target.value;
+      this.render();
+    });
+    root.querySelector("#cc-power-disc")?.addEventListener("change", e => {
+      this.powerDisciplineFilter = e.target.value;
       this.render();
     });
     root.querySelector("#cc-spell-lvl")?.addEventListener("change", e => {
@@ -2693,7 +3178,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
         name: row.dataset.name,
         img: row.dataset.img,
         casterClass: row.dataset.caster || "",
-        spellLevel: Number(row.dataset.splvl ?? 0)
+        spellLevel: Number(row.dataset.splvl ?? 0),
+        _isPackEntry: row.dataset.packentry === "1",
+        powerSystem: row.dataset.psys || "spells"
       });
       this.render();
     }));
@@ -2819,12 +3306,17 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
     const pendingSubmissions = game.users
       .map(u => ({ user: u, sub: u.getFlag(MODULE_ID, "pendingCharacterSubmission") }))
       .filter(x => Boolean(x.sub?.payload));
+    const compNames = new Set(this.compendiumClasses.map(c => normalizeEntityKey(c.name)));
+    const expClasses = getEnabledExpansionClasses(this.cfg).filter(c => !compNames.has(normalizeEntityKey(c.name)));
+    const allClasses = [...this.compendiumClasses, ...expClasses].sort((a, b) => a.name.localeCompare(b.name));
     return {
       forbidden: false,
       cfg: this.cfg,
       activeTab: this.activeTab,
       races: this.compendiumRaces,
-      classes: this.compendiumClasses,
+      classes: allClasses,
+      packSummaries: getPackSummaries(this.cfg),
+      externalPacks: getExternalCompendiumPackSummaries(this.cfg),
       pendingSubmissions
     };
   }
@@ -2838,15 +3330,17 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       return wrapper;
     }
 
-    const { cfg, activeTab, races, classes, pendingSubmissions } = data;
+    const { cfg, activeTab, races, classes, packSummaries, externalPacks, pendingSubmissions } = data;
     const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
     const allowedRaceCount = races.filter(r => isRaceAllowedByGm(r, cfg)).length;
     const allowedClassCount = classes.filter(c => isClassAllowedByGm(c, cfg)).length;
+    const enabledPackCount = (packSummaries || []).filter(p => p.enabled).length;
     const bannedFeatCount = String(cfg.bannedFeatsCsv || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean).length;
 
     const tabs = [
       { id: "general", label: `🛡️ General & Gold${pendingSubmissions.length ? ` (${pendingSubmissions.length})` : ""}` },
+      { id: "packs", label: `📦 Content Packs (${enabledPackCount}/${(packSummaries || []).length})` },
       { id: "races", label: `🧬 Races (${allowedRaceCount}/${races.length})` },
       { id: "classes", label: `⚔️ Classes (${allowedClassCount}/${classes.length})` },
       { id: "feats", label: `🏅 Feats & FCB${bannedFeatCount ? ` (${bannedFeatCount} banned)` : ""}` },
@@ -2926,6 +3420,74 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
               </label>
             `).join("")}
           </div>
+        </div>
+      `;
+    }
+
+    // ── TAB 1B: MODULAR EXPANSION CONTENT PACKS (d20PFSRD 1PP + METZOFITZ 3PP + EXTERNAL COMPENDIUMS) ──
+    else if (activeTab === "packs") {
+      tabBody = `
+        <div class="aeris-card" style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <strong style="color:var(--aeris-accent-strong);">Expansion Content Packs (d20PFSRD &amp; Library of Metzofitz)</strong>
+            <div style="font-size:0.8em; color:var(--aeris-text-muted);">Toggle individual 1PP and 3PP books ON or OFF. Disabled packs hide their classes, prestige classes, archetypes, options, feats, and powers/maneuvers/spheres immediately.</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" id="ccg-packs-all-on" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">✅ Enable All</button>
+            <button type="button" id="ccg-packs-1pp-only" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">📘 Paizo 1PP Only</button>
+            <button type="button" id="ccg-packs-3pp-on" class="aeris-btn-mini" style="color:#c59dff; border-color:#c59dff;">🌌 Enable Metzofitz 3PP</button>
+            <button type="button" id="ccg-packs-all-off" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">🚫 Disable All</button>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          ${(packSummaries || []).map(p => {
+            const c = p.counts || {};
+            const badges = [
+              c.classes ? `${c.classes} Classes` : "",
+              c.prestige ? `${c.prestige} Prestige` : "",
+              c.archetypes ? `${c.archetypes} Archetypes` : "",
+              c.options ? `${c.options} Class Options` : "",
+              c.feats ? `${c.feats} Feats` : "",
+              c.powers ? `${c.powers} Spells/Powers` : ""
+            ].filter(Boolean);
+            return `
+              <label class="aeris-card" style="display:flex; align-items:flex-start; gap:10px; cursor:pointer; background:#11141c; border-color:${p.enabled ? "var(--aeris-accent)" : "var(--aeris-border)"}; opacity:${p.enabled ? "1" : "0.62"};">
+                <input type="checkbox" class="ccg-pack-cb" data-packid="${esc(p.id)}" ${p.enabled ? "checked" : ""} style="margin-top:4px; transform:scale(1.15);">
+                <div style="flex:1; min-width:0;">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <strong style="font-size:0.98em; color:${p.enabled ? "var(--aeris-accent-strong)" : "var(--aeris-text)"};">${esc(p.name)}</strong>
+                    <span class="aeris-price-badge" style="background:${p.category === "1pp" ? "rgba(76,217,138,0.16)" : "rgba(197,157,255,0.16)"}; color:${p.category === "1pp" ? "var(--aeris-success)" : "#c59dff"};">
+                      ${p.category === "1pp" ? "PAIZO 1PP" : "METZOFITZ / 3PP"}
+                    </span>
+                  </div>
+                  <div style="font-size:0.78em; color:var(--aeris-text-muted); margin:2px 0 4px 0;">${esc(p.publisher)}</div>
+                  <div style="font-size:0.83em; margin-bottom:6px;">${esc(p.description)}</div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    ${badges.map(b => `<span class="aeris-count-pill" style="font-size:0.75em; padding:2px 7px;">${esc(b)}</span>`).join("")}
+                  </div>
+                </div>
+              </label>
+            `;
+          }).join("")}
+        </div>
+
+        <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
+          <div class="aeris-section-title" style="margin-bottom:2px;">Installed External Foundry Compendium Packs (${(externalPacks || []).length})</div>
+          <div style="font-size:0.8em; color:var(--aeris-text-muted);">Any installed 3rd-party Foundry PF1e Compendium Modules (e.g., <em>PF1e Content</em>, <em>PF1e Archetypes &amp; Abilities</em>, or custom World Compendiums) are detected here automatically.</div>
+          ${(externalPacks || []).length > 0 ? `
+            <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px; max-height:200px; overflow-y:auto;">
+              ${externalPacks.map(ep => `
+                <label style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:5px 8px; border-radius:5px; background:#0d1017; border:1px solid ${ep.enabled ? "var(--aeris-border)" : "rgba(242,108,108,0.45)"}; cursor:pointer; font-size:0.82em;">
+                  <span style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                    <input type="checkbox" class="ccg-extpack-cb" data-col="${esc(ep.collection)}" ${ep.enabled ? "checked" : ""}>
+                    <span>${esc(ep.label)}</span>
+                  </span>
+                  <span style="font-size:0.75em; color:var(--aeris-text-muted); flex-shrink:0;">${esc(ep.packageName)}</span>
+                </label>
+              `).join("")}
+            </div>
+          ` : `<div style="font-size:0.82em; color:var(--aeris-text-muted); font-style:italic;">No external non-core PF1e Item compendiums installed in this world yet.</div>`}
         </div>
       `;
     }
@@ -3243,6 +3805,44 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       });
     });
 
+    // Content Packs toggles & quick presets
+    root.querySelectorAll(".ccg-pack-cb").forEach(cb => {
+      cb.addEventListener("change", () => {
+        this.cfg.enabledPacks = this.cfg.enabledPacks || {};
+        this.cfg.enabledPacks[cb.dataset.packid] = cb.checked;
+        this.render();
+      });
+    });
+    root.querySelectorAll(".ccg-extpack-cb").forEach(cb => {
+      cb.addEventListener("change", () => {
+        this.cfg.enabledExternalPacks = this.cfg.enabledExternalPacks || {};
+        this.cfg.enabledExternalPacks[cb.dataset.col] = cb.checked;
+        this.render();
+      });
+    });
+    root.querySelector("#ccg-packs-all-on")?.addEventListener("click", () => {
+      this.cfg.enabledPacks = {};
+      for (const p of ALL_BUILTIN_PACKS) this.cfg.enabledPacks[p.id] = true;
+      this.render();
+    });
+    root.querySelector("#ccg-packs-1pp-only")?.addEventListener("click", () => {
+      this.cfg.enabledPacks = {};
+      for (const p of ALL_BUILTIN_PACKS) this.cfg.enabledPacks[p.id] = p.category === "1pp";
+      this.render();
+    });
+    root.querySelector("#ccg-packs-3pp-on")?.addEventListener("click", () => {
+      this.cfg.enabledPacks = this.cfg.enabledPacks || {};
+      for (const p of ALL_BUILTIN_PACKS) {
+        if (p.category === "3pp") this.cfg.enabledPacks[p.id] = true;
+      }
+      this.render();
+    });
+    root.querySelector("#ccg-packs-all-off")?.addEventListener("click", () => {
+      this.cfg.enabledPacks = {};
+      for (const p of ALL_BUILTIN_PACKS) this.cfg.enabledPacks[p.id] = false;
+      this.render();
+    });
+
     // Races filter & individual toggles
     root.querySelector("#ccg-race-filter")?.addEventListener("input", e => {
       this.raceFilter = e.target.value;
@@ -3392,7 +3992,8 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       }
 
       await game.settings.set(MODULE_ID, "characterCreatorConfig", foundry.utils.deepClone(this.cfg));
-      ui.notifications.info("💾 Saved Character Creator Rules & Welcome Presentation!");
+      CompendiumCache.invalidate();
+      ui.notifications.info("💾 Saved Character Creator Rules, Content Packs & Welcome Presentation!");
       if (typeof this.onSaveCallback === "function") this.onSaveCallback();
       await this.close();
     });
