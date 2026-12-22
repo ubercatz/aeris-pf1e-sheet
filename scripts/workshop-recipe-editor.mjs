@@ -185,12 +185,20 @@ export function getRecommendedCraftersForWondrous(item) {
   const name = String(item?.name || "").toLowerCase();
   const hits = [];
 
-  if (subType === "scroll" || /\b(scroll|tome|manual|grimoire|book|glyph|rune|page of spell)\b/i.test(name)) hits.push("Calligraphy & Scrolls");
+  if (subType === "poison" || /\b(poison|toxin|venom|antitoxin|antidote|antiplague|blight|disease|spore|narcotic|paralyt|bile|ichor|cytillesh|periapt of proof against poison)\b/i.test(name)) hits.push("Poison & Venomcraft");
+  if (subType === "scroll" || /\b(scroll|tome|manual|grimoire|book|glyph|rune|tattoo|page of spell)\b/i.test(name)) hits.push("Calligraphy & Scrolls");
   if (["wand", "staff", "rod"].includes(subType) || /\b(wand|staff|rod|scepter|broom)\b/i.test(name)) hits.push("Wand & Staffwright");
-  if (subType === "potion" || /\b(potion|elixir|oil|salve|unguent|dust|powder|philter|incense|glue|solvent)\b/i.test(name)) hits.push("Alchemy & Potions");
-  if (["ring", "neck", "eyes"].includes(slot) || /\b(ring|amulet|necklace|crown|circlet|periapt|phylactery|ioun|pearl|goggle|lens|crystal|brooch|talisman)\b/i.test(name)) hits.push("Jewelry & Rings");
-  if (["body", "chest", "shoulders", "head", "headband"].includes(slot) || /\b(cloak|robe|mantle|vest|hat|headband|carpet|scarf|mask)\b/i.test(name)) hits.push("Tailoring & Cloaks");
-  if (["feet", "hands", "belt", "wrists"].includes(slot) || /\b(boot|slipper|glove|gauntlet|belt|bracer|bag of holding|haversack|quiver|pack)\b/i.test(name)) hits.push("Leather & Boots");
+  if (subType === "potion" || /\b(potion|elixir|oil of|salve|unguent|dust of|powder|philter|incense|glue|solvent)\b/i.test(name)) hits.push("Alchemy & Potions");
+  if (["ring", "neck", "eyes", "headband"].includes(slot) || /\b(ring|amulet|necklace|crown|circlet|headband|periapt|phylactery|ioun|pearl|goggle|lens|crystal|brooch|talisman)\b/i.test(name)) hits.push("Jewelry & Gemcraft");
+  if (/\b(helm|bracers of armor|pauldron|greave|steel gauntlet|breastplate|buckler|shield|armor)\b/i.test(name)) hits.push("Armorsmith");
+  if (/\b(quiver|bracers of archery|bowstring|arrow|bolt)\b/i.test(name)) hits.push("Bowyer & Fletcher");
+  if (/\b(scabbard|whetstone|sheath)\b/i.test(name)) hits.push("Weaponsmith");
+  if (["body", "chest", "shoulders", "head"].includes(slot) && !/\b(helm|crown|circlet|armor)\b/i.test(name) || /\b(cloak|robe|mantle|vest|hat|carpet|scarf|mask)\b/i.test(name)) hits.push("Tailoring & Weaving");
+  if (["feet", "hands", "belt", "wrists"].includes(slot) && !/\b(bracers of armor|bracers of archery)\b/i.test(name) || /\b(boot|slipper|glove|gauntlet|belt|bracer|bag of holding|haversack|pack)\b/i.test(name)) hits.push("Leatherworking & Cobbler");
+  if (/\b(horseshoe|shackle|manacle|chain|cauldron|chime|bell|lantern|iron\s*flask|anchor)\b/i.test(name)) hits.push("Blacksmith & Ironwork");
+  if (/\b(boat|harp|horn|pipes|lute|lyre|drum|flute|instrument|chest)\b/i.test(name)) hits.push("Carpentry & Woodcraft");
+  if (/\b(urn|vase|censer|statue|figurine|idol|ceramic|clay|porcelain|canopic)\b/i.test(name)) hits.push("Pottery & Sculpture");
+  if (/\b(spoon|decanter|goblet|horn of plenty|feast|banquet)\b/i.test(name)) hits.push("Cooking & Provisioning");
 
   if (!hits.length) hits.push("Spellcraft / Master Craftsman");
   return Array.from(new Set(hits));

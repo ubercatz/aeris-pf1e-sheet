@@ -30,6 +30,9 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   alchemyMaxPotionSpellLevel: 3,
   calligraphyControlsScrolls: true,
   enableIlluminatedScrolls: true,
+  strictCraftExclusivity: true,
+  enableWandStaffBuilder: true,
+  enableMasterVenomcraft: true,
   enforceTieredTools: true,
   deductCraftingGold: false,
   // Allowed Shift Increments
@@ -952,8 +955,10 @@ export function classifyWondrousCategory(item) {
 }
 
 /**
- * Checks if a magical/wondrous item strongly fits a specific Craft/Profession
+ * Checks if a magical/wondrous item strongly & EXCLUSIVELY fits a specific Craft/Profession
  * category for high-rank Craft Crossover inside the Recipe Bench.
+ * Enforces craft exclusivity (Blacksmith != Weaponsmith/Armorsmith, Wandcraft owns Wands/Rods/Staves,
+ * Calligraphy owns Scrolls/Tomes/Tattoos, Jewelry owns Rings/Amulets/Headbands, Poison is broadened!).
  */
 export function doesWondrousFitCraftDiscipline(item, disciplineType) {
   if (!isMagicOrWondrousItem(item)) return false;
@@ -961,44 +966,54 @@ export function doesWondrousFitCraftDiscipline(item, disciplineType) {
   const slot = String(item.system?.slot || "").toLowerCase();
   const name = String(item.name || "").toLowerCase();
 
+  // Broad Poisoncraft match (can craft anything vaguely poison/toxin/venom/blight/antidote related!)
+  const isPoisonLike = subType === "poison"
+    || /\b(poison|toxin|toxic|venom|antitoxin|antivenom|antidote|antiplague|bane|blight|plague|disease|spore|fungus|miasma|fume|chok|stink|nauseat|narcotic|sleeping|slumber|paralyt|bile|ichor|acid|caustic|vitriol|corrosive|serpent|viper|spider|scorpion|adder|wyvern|basilisk|medusa|lotus|nightshade|hemlock|cytillesh|periapt of proof against poison)/i.test(name);
+
+  if (disciplineType === "poison") return isPoisonLike;
+
   switch (disciplineType) {
-    case "leather":
-      return ["feet", "hands", "belt", "wrists"].includes(slot)
-        || /\b(boot|boots|slipper|sandal|glove|gauntlet|belt|bracer|bag of holding|haversack|pack|pouch|saddle|harness|whip|scabbard|sheath)\b/i.test(name);
-    case "clothing":
-      return ["body", "chest", "shoulders", "head", "headband"].includes(slot) && !/\b(helm|crown|circlet|diadem|tiara)\b/i.test(name)
-        || /\b(cloak|robe|mantle|vestment|vest|hat|headband|cap|hood|tunic|shirt|carpet|scarf|sash|mask|veil|tabard|banner)\b/i.test(name);
-    case "jewelry":
-      return ["ring", "neck", "eyes"].includes(slot)
-        || /\b(ring|amulet|necklace|brooch|periapt|talisman|medallion|pendant|crown|circlet|diadem|tiara|phylactery|goggle|lens|spectacle|monocle|ioun|pearl|crystal|mirror|gem|jewel|scarab|charm|bracelet|anklet|torc|decanter|bottle|figurine|compass|astrolabe)\b/i.test(name);
-    case "alchemy":
-      return subType === "potion"
-        || /\b(potion|elixir|oil|unguent|salve|balm|dust|powder|philter|incense|perfume|glue|solvent|draught|tonic|brew|alchemy|jug)\b/i.test(name);
-    case "calligraphy":
-      return subType === "scroll"
-        || /\b(scroll|tome|manual|book|grimoire|journal|glyph|rune|sigil|map|quill|ink|pigment|vellum|parchment|tablet|page of spell)\b/i.test(name);
     case "wandcraft":
       return ["wand", "staff", "rod"].includes(subType)
         || /\b(wand|staff|rod|scepter|broom|metamag|focus|totem|fetish)\b/i.test(name);
-    case "scribe":
+    case "calligraphy":
       return subType === "scroll"
-        || /\b(scroll|tome|manual|book|grimoire|journal|map|quill|ink|pigment|paint|urn|bowl|jar|censer|vase|pot|chalk|tablet)\b/i.test(name);
-    case "carpentry":
-      return ["staff", "wand"].includes(subType)
-        || /\b(staff|wand|broom|boat|harp|horn|pipes|lute|lyre|drum|flute|instrument|chest|box|crate|pole|ladder|peg|carpet|figurine)\b/i.test(name);
-    case "blacksmith":
-      return subType === "rod"
-        || /\b(rod|horseshoe|helm|iron|steel|shackle|manacle|chain|cauldron|chime|bell|lantern|key|anchor|nail|anvil|hammer|cage|bands)\b/i.test(name);
-    case "weapon":
-      return subType === "rod" || /\b(scabbard|whetstone|gauntlet|rod|banner|sheath)\b/i.test(name);
+        || /\b(scroll|tome|manual|book|grimoire|journal|glyph|rune|sigil|map|quill|ink|pigment|vellum|parchment|tablet|tattoo|page of spell)\b/i.test(name);
+    case "alchemy":
+      return (subType === "potion"
+        || /\b(potion|elixir|oil of|unguent|salve|balm|dust of|powder|philter|incense|perfume|sovereign glue|universal solvent|draught|tonic|brew|alchemy|jug)\b/i.test(name))
+        && !isPoisonLike;
+    case "jewelry":
+      return ["ring", "neck", "eyes", "headband"].includes(slot)
+        || subType === "ring"
+        || /\b(ring|amulet|necklace|brooch|periapt|talisman|medallion|pendant|crown|circlet|diadem|tiara|headband|phylactery|goggle|lens|spectacle|monocle|ioun|pearl|crystal|mirror|gem|jewel|scarab|charm|bracelet|anklet|torc|figurine|compass|astrolabe)\b/i.test(name);
+    case "clothing":
+      return (["body", "chest", "shoulders", "head"].includes(slot) && !/\b(helm|crown|circlet|diadem|tiara|armor|plate|mail)\b/i.test(name))
+        || /\b(cloak|robe|mantle|vestment|vest|hat|cap|hood|tunic|shirt|carpet|scarf|sash|mask|veil|tabard|banner|shroud|cape)\b/i.test(name);
+    case "leather":
+      return (["feet", "hands", "belt", "wrists"].includes(slot) && !/\b(bracers of armor|bracers of archery|gauntlet.*steel|metal)\b/i.test(name))
+        || /\b(boot|boots|slipper|sandal|glove|gauntlet|belt|bracer|bag of holding|haversack|handy|pack|pouch|saddle|harness|whip|bandolier|waterskin)\b/i.test(name);
     case "armor":
-      return /\b(helm|bracers of armor|pauldron|greave|gauntlet|breastplate|buckler|shield|armor)\b/i.test(name);
+      return /\b(helm|bracers of armor|pauldron|greave|steel gauntlet|breastplate|buckler|shield|armor|gorget|plate|mail)\b/i.test(name);
+    case "weapon":
+      return /\b(scabbard|whetstone|sheath|weapon|blade|sword|axe|spear|dagger|gauntlet.*weapon)\b/i.test(name);
     case "bow":
-      return /\b(quiver|bracers of archery|bowstring|arrow|bolt|fletch)\b/i.test(name);
+      return /\b(quiver|bracers of archery|bowstring|arrow|bolt|fletch|bow|crossbow)\b/i.test(name);
+    case "firearm":
+      return /\b(gun|pistol|musket|rifle|bullet|cartridge|powder\s*horn|barrel|firearm|bandolier.*beneficial)\b/i.test(name);
+    case "blacksmith":
+      // Exclusive Blacksmith metalwork wondrous items (iron hardware, horseshoes, shackles, cauldrons, chimes, lanterns — NOT weapons/armor/rods!)
+      return /\b(horseshoe|iron\s*flask|iron\s*bands|shackle|manacle|chain|cauldron|chime|bell|lantern|key|anchor|nail|anvil|hammer|cage|lock|grate|brazier)\b/i.test(name);
+    case "carpentry":
+      // Exclusive Woodcraft wondrous items (instruments, boats, chests, wagons — NOT wands/staves!)
+      return /\b(folding\s*boat|boat|harp|horn|pipes|lute|lyre|drum|flute|instrument|chest|box|crate|pole|ladder|peg|wagon|oar|figurine.*wood)\b/i.test(name);
     case "traps":
-      return /\b(rope of|chime of opening|lantern|key|clockwork|apparatus|folding|goggle|trap|snare|lock|compass|spyglass)\b/i.test(name);
+      return /\b(rope of|chime of opening|clockwork|apparatus|trap|snare|lock|compass|spyglass|tripwire|alarm|mine|bomb|siege)\b/i.test(name);
+    case "scribe":
+      // Pottery, Sculpture & Ceramic Curios (Paper/Scrolls/Tomes moved cleanly to Calligraphy!)
+      return /\b(urn|bowl|jar|censer|vase|pot|earthenware|ceramic|clay|porcelain|statue|figurine|idol|tablet|stone|golem|canopic)\b/i.test(name);
     case "cooking":
-      return /\b(spoon|decanter|cauldron|flask|cup|goblet|horn of plenty|salt|spice|ration|healer|satchel|bowl|pot)\b/i.test(name);
+      return /\b(spoon|decanter|flask.*endless|cup|goblet|horn of plenty|salt|spice|ration|feast|banquet|meal|kettle|cauldron.*plenty)\b/i.test(name);
     default:
       return false;
   }
