@@ -1062,6 +1062,11 @@ export class LevelUpWizardApp extends ApplicationV2 {
   }
 
   async _commitLevelUp() {
+    try {
+      const mig = globalThis.pf1?.migrations;
+      if (mig?.migrateActor) await mig.migrateActor(this.actor);
+      else if (mig?.migrateDocument) await mig.migrateDocument(this.actor);
+    } catch (e) {}
     const gmCfg = getCreatorGmConfig();
     const snap = this._getActorSnapshot();
     const derived = this._computeLevelDerived(gmCfg, snap);

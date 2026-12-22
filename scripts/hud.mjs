@@ -34,7 +34,7 @@ export class AerisFloatingHud {
       onChange: () => AerisFloatingHud.render()
     });
 
-    game.settings.register(MODULE_ID, "hudVisibility_forge", {
+    game.settings.register(MODULE_ID, "hudVisibility_forgeStandalone", {
       name: "HUD: Standalone Gear Forge Button (Legacy)",
       hint: "Gear Forge is now folded into the GM Suite drawer and Merchant Shops. Enable here only if you want a separate HUD button.",
       scope: "world",
@@ -280,8 +280,9 @@ export class AerisFloatingHud {
     // GM-only tools are grouped cleanly inside the collapsible "GM Suite ▾" drawer
     if (["monsterCreator", "encounterEstimator", "audit"].includes(id)) return false;
     let mode = "all";
+    const settingKey = id === "forge" ? "hudVisibility_forgeStandalone" : `hudVisibility_${id}`;
     try {
-      mode = game.settings.get(MODULE_ID, `hudVisibility_${id}`) || (id === "forge" ? "disabled" : "all");
+      mode = game.settings.get(MODULE_ID, settingKey) || (id === "forge" ? "disabled" : "all");
     } catch (e) {
       mode = id === "forge" ? "disabled" : "all";
     }

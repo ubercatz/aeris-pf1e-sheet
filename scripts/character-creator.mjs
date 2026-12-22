@@ -1308,6 +1308,13 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     await actor.update(legacySkillUpdates);
   }
 
+  // Clear any PF1e v12 fragile soft-migration state immediately on newly forged PCs
+  try {
+    const mig = globalThis.pf1?.migrations;
+    if (mig?.migrateActor) await mig.migrateActor(actor);
+    else if (mig?.migrateDocument) await mig.migrateDocument(actor);
+  } catch (e) {}
+
   // 7. Assign created character to the owning player & clear their saved draft
   if (targetUser) {
     try {

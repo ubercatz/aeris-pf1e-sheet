@@ -353,12 +353,12 @@ export function getEnabledPackFeats(gmCfg = {}) {
         _packId: pack.id,
         _packShortName: pack.shortName,
         img: f.category === "combat"
-          ? "icons/skills/melee/strike-sword-steel-yellow.webp"
+          ? "icons/svg/combat.svg"
           : f.category === "psionic" || f.category === "metapsionic"
-            ? "icons/magic/perception/third-eye-blue-red.webp"
+            ? "icons/svg/eye.svg"
             : f.category === "akashic"
-              ? "icons/magic/symbols/runes-star-magenta.webp"
-              : "icons/sundries/books/book-embossed-gold-purple.webp",
+              ? "icons/svg/sun.svg"
+              : "icons/svg/book.svg",
         system: {
           subType: "feat",
           tags: [f.category || "general"]

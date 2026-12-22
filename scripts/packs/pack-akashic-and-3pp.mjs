@@ -11,7 +11,7 @@
  * - Associated Archetypes, Class Options, 36+ Feats, and 60+ Akashic Veils / Pact Spirits / 3PP Spells
  */
 
-const aCls = (id, name, hd, bab, saves, skills, castAb, powerSystem, summary, img = "icons/magic/symbols/runes-star-magenta.webp") => ({
+const aCls = (id, name, hd, bab, saves, skills, castAb, powerSystem, summary, img = "icons/svg/sun.svg") => ({
   id: `aka3pp_${id}`,
   packId: "akashic-and-3pp",
   name,
@@ -31,7 +31,7 @@ const aCls = (id, name, hd, bab, saves, skills, castAb, powerSystem, summary, im
   img
 });
 
-const aPrc = (id, name, hd, bab, saves, skills, prereqText, prereqs, summary, img = "icons/magic/symbols/circle-vermillion-orange.webp") => ({
+const aPrc = (id, name, hd, bab, saves, skills, prereqText, prereqs, summary, img = "icons/svg/sun.svg") => ({
   id: `aka3pp_prc_${id}`,
   packId: "akashic-and-3pp",
   name,
@@ -116,7 +116,7 @@ export const PACK_AKASHIC_AND_3PP = {
     aCls("volur", "Volur", 6, "low", "W", 4, "cha", "akasha", "Norse seer & fate-weaving Akashic caster! Spirit-Veils, Runic Prophecies, and Hex-like Fate Essence!"),
     // ── CLASSIC d20PFSRD 3PP CLASSES (14) ──
     aCls("pactmaker", "Pactmaker (Radiance House)", 8, "med", "FW", 4, "cha", "akasha", "Bind legendary extraplanar Occult Spirits daily (3.5 Binder reborn!) gaining unique at-will Granted Abilities, Vestige Signs, and Pact Augments!"),
-    aCls("tinker", "Tinker (Interjection Games)", 8, "med", "FR", 6, "int", "none", "Master clockwork inventor! Build & upgrade permanent Clockwork Automatons, Mechanical Minions, Turrets, and Steam-Powered Inventions!", "icons/tools/engineering/gears-brass-blue.webp"),
+    aCls("tinker", "Tinker (Interjection Games)", 8, "med", "FR", 6, "int", "none", "Master clockwork inventor! Build & upgrade permanent Clockwork Automatons, Mechanical Minions, Turrets, and Steam-Powered Inventions!", "icons/svg/clockwork.svg"),
     aCls("ethermancer", "Ethermancer (Interjection Games)", 6, "low", "W", 2, "int", "spells", "Resource-free Ethermagic spellcaster channeling unlimited elemental blasts & force constructs with Risk/Overheat mechanics!"),
     aCls("maestro", "Maestro (Interjection Games)", 8, "med", "RW", 6, "cha", "spells", "Musical-magic specialist composing custom multi-round Symphonies and Conductive Spell-Songs!"),
     aCls("animist", "Animist (Interjection Games)", 8, "med", "FW", 4, "wis", "spells", "Spirit-shaman awakening the living souls inside weapons, trees, stones, and rivers to fight beside them!"),
@@ -127,7 +127,7 @@ export const PACK_AKASHIC_AND_3PP = {
     aCls("godling", "Godling — Mighty / Eldritch / Adept (Rogue Genius)", 10, "high", "FRW", 4, "cha", "spells", "Demigod scion with Divine Traits (Ascendancy, Immortality, Portfolios, God-Speed, Lineage Domains) — customizable martial or caster!"),
     aCls("time_thief", "Time Thief (Rogue Genius)", 8, "med", "RW", 6, "cha", "none", "Chronomantic rogue stealing Motes of Time to reroll d20s, teleport, age locks, and act out of turn!"),
     aCls("shadow_assassin", "Shadow Assassin (Rogue Genius)", 8, "med", "R", 6, "int", "none", "Shadow-stepping 20-level Assassin base class with Shadow Style, Poison Mastery, Sneak Attack +10d6, and Shadow Clone!"),
-    aCls("dragonrider", "Dragonrider (Rogue Genius)", 10, "high", "FW", 4, "cha", "spells", "Full-BAB bonded Dragon-mount knight! Start at Level 1 with a loyal scaling True Dragon Steed + 4th-level Sorcerer spells!", "icons/creatures/reptiles/dragon-horned-blue.webp"),
+    aCls("dragonrider", "Dragonrider (Rogue Genius)", 10, "high", "FW", 4, "cha", "spells", "Full-BAB bonded Dragon-mount knight! Start at Level 1 with a loyal scaling True Dragon Steed + 4th-level Sorcerer spells!", "icons/svg/wing.svg"),
     aCls("yakuza", "Yakuza / Cartomancer (Legendary Games)", 8, "med", "FR", 6, "cha", "none", "Full-featured 3PP rogue-enforcer with Honor/Syndicate Tattoos, Intimidate mastery, Dirty Fighting, and Deadly Deck throwing!")
   ],
   prestigeClasses: [

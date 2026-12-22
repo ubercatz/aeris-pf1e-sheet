@@ -10,7 +10,7 @@
  * - 80+ Signature Martial Maneuvers & Stances (Levels 1–9 across all 20 disciplines)
  */
 
-const mCls = (id, name, hd, bab, saves, skills, initAb, disciplines, summary, img = "icons/weapons/swords/sword-guard-steel-gold.webp") => ({
+const mCls = (id, name, hd, bab, saves, skills, initAb, disciplines, summary, img = "icons/svg/combat.svg") => ({
   id: `dsp_pow_${id}`,
   packId: "dsp-path-of-war",
   name,
@@ -31,7 +31,7 @@ const mCls = (id, name, hd, bab, saves, skills, initAb, disciplines, summary, im
   img
 });
 
-const mPrc = (id, name, hd, bab, saves, skills, prereqText, prereqs, summary, img = "icons/weapons/swords/greatsword-crossguard-gold.webp") => ({
+const mPrc = (id, name, hd, bab, saves, skills, prereqText, prereqs, summary, img = "icons/svg/sword.svg") => ({
   id: `dsp_powprc_${id}`,
   packId: "dsp-path-of-war",
   name,
@@ -93,7 +93,7 @@ export const PACK_DSP_PATH_OF_WAR = {
   description: "8 Martial Initiator Classes, 10 Prestige Classes, 40+ Archetypes (including Paizo Martial Archetypes!), all 20 Disciplines, 40+ Feats (Deadly Agility, Martial Training), and 80+ Signature Maneuvers & Stances (L1–L9).",
   classes: [
     mCls("stalker", "Stalker", 8, "med", "RW", 6, "wis", ["Broken Blade", "Solar Wind", "Steel Serpent", "Thrashing Dragon", "Veiled Moon"], "WIS-based shadow & ki assassin-initiator: Deadly Strike (+1d8–5d8), Ki Pool, Stalker Arts, WIS to AC/Init, 9th-level maneuvers!"),
-    mCls("warder", "Warder", 12, "high", "FW", 4, "int", ["Broken Blade", "Golden Lion", "Iron Tortoise", "Piercing Thunder", "Primal Fury", "Scarlet Throne"], "d12 INT-based frontline tank: Armiger's Mark (-4 penalty to attack allies!), Aegis aura, Defensive Focus (massive AoO reach!), Clad in Steel.", "icons/equipment/shield/heater-steel-gold.webp"),
+    mCls("warder", "Warder", 12, "high", "FW", 4, "int", ["Broken Blade", "Golden Lion", "Iron Tortoise", "Piercing Thunder", "Primal Fury", "Scarlet Throne"], "d12 INT-based frontline tank: Armiger's Mark (-4 penalty to attack allies!), Aegis aura, Defensive Focus (massive AoO reach!), Clad in Steel.", "icons/svg/shield.svg"),
     mCls("warlord", "Warlord", 10, "high", "FR", 4, "cha", ["Golden Lion", "Primal Fury", "Scarlet Throne", "Solar Wind", "Thrashing Dragon"], "Full-BAB CHA-based heroic vanguard: Gambits (daring stunts to recover maneuvers!), Warlord's Presence, Tactical Flanker, Dual Boost."),
     mCls("harbinger", "Harbinger", 8, "med", "RW", 4, "int", ["Cursed Razor", "Riven Hourglass", "Scarlet Throne", "Shattered Mirror", "Veiled Moon"], "INT-based dark cursed avenger: Dark Claim (swift mark + 10–30 ft free teleporting Dark Focus!), Grim News, Accursed Will (+INT to attack!)."),
     mCls("mystic", "Mystic", 8, "med", "FW", 4, "wis", ["Elemental Flux", "Golden Lion", "Riven Hourglass", "Shattered Mirror", "Solar Wind", "Tempest Gale"], "WIS-based elemental arcane-blade initiator: Animus Pool (augment maneuvers!), Blade Meditation, Elemental Glyph, Arcane Defense, auto-cycling maneuvers!"),

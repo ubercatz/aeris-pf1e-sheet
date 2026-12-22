@@ -6,7 +6,7 @@
  * Chronicles of the Righteous, and Book of the Damned — plus associated feats & spells.
  */
 
-const prc = (id, name, hd, bab, saves, skills, caster, prereqText, prereqs, summary, img = "icons/sundries/flags/banner-royal-gold-blue.webp") => ({
+const prc = (id, name, hd, bab, saves, skills, caster, prereqText, prereqs, summary, img = "icons/svg/upgrade.svg") => ({
   id: `prc_${id}`,
   packId: "paizo-prestige",
   name,

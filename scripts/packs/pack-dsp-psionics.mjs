@@ -11,7 +11,7 @@
  * - 70+ Signature Psionic Powers (Levels 1–9)
  */
 
-const pCls = (id, name, hd, bab, saves, skills, castingAbility, maxPowerLvl, summary, img = "icons/magic/perception/third-eye-blue-red.webp") => ({
+const pCls = (id, name, hd, bab, saves, skills, castingAbility, maxPowerLvl, summary, img = "icons/svg/eye.svg") => ({
   id: `dsp_psi_${id}`,
   packId: "dsp-psionics",
   name,
@@ -32,7 +32,7 @@ const pCls = (id, name, hd, bab, saves, skills, castingAbility, maxPowerLvl, sum
   img
 });
 
-const pPrc = (id, name, hd, bab, saves, skills, prog, prereqText, prereqs, summary, img = "icons/magic/perception/eye-ringed-glow-angry-teal.webp") => ({
+const pPrc = (id, name, hd, bab, saves, skills, prog, prereqText, prereqs, summary, img = "icons/svg/eye.svg") => ({
   id: `dsp_psiprc_${id}`,
   packId: "dsp-psionics",
   name,
@@ -96,11 +96,11 @@ export const PACK_DSP_PSIONICS = {
     pCls("psion", "Psion", 6, "low", "W", 2, "int", 9, "9th-level INT-based full manifester with Discipline specialization, Power Point pool, and bonus Psionic/Metapsionic feats."),
     pCls("wilder", "Wilder", 8, "med", "W", 4, "cha", 9, "9th-level CHA-based spontaneous manifester with Wild Surge (+1 to +6 ML with Psychic Enervation risk), Surge Bond, and Elude Attack."),
     pCls("psychic_warrior", "Psychic Warrior", 8, "med", "F", 2, "wis", 6, "6th-level WIS-based psionic gish with Warrior's Path, Bonus Combat/Psionic Feats, and Martial Power."),
-    pCls("soulknife", "Soulknife", 10, "high", "RW", 4, "wis", 0, "Full-BAB manifest mind-blade warrior: Form Mind Blade, Enhanced Mind Blade (free weapon enchantments), Psychic Strike, and Blade Skills.", "icons/weapons/swords/sword-broad-crystal-blue.webp"),
-    pCls("aegis", "Aegis", 10, "high", "FW", 4, "int", 0, "Full-BAB Astral Suit juggernaut: Form Astral Suit (Astral Skin/Armor/Juggernaut), Customization Points (Flight, Huge size, Extra Arms, DR/—), Reconfigure.", "icons/equipment/chest/breastplate-layered-steel-blue.webp"),
+    pCls("soulknife", "Soulknife", 10, "high", "RW", 4, "wis", 0, "Full-BAB manifest mind-blade warrior: Form Mind Blade, Enhanced Mind Blade (free weapon enchantments), Psychic Strike, and Blade Skills.", "icons/svg/sword.svg"),
+    pCls("aegis", "Aegis", 10, "high", "FW", 4, "int", 0, "Full-BAB Astral Suit juggernaut: Form Astral Suit (Astral Skin/Armor/Juggernaut), Customization Points (Flight, Huge size, Extra Arms, DR/—), Reconfigure.", "icons/svg/shield.svg"),
     pCls("cryptic", "Cryptic", 8, "med", "RW", 4, "int", 6, "6th-level INT-based pattern-breaking skillmonkey: Disrupt Pattern (3d6–10d6 ranged touch), Trapmaker, Insights, Altered Defense."),
     pCls("dread", "Dread", 8, "med", "RW", 6, "cha", 6, "6th-level CHA-based fear striker: Aura of Fear (bypass fear immunity!), Devastating Touch, Terrors, Twin Fear."),
-    pCls("marksman", "Marksman", 10, "high", "RW", 4, "wis", 4, "Full-BAB psionic archer/sniper with 4th-level powers, Combat Style (Sniper/Volley/Finesse/Mantra), Wind Reader, Evade Arrows.", "icons/weapons/bows/longbow-recurve-blue.webp"),
+    pCls("marksman", "Marksman", 10, "high", "RW", 4, "wis", 4, "Full-BAB psionic archer/sniper with 4th-level powers, Combat Style (Sniper/Volley/Finesse/Mantra), Wind Reader, Evade Arrows.", "icons/svg/target.svg"),
     pCls("tactician", "Tactician", 8, "med", "W", 4, "int", 9, "9th-level INT-based battlefield telepath: Collective (telepathic network!), Teamwork Feats shared to allies, Coordinated Strike, Strategies."),
     pCls("vitalist", "Vitalist", 6, "low", "FW", 2, "wis", 9, "9th-level WIS-based master psionic healer: Collective Healing (redirect healing across allies!), Transfer Wounds, Pulse, Spirit of Many."),
     pCls("highlord", "Highlord", 8, "med", "FW", 6, "cha", 6, "6th-level CHA-based psionic sovereign: Collective Decree, Conscripts, Tenets, Tribute, Sovereign's Command."),

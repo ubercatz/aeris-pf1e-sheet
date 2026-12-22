@@ -371,6 +371,17 @@ function buildPf1eItemPayloadFromShopEntry(entry, qty = 1, isD200 = true) {
 
 // ─── TRANSACTION EXECUTION (DIRECT BY GM OR VIA SOCKET RELAY) ───────────────
 
+async function ensureActorMigrationCleared(actor) {
+  if (!actor) return;
+  try {
+    const mig = globalThis.pf1?.migrations;
+    if (mig?.migrateActor) await mig.migrateActor(actor);
+    else if (mig?.migrateDocument) await mig.migrateDocument(actor);
+  } catch (e) {
+    // Non-fatal if already migrated
+  }
+}
+
 export async function executeShopBuy({ shopId, itemUid, actorId, qty = 1, userId = game.user.id }) {
   const shops = getSavedMerchantShops();
   const shop = shops.find(s => s.id === shopId);
@@ -380,6 +391,7 @@ export async function executeShopBuy({ shopId, itemUid, actorId, qty = 1, userId
 
   const actor = game.actors.get(actorId);
   if (!actor) throw new Error("Buyer character not found.");
+  await ensureActorMigrationCleared(actor);
 
   const unitCost = Number((Number(entry.price || 1) * Number(shop.buyMult ?? 1.0)).toFixed(2));
   const totalCost = Number((unitCost * qty).toFixed(2));
@@ -428,6 +440,7 @@ export async function executeShopSell({ shopId, actorId, itemId, qty = 1, userId
   const actor = game.actors.get(actorId);
   const item = actor?.items?.get(itemId);
   if (!actor || !item) throw new Error("Item not found on character.");
+  await ensureActorMigrationCleared(actor);
 
   const ownedQty = Math.max(1, Number(item.system?.quantity ?? 1));
   const sellQty = Math.min(ownedQty, Math.max(1, qty));

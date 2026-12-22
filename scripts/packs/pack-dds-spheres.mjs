@@ -10,7 +10,7 @@
  * - 80+ Signature Magic & Combat Sphere Talents
  */
 
-const sCls = (id, name, hd, bab, saves, skills, castAb, track, summary, img = "icons/magic/symbols/orb-beam-blue.webp") => ({
+const sCls = (id, name, hd, bab, saves, skills, castAb, track, summary, img = "icons/svg/aura.svg") => ({
   id: `dds_sph_${id}`,
   packId: "dds-spheres",
   name,
@@ -31,7 +31,7 @@ const sCls = (id, name, hd, bab, saves, skills, castAb, track, summary, img = "i
   img
 });
 
-const sPrc = (id, name, hd, bab, saves, skills, prereqText, prereqs, summary, img = "icons/magic/symbols/runes-triangle-blue.webp") => ({
+const sPrc = (id, name, hd, bab, saves, skills, prereqText, prereqs, summary, img = "icons/svg/daze.svg") => ({
   id: `dds_sphprc_${id}`,
   packId: "dds-spheres",
   name,
@@ -161,9 +161,9 @@ export const PACK_DDS_SPHERES = {
     sCls("soul_weaver", "Soul Weaver", 6, "low", "W", 2, "cha", "full", "Life & Death High-Caster! Channel Energy, Blessings (bound spirits), Bound Nexus, Soul Mastery — supreme healer or necromancer!"),
     sCls("symbiat", "Symbiat", 8, "med", "RW", 4, "int", "mid", "Psionic-flavored Mind & Telekinesis skirmisher! Battleborn (+INT to AC!), Psionics (telekinetic shield/push), Mental Powers, Evasion."),
     sCls("thaumaturge", "Thaumaturge", 8, "med", "FW", 2, "cha", "full", "High-Caster with Forbidden Lore (+1 to +5 Caster Level burst with wild-magic backlash risk!), Lingering Blessing, Occult Knowledge."),
-    sCls("armorist", "Armorist", 10, "high", "FR", 4, "cha", "mid", "Full-BAB weapon/armor summoner! Summon Equipment (conjure scaling +1–+5 magic weapons/armor at will!), Bound Equipment, Arsenal Tricks!", "icons/equipment/chest/breastplate-layered-leather-blue.webp"),
+    sCls("armorist", "Armorist", 10, "high", "FR", 4, "cha", "mid", "Full-BAB weapon/armor summoner! Summon Equipment (conjure scaling +1–+5 magic weapons/armor at will!), Bound Equipment, Arsenal Tricks!", "icons/svg/shield.svg"),
     // ── SPHERES OF MIGHT (7) ──
-    sCls("blacksmith", "Blacksmith", 10, "high", "FW", 4, "wis", "might", "Full-BAB Equipment & Sunder juggernaut! Thunderous Blows (sunder enemy armor to drop AC!), Maintenance (buff party's weapons & armor daily!), Artisan Smithing!", "icons/tools/smithing/hammer-sledge-steel-grey.webp"),
+    sCls("blacksmith", "Blacksmith", 10, "high", "FW", 4, "wis", "might", "Full-BAB Equipment & Sunder juggernaut! Thunderous Blows (sunder enemy armor to drop AC!), Maintenance (buff party's weapons & armor daily!), Artisan Smithing!", "icons/svg/chest.svg"),
     sCls("commander", "Commander", 8, "med", "FW", 4, "int", "might", "Tactical Warleader & Battlefield Captain! Enhanced Tactics, Tactical Presence, Battle Plan, Logistics, and Squad Orders!"),
     sCls("conscript", "Conscript", 10, "high", "FR", 4, "str", "might", "The ultimate customizable Full-BAB Martial! Maximum Combat Talents (20+) + Bonus Feats + optional Specializations (Indomitable, Fury, Sneak Attack, Mount, Sphere Specialization)!"),
     sCls("scholar", "Scholar", 8, "med", "RW", 6, "int", "might", "INT-based non-magical scientist/doctor! Flashbangs, Medical Training (non-magical combat healing!), Material Impositions, Studied Target!"),
