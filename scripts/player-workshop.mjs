@@ -29,6 +29,19 @@ import {
   getRecommendedCraftersForWondrous,
   openWorkshopRecipeEditor
 } from "./workshop-recipe-editor.mjs";
+import {
+  ALCHEMY_POTENCY_TIERS,
+  ALCHEMY_INFUSIONS,
+  CALLIGRAPHY_SCROLL_TIERS,
+  CALLIGRAPHY_FLOURISHES,
+  detectAlchemicalItemKind,
+  getPreciseAlchemicalIngredients,
+  extractSpellMeta,
+  computeBrewPotionPlan,
+  computeScribeScrollPlan,
+  scaleAlchemicalDiceFormula,
+  buildSpellConsumableItemData
+} from "./alchemy-calligraphy-registry.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -248,10 +261,30 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     this.selectedBaseItem = null;
     this.selectedMaterial = "base";
     this.isMasterwork = true;
+    this.alchemyTier = "standard";
+    this.alchemyInfusions = new Set();
     this.acceleratedDcBonus = 0;
     this.searchTerm = "";
     this.onlyCraftable = false;
     this.recipeSortBy = "name_asc";
+
+    this.spellCatalog = [];
+    this._spellsLoaded = false;
+
+    this.selectedPotionSpell = null;
+    this.potionCl = 1;
+    this.potionTier = "standard";
+    this.potionInfusions = new Set();
+    this.potionSearchTerm = "";
+    this.potionLevelFilter = "all";
+
+    this.selectedScrollSpell = null;
+    this.scrollCl = 1;
+    this.scrollTradition = "arcane";
+    this.scrollTier = "standard";
+    this.scrollFlourishes = new Set();
+    this.scrollSearchTerm = "";
+    this.scrollLevelFilter = "all";
 
     this.selectedMagicItem = null;
     this.magicEnhLevel = 1;
@@ -350,6 +383,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     return false;
   }
 
+  _isAlchemyEnhancementTarget(item) {
+    if (!item || item.isRefiningRecipe || item.isToolBlueprint || item.isCustomRecipe) return false;
+    if (item.isWondrousCrossover || isMagicOrWondrousItem(item)) return false;
+    if (!this._isConsumableOrAlchemicalItem(item)) return false;
+    const name = String(item.name || "").toLowerCase();
+    const subType = String(item.system?.subType || "").toLowerCase();
+    // Exclude paper/scrolls/plain food from alchemical potency tiers
+    if (subType === "scroll" || subType === "food") return false;
+    if (/\b(scroll|parchment|vellum|paper|book|tome|journal|map|ink|quill|ration|bread|cheese|soap|candle|chalk)\b/i.test(name)) return false;
+    return true;
+  }
+
   _getRequiredToolTierForRecipe(item, isMasterwork = false) {
     const gmConfig = getWorkshopGmConfig();
     if (!item) return "standard";
@@ -358,8 +403,87 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const override = findRecipeOverride(item);
     if (override?.requiredToolTier) return override.requiredToolTier;
     if (gmConfig.enforceTieredTools === false) return "standard";
+    if (this._isAlchemyEnhancementTarget(item) && this.alchemyTier && this.alchemyTier !== "standard") {
+      return ALCHEMY_POTENCY_TIERS[this.alchemyTier]?.requiredToolTier || "masterwork";
+    }
     const effMw = this._supportsMasterwork(item) && isMasterwork;
     return effMw ? "masterwork" : "standard";
+  }
+
+  async _loadSpellCatalog() {
+    if (this._spellsLoaded && this.spellCatalog.length > 0) return this.spellCatalog;
+    const packs = (game.packs || []).filter(p =>
+      p.documentName === "Item"
+      && /(spell|pf1\.spells)/i.test(`${p.collection} ${p.metadata?.label || ""}`)
+      && !/(class|feat|race|buff|monster)/i.test(p.collection)
+    );
+    const out = [];
+    const seen = new Set();
+    for (const pack of packs) {
+      try {
+        const idx = await pack.getIndex({ fields: ["img", "type", "system.level", "system.school", "system.subschool", "system.types", "system.learnedAt"] });
+        for (const e of idx) {
+          if (e.type && e.type !== "spell") continue;
+          const nm = String(e.name || "").trim();
+          if (!nm) continue;
+          const dedupe = nm.toLowerCase();
+          if (seen.has(dedupe)) continue;
+          seen.add(dedupe);
+          const meta = extractSpellMeta(e);
+          out.push({
+            _id: e._id,
+            _packCollection: pack.collection,
+            name: nm,
+            _searchName: `${nm} ${meta.school} ${meta.classSummary}`.toLowerCase(),
+            img: e.img || "icons/svg/book.svg",
+            spellLevel: meta.spellLevel,
+            minCl: meta.minCl,
+            school: meta.school,
+            defaultTradition: meta.defaultTradition,
+            classSummary: meta.classSummary,
+            system: e.system || {}
+          });
+        }
+      } catch (err) {}
+    }
+    this.spellCatalog = out.sort((a, b) => (a.spellLevel - b.spellLevel) || a.name.localeCompare(b.name));
+    this._spellsLoaded = true;
+    return this.spellCatalog;
+  }
+
+  _getTradeSkillMetrics(tradeType) {
+    const disciplines = this._getAvailableCraftDisciplines();
+    const matched = disciplines.filter(d => d.type === tradeType || (tradeType === "calligraphy" && d.type === "scribe"));
+    if (matched.length > 0) {
+      matched.sort((a, b) => (b.rank - a.rank) || (b.mod - a.mod));
+      return { ...matched[0], found: true };
+    }
+    const spl = this._getSpellcraftSkill();
+    const fallback = disciplines.find(d => d.type === "general") || disciplines[0];
+    return {
+      key: fallback?.key || "general",
+      label: tradeType === "calligraphy" ? "Craft (Calligraphy) [Untrained]" : "Craft (Alchemy) [Untrained]",
+      type: tradeType,
+      rank: 0,
+      mod: Math.max(fallback?.mod ?? 0, spl.mod),
+      found: false
+    };
+  }
+
+  _resolveIngredientRequirements(reqs, invSnapshot = null) {
+    const inventory = invSnapshot || this._getCraftInventorySnapshot();
+    const list = (reqs || []).map(req => {
+      const matchingItems = inventory.filter(invItem => req.pattern.test(invItem.name));
+      const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
+      return {
+        ...req,
+        label: String(req.label || "Material").replace(/^\d+\s*[x×]\s*/i, ""),
+        available: totalAvailable,
+        satisfied: totalAvailable >= req.qty,
+        matchingItemIds: matchingItems.map(m => m.id)
+      };
+    });
+    return { list, allSatisfied: list.every(r => r.satisfied) };
   }
 
   _getRequiredMagicToolTier(totalEquivalentBonus = 1) {
@@ -820,7 +944,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   _getInventorySuppliesGrid() {
     const inventory = this.actor.items.contents;
-    const pattern = /(ingot|bar|timber|wood|leather|hide|scale|scrap|mechanism|reagent|extract|dust|residue|gem|ruby|sapphire|topaz|emerald|diamond|opal|feather|oil|shard|core|etcher|stone|quartz)/i;
+    const pattern = /(ingot|bar|timber|wood|leather|hide|scale|scrap|mechanism|reagent|extract|dust|residue|gem|ruby|sapphire|topaz|emerald|diamond|opal|feather|oil|shard|core|etcher|stone|quartz|vitriol|brimstone|phosphorus|cryo|saltpeter|charcoal|herb|silverleaf|venom|toxin|solvent|vial|flask|bottle|phial|alkahest|catalyst|quicksilver|parchment|vellum|ink|gold\s*leaf|salt)/i;
 
     return inventory.filter(i => pattern.test(i.name) && (i.system?.quantity ?? 1) > 0 && !i.flags?.[MODULE_ID]?.isCraftingProjectItem).map(i => ({
       name: i.name,
@@ -990,20 +1114,16 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     // 2. Check Alchemical, Poison, Consumable, Splash Weapons, Scrolls & Wands BEFORE generic metal weapon rules!
     if (this._isConsumableOrAlchemicalItem(baseItem)) {
-      if (/\b(poison|toxin|venom|bile|nightshade|arsenic|hemlock)\b/i.test(name) || subType === "poison") {
-        ingredients.push({ label: "Toxic Extracts / Venom", pattern: /(venom|toxin|poison|gland|extract|herb)/i, unitWeight: 0.3, qty: priceGp >= 100 ? 2 : 1 });
-        ingredients.push({ label: "Glass Vial / Flask", pattern: /(vial|flask|bottle|glass|phial)/i, unitWeight: 0.2, qty: 1 });
-      } else if (subType === "scroll" || /\b(scroll|parchment|vellum|paper|book|tome|journal|map|ink|quill)\b/i.test(name)) {
-        ingredients.push({ label: "Fine Parchment / Paper", pattern: /(parchment|vellum|paper|scroll\s*stock)/i, unitWeight: 0.1, qty: 1 });
-        ingredients.push({ label: "Scribe's / Arcane Ink", pattern: /(ink|pigment|dye|quill|lampblack|reagent)/i, unitWeight: 0.1, qty: 1 });
-      } else if (/\b(ale|wine|mead|absinthe|spirits|ration|food|bread|cheese|tea|coffee|meal|feast|biscuit|stew|soup)\b/i.test(name) || subType === "food") {
-        ingredients.push({ label: "Culinary / Brewing Ingredients", pattern: /(herb|spice|grain|honey|malt|reagent|extract|food|salt|sugar)/i, unitWeight: 0.5, qty: 1 });
-        if (/\b(bottle|ale|wine|mead|absinthe|spirits|flask|vial)\b/i.test(name)) {
-          ingredients.push({ label: "Glass Bottle / Cask", pattern: /(bottle|vial|flask|glass|cask|mug|jug)/i, unitWeight: 0.3, qty: 1 });
-        }
+      if (subType === "scroll" || /\b(scroll|parchment|vellum|paper|book|tome|journal|map|ink|quill)\b/i.test(name)) {
+        ingredients.push({ label: "Fine Parchment / Vellum", pattern: /(parchment|vellum|paper|scroll\s*stock)/i, unitWeight: 0.1, qty: 1 });
+        ingredients.push({ label: "Arcane / Scribe's Ink", pattern: /(ink|pigment|dye|quill|lampblack|reagent)/i, unitWeight: 0.1, qty: 1 });
+      } else if (/\b(ration|food|bread|cheese|meal|feast|biscuit|stew|soup)\b/i.test(name) || subType === "food") {
+        ingredients.push({ label: "Culinary Provisions / Herbs", pattern: /(herb|spice|grain|honey|malt|food|salt|sugar|reagent)/i, unitWeight: 0.5, qty: 1 });
       } else {
-        ingredients.push({ label: "Alchemical Reagents / Herbs", pattern: /(reagent|extract|salt|sulfur|phosphorus|solvent|herb|alchemical)/i, unitWeight: 0.3, qty: priceGp >= 50 ? 2 : 1 });
-        ingredients.push({ label: "Glass Vial / Flask", pattern: /(vial|flask|bottle|glass|phial|jar)/i, unitWeight: 0.2, qty: 1 });
+        const useTier = this._isAlchemyEnhancementTarget(baseItem) ? (this.alchemyTier || "standard") : "standard";
+        const useInf = this._isAlchemyEnhancementTarget(baseItem) ? Array.from(this.alchemyInfusions || []) : [];
+        const preciseAlch = getPreciseAlchemicalIngredients(baseItem, { tierKey: useTier, infusionKeys: useInf, priceGp });
+        ingredients.push(...preciseAlch);
       }
     } else if (/\b(wand|staff|rod|scepter)\b/i.test(name) && !/\bquarterstaff\b/i.test(name)) {
       ingredients.push({ label: "Carved Wood / Darkwood Core", pattern: /(darkwood|wood|timber|lumber|metal|ingot)/i, unitWeight: 1.0, qty: 1 });
@@ -1443,6 +1563,61 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
     this.wondrousItems = wondrousItems;
 
+    // Load Spell Catalog for Brew Potions & Calligraphy Scrolls tabs
+    let spellCatalog = [];
+    if (this.activeTab === "potions" || this.activeTab === "scrolls") {
+      spellCatalog = await this._loadSpellCatalog();
+    }
+
+    const alchemySkill = this._getTradeSkillMetrics("alchemy");
+    const calligraphySkill = this._getTradeSkillMetrics("calligraphy");
+    const maxPotionSpellLevel = Math.max(1, Math.min(6, Number(gmConfig.alchemyMaxPotionSpellLevel ?? 3)));
+    const hasBrewPotionFeat = this.actor.items.some(i => /\bbrew\s*potion\b/i.test(i.name || ""));
+    const hasScribeScrollFeat = this.actor.items.some(i => /\bscribe\s*scroll\b/i.test(i.name || ""));
+    const potionUnlocked = hasBrewPotionFeat || alchemySkill.rank >= 10 || spellcraftSkill.rank >= 10;
+    const scrollUnlocked = hasScribeScrollFeat
+      || calligraphySkill.rank >= 10
+      || (gmConfig.calligraphyControlsScrolls === false && spellcraftSkill.rank >= 10);
+
+    let potionPlan = null;
+    let potionIngredients = { list: [], allSatisfied: false };
+    let potionToolInfo = null;
+    let potionStationInfo = null;
+    if (this.activeTab === "potions" && this.selectedPotionSpell) {
+      const pTier = gmConfig.enableEnhancedAlchemy !== false ? this.potionTier : "standard";
+      const pInf = gmConfig.enableAlchemyInfusions !== false ? Array.from(this.potionInfusions) : [];
+      potionPlan = computeBrewPotionPlan(this.selectedPotionSpell, {
+        cl: this.potionCl,
+        tierKey: pTier,
+        infusionKeys: pInf,
+        baseDc: gmConfig.wondrousBaseDc ?? 150
+      });
+      potionIngredients = this._resolveIngredientRequirements(potionPlan.ingredients);
+      const pToolTier = gmConfig.enforceTieredTools === false ? "standard" : (potionPlan.tier?.requiredToolTier || "standard");
+      potionToolInfo = evaluateActorTradeTool(this.actor, "alchemy", pToolTier);
+      potionStationInfo = checkCraftingStationProximity(this.actor, "alchemy");
+    }
+
+    let scrollPlan = null;
+    let scrollIngredients = { list: [], allSatisfied: false };
+    let scrollToolInfo = null;
+    let scrollStationInfo = null;
+    if (this.activeTab === "scrolls" && this.selectedScrollSpell) {
+      const sTier = gmConfig.enableIlluminatedScrolls !== false ? this.scrollTier : "standard";
+      const sFl = gmConfig.enableIlluminatedScrolls !== false ? Array.from(this.scrollFlourishes) : [];
+      scrollPlan = computeScribeScrollPlan(this.selectedScrollSpell, {
+        cl: this.scrollCl,
+        tradition: this.scrollTradition,
+        tierKey: sTier,
+        flourishKeys: sFl,
+        baseDc: (gmConfig.wondrousBaseDc ?? 150) - 10
+      });
+      scrollIngredients = this._resolveIngredientRequirements(scrollPlan.ingredients);
+      const sToolTier = gmConfig.enforceTieredTools === false ? "standard" : (scrollPlan.tier?.requiredToolTier || "standard");
+      scrollToolInfo = evaluateActorTradeTool(this.actor, "calligraphy", sToolTier);
+      scrollStationInfo = checkCraftingStationProximity(this.actor, "calligraphy");
+    }
+
     let wondrousMetrics = null;
     let wondrousIngredients = { list: [], allSatisfied: false };
     let wondrousPrereq = null;
@@ -1531,6 +1706,37 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       selectedDiscipline: this.selectedDiscipline,
       currentDiscipline,
       spellcraftSkill,
+      alchemySkill,
+      calligraphySkill,
+      alchemyTier: this.alchemyTier,
+      alchemyInfusions: this.alchemyInfusions,
+      spellCatalog,
+      maxPotionSpellLevel,
+      potionUnlocked,
+      hasBrewPotionFeat,
+      selectedPotionSpell: this.selectedPotionSpell,
+      potionCl: this.potionCl,
+      potionTier: this.potionTier,
+      potionInfusions: this.potionInfusions,
+      potionSearchTerm: this.potionSearchTerm,
+      potionLevelFilter: this.potionLevelFilter,
+      potionPlan,
+      potionIngredients,
+      potionToolInfo,
+      potionStationInfo,
+      scrollUnlocked,
+      hasScribeScrollFeat,
+      selectedScrollSpell: this.selectedScrollSpell,
+      scrollCl: this.scrollCl,
+      scrollTradition: this.scrollTradition,
+      scrollTier: this.scrollTier,
+      scrollFlourishes: this.scrollFlourishes,
+      scrollSearchTerm: this.scrollSearchTerm,
+      scrollLevelFilter: this.scrollLevelFilter,
+      scrollPlan,
+      scrollIngredients,
+      scrollToolInfo,
+      scrollStationInfo,
       items: combinedItems,
       selectedBaseItem: this.selectedBaseItem,
       isSelectedBaseWondrous,
@@ -1721,6 +1927,75 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     });
   }
 
+  _renderPotionSpellList(root) {
+    const listEl = root?.querySelector("#workshop-potion-list");
+    if (!listEl) return;
+    const countEl = root.querySelector("#workshop-potion-count");
+    const gmConfig = getWorkshopGmConfig();
+    const maxSl = Math.max(1, Math.min(6, Number(gmConfig.alchemyMaxPotionSpellLevel ?? 3)));
+    const term = (this.potionSearchTerm || "").trim().toLowerCase();
+    const lvlFilter = this.potionLevelFilter;
+
+    const filtered = (this.spellCatalog || []).filter(sp => {
+      if (sp.spellLevel > maxSl) return false;
+      if (lvlFilter !== "all" && String(sp.spellLevel) !== String(lvlFilter)) return false;
+      if (term && !sp._searchName.includes(term)) return false;
+      return true;
+    });
+
+    const selectedId = this.selectedPotionSpell?._id || this.selectedPotionSpell?.id;
+    mountWindowedList(listEl, filtered, (sp) => {
+      const baseGp = Math.round(50 * (sp.spellLevel === 0 ? 0.5 : sp.spellLevel) * sp.minCl);
+      return `
+        <div class="aeris-list-row potion-spell-row ${selectedId === sp._id ? "selected" : ""}" data-id="${sp._id}" data-pack="${sp._packCollection}">
+          <img src="${sp.img || "icons/svg/acid.svg"}" width="26" height="26" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='icons/svg/acid.svg';" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">${sp.name}</span>
+            <span class="aeris-row-sub">Lv ${sp.spellLevel} · Min CL ${sp.minCl}${sp.classSummary ? ` · ${sp.classSummary}` : ""}</span>
+          </div>
+          <span class="aeris-price-badge">${formatGp(baseGp)} GP</span>
+        </div>
+      `;
+    }, {
+      pageSize: 80,
+      countEl,
+      emptyHtml: `<div class="aeris-empty-state">No matching spells (Lv 0–${maxSl}) found in spell compendiums.</div>`
+    });
+  }
+
+  _renderScrollSpellList(root) {
+    const listEl = root?.querySelector("#workshop-scroll-list");
+    if (!listEl) return;
+    const countEl = root.querySelector("#workshop-scroll-count");
+    const term = (this.scrollSearchTerm || "").trim().toLowerCase();
+    const lvlFilter = this.scrollLevelFilter;
+
+    const filtered = (this.spellCatalog || []).filter(sp => {
+      if (lvlFilter !== "all" && String(sp.spellLevel) !== String(lvlFilter)) return false;
+      if (term && !sp._searchName.includes(term)) return false;
+      return true;
+    });
+
+    const selectedId = this.selectedScrollSpell?._id || this.selectedScrollSpell?.id;
+    mountWindowedList(listEl, filtered, (sp) => {
+      const baseGp = Math.max(13, Math.round(25 * (sp.spellLevel === 0 ? 0.5 : sp.spellLevel) * sp.minCl));
+      return `
+        <div class="aeris-list-row scroll-spell-row ${selectedId === sp._id ? "selected" : ""}" data-id="${sp._id}" data-pack="${sp._packCollection}">
+          <img src="${sp.img || "icons/svg/book.svg"}" width="26" height="26" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='icons/svg/book.svg';" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">${sp.name}</span>
+            <span class="aeris-row-sub">Lv ${sp.spellLevel} · Min CL ${sp.minCl} · ${sp.defaultTradition.toUpperCase()}</span>
+          </div>
+          <span class="aeris-price-badge">${formatGp(baseGp)} GP</span>
+        </div>
+      `;
+    }, {
+      pageSize: 80,
+      countEl,
+      emptyHtml: `<div class="aeris-empty-state">No matching spells found in spell compendiums.</div>`
+    });
+  }
+
   async _renderHTML(data) {
     const discOpts = data.disciplines.map(d =>
       `<option value="${d.key}" ${d.key === data.selectedDiscipline ? "selected" : ""}>${d.label} [${d.categoryLabel}] (${d.mod + data.buffInfo.totalCheckMod >= 0 ? "+" : ""}${d.mod + data.buffInfo.totalCheckMod} | ${d.rank} Ranks${d.isGoldMode ? " ⚡ Gold" : ""}${d.hasMagicAccess ? " ✨ Magic" : ""})</option>`
@@ -1886,24 +2161,41 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     `).join("") : '<span style="font-size:0.8em; color:var(--aeris-text-muted); grid-column:span 3; padding:6px;">No crafting materials or reagents found in character inventory.</span>';
 
     const selectedBaseSupportsMw = this._supportsMasterwork(data.selectedBaseItem);
+    const selectedBaseIsAlchemy = this._isAlchemyEnhancementTarget(data.selectedBaseItem);
+    const activeAlchTierObj = (selectedBaseIsAlchemy && data.gmConfig.enableEnhancedAlchemy !== false)
+      ? (ALCHEMY_POTENCY_TIERS[data.alchemyTier] || ALCHEMY_POTENCY_TIERS.standard)
+      : ALCHEMY_POTENCY_TIERS.standard;
+    const activeAlchInfKeys = (selectedBaseIsAlchemy && data.gmConfig.enableAlchemyInfusions !== false)
+      ? Array.from(data.alchemyInfusions || []).slice(0, activeAlchTierObj.maxInfusions || 0)
+      : [];
+    let alchPriceMult = activeAlchTierObj.priceMult || 1.0;
+    let alchDcExtra = activeAlchTierObj.dcBonus || 0;
+    for (const ik of activeAlchInfKeys) {
+      const inf = ALCHEMY_INFUSIONS[ik];
+      if (inf) { alchPriceMult *= inf.priceMult; alchDcExtra += inf.dcAdd; }
+    }
     const selectedBaseOverride = data.selectedBaseItem ? findRecipeOverride(data.selectedBaseItem) : null;
     const selectedBaseGp = data.selectedBaseItem
       ? (selectedBaseOverride?.basePrice ?? data.selectedBaseItem.targetPrice ?? getItemPrice(data.selectedBaseItem))
       : 0;
     const selectedGoalGp = data.selectedBaseItem
-      ? ((data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint || data.isSelectedBaseWondrous || !selectedBaseSupportsMw)
-        ? (selectedBaseGp || 10)
-        : (selectedBaseGp || 10) + (data.isMasterwork ? 300 : 0))
+      ? (selectedBaseIsAlchemy
+        ? Math.max(1, Math.round((selectedBaseGp || 10) * alchPriceMult))
+        : (data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint || data.isSelectedBaseWondrous || !selectedBaseSupportsMw)
+          ? (selectedBaseGp || 10)
+          : (selectedBaseGp || 10) + (data.isMasterwork ? 300 : 0))
       : 0;
 
     const wrapper = document.createElement("div");
     wrapper.className = "aeris-app-shell";
     wrapper.innerHTML = `
       <nav class="aeris-tab-bar">
-        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Recipe Bench</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic">✨ Magic Enchanting</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Bench</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "potions" ? "active" : ""}" data-tab="potions">⚗️ Potions</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "scrolls" ? "active" : ""}" data-tab="scrolls">📜 Scrolls</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic">✨ Enchant</button>
         ${data.gmConfig.enableWondrousCrafting !== false ? `
-          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "wondrous" ? "active" : ""}" data-tab="wondrous">🔮 Wondrous &amp; Arcane</button>
+          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "wondrous" ? "active" : ""}" data-tab="wondrous">🔮 Wondrous</button>
         ` : ""}
         <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair">🔧 Repair (${data.repairableInventoryItems.length})</button>
         <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Projects (${data.projects.length})</button>
@@ -1998,7 +2290,42 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                       <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
                       <span>Masterwork Quality (Requires Masterwork Tool &amp; Refined Stock, +300 GP)</span>
                     </label>
-                  ` : `<div style="font-size:0.8em; color:var(--aeris-text-muted);">Consumable / Trade Item — Standard craftsmanship (Masterwork steel surcharges do not apply).</div>`}
+                  ` : selectedBaseIsAlchemy && data.gmConfig.enableEnhancedAlchemy !== false ? (() => {
+                    const alchKind = detectAlchemicalItemKind(data.selectedBaseItem);
+                    const effRank = Math.max(data.currentDiscipline?.rank || 0, data.alchemySkill?.rank || 0);
+                    const availInfs = Object.values(ALCHEMY_INFUSIONS).filter(inf => inf.appliesTo.includes(alchKind) || inf.appliesTo.includes("alchemical"));
+                    return `
+                      <div class="aeris-card" style="border-left:3px solid #2ecc71; display:flex; flex-direction:column; gap:6px;">
+                        <div>
+                          <label class="aeris-field-label" style="color:#2ecc71;">⚗️ Alchemical Potency &amp; Arcane Infusion Tier (Your Alchemy Rank: ${effRank})</label>
+                          <select id="workshop-alchemy-tier" style="width:100%;">
+                            ${Object.values(ALCHEMY_POTENCY_TIERS).map(t => {
+                              const locked = !data.isGM && effRank < t.minRanks;
+                              return `<option value="${t.id}" ${data.alchemyTier === t.id ? "selected" : ""} ${locked ? "disabled" : ""}>${t.label}${locked ? ` [Need ${t.minRanks} Ranks]` : ""}</option>`;
+                            }).join("")}
+                          </select>
+                          <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-top:3px;">${activeAlchTierObj.summary}</div>
+                        </div>
+                        ${data.gmConfig.enableAlchemyInfusions !== false && activeAlchTierObj.maxInfusions > 0 ? `
+                          <div>
+                            <label class="aeris-field-label" style="color:var(--aeris-magic);">✨ Enchanted Alchemy Infusions (${activeAlchInfKeys.length}/${activeAlchTierObj.maxInfusions} selected)</label>
+                            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:4px; font-size:0.78em;">
+                              ${availInfs.map(inf => {
+                                const on = data.alchemyInfusions.has(inf.id);
+                                const atCap = !on && activeAlchInfKeys.length >= activeAlchTierObj.maxInfusions;
+                                return `
+                                  <label title="${inf.effect}" style="display:flex; align-items:center; justify-content:space-between; gap:4px; padding:4px 6px; border-radius:4px; background:${on ? "var(--aeris-bg-selected)" : "#11141c"}; border:1px solid ${on ? "var(--aeris-magic)" : "var(--aeris-border)"}; cursor:${atCap ? "not-allowed" : "pointer"}; opacity:${atCap ? 0.5 : 1};">
+                                    <span style="display:flex; align-items:center; gap:4px;"><input type="checkbox" class="workshop-alchemy-inf-cb" value="${inf.id}" ${on ? "checked" : ""} ${atCap ? "disabled" : ""}> <strong>${inf.tag}</strong></span>
+                                    <span class="aeris-price-badge" style="font-size:0.85em;">+${inf.dcAdd} DC</span>
+                                  </label>
+                                `;
+                              }).join("")}
+                            </div>
+                          </div>
+                        ` : ""}
+                      </div>
+                    `;
+                  })() : `<div style="font-size:0.8em; color:var(--aeris-text-muted);">Consumable / Trade Item — Standard craftsmanship (Masterwork steel surcharges do not apply).</div>`}
                 ` : data.isSelectedBaseWondrous ? `
                   <div class="aeris-callout callout-magic">
                     <div><strong>✨ High-Rank Craft Crossover (Wondrous Item · CL ${data.baseItemMetrics.cl || 1}):</strong> Unlocked because your <strong>${data.currentDiscipline.label}</strong> reached ${data.gmConfig.wondrousCrossoverMinRank ?? 50}+ ranks!</div>
@@ -2076,8 +2403,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 </div>
 
                 <div class="aeris-callout">
-                  <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc} (${data.selectedBaseItem.isToolBlueprint ? "Tool Blueprint" : data.baseItemMetrics.isSimple ? "Simple" : data.baseItemMetrics.isExotic ? "Exotic" : "Martial"}) + Pacing (+${(data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint) ? 0 : data.acceleratedDcBonus}) = <strong style="color:var(--aeris-accent-strong);">Total DC ${(data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint) ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + data.acceleratedDcBonus}</strong></div>
-                  <div><strong>Independent Variance:</strong> Each stat facet rolls independently in the completion card · Nat ${data.buffInfo.boonThreshold || 191}–200 = 150% Eureka Surge · Miss &lt;50 = 40% Rough Work (-Tier, 0 Strikes)</div>
+                  <div><strong>Formula Breakdown:</strong> Base DC ${data.baseItemMetrics.dc}${alchDcExtra ? ` + Alchemy Tier/Infusions (+${alchDcExtra})` : ""} + Pacing (+${(data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint) ? 0 : data.acceleratedDcBonus}) = <strong style="color:var(--aeris-accent-strong);">Total DC ${(data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint) ? data.selectedBaseItem.dc : data.baseItemMetrics.dc + alchDcExtra + data.acceleratedDcBonus}</strong></div>
+                  <div><strong>Independent Variance:</strong> ${selectedBaseIsAlchemy ? "Potency, Save DC & Batch Yield (+1 Bonus Flask on Tier +3/+4) roll independently!" : "Each stat facet rolls independently in the completion card"} · Nat ${data.buffInfo.boonThreshold || 191}–200 = 150% Eureka Surge · Miss &lt;50 = 40% Rough Work</div>
                   <div><strong>Buffs Applied:</strong> +${data.buffInfo.totalCheckMod} Check${data.buffInfo.toolCheckBonus ? ` (+${data.buffInfo.toolCheckBonus} Tool)` : ""}${data.buffInfo.abilityCheckBonus ? ` (+${data.buffInfo.abilityCheckBonus} Feats)` : ""} · ${data.buffInfo.totalSpeedMult}× Speed · Rank Mastery ${Math.min(3.0, 1.0 + ((data.currentDiscipline?.rank || 0) / 60)).toFixed(2)}×</div>
                   ${data.buffInfo.activeAbilities?.length ? `<div style="color:var(--aeris-accent-strong); margin-top:2px;"><strong>✨ PF1e Abilities:</strong> ${data.buffInfo.activeAbilities.join(" · ")}</div>` : ""}
                 </div>
@@ -2109,6 +2436,285 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 `;
               })()}
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a blueprint on the left to inspect required materials and DC.</div>'}
+          </div>
+        </div>
+      ` : data.activeTab === "potions" ? `
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <label class="aeris-field-label">Spell Level (Max Lv ${data.maxPotionSpellLevel})</label>
+                <select id="potion-level-filter" style="width:100%;">
+                  <option value="all" ${data.potionLevelFilter === "all" ? "selected" : ""}>All Brewable (Lv 0–${data.maxPotionSpellLevel})</option>
+                  ${Array.from({ length: data.maxPotionSpellLevel + 1 }, (_, lv) => `<option value="${lv}" ${String(data.potionLevelFilter) === String(lv) ? "selected" : ""}>Level ${lv} Spells</option>`).join("")}
+                </select>
+              </div>
+              <div style="flex:1;">
+                <label class="aeris-field-label">Alchemy Skill</label>
+                <div class="aeris-count-pill" style="display:block; text-align:center; padding:5px;">
+                  ${data.alchemySkill.mod >= 0 ? "+" : ""}${data.alchemySkill.mod} (${data.alchemySkill.rank} Ranks)
+                </div>
+              </div>
+            </div>
+            <div class="aeris-search-wrap">
+              <input type="text" id="potion-search-input" value="${data.potionSearchTerm}" placeholder="🔍 Search spells to brew (Cure, Barkskin, Haste, Shield...)">
+              <span id="workshop-potion-count" class="aeris-count-pill">0 spells</span>
+            </div>
+            <div id="workshop-potion-list" class="aeris-list"></div>
+          </div>
+
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+            <div class="aeris-section-title" style="color:#2ecc71;">⚗️ Master Alchemy — Spell Potion Brewing</div>
+            ${data.selectedPotionSpell && data.potionPlan ? (() => {
+              const plan = data.potionPlan;
+              const effRank = Math.max(data.alchemySkill.rank || 0, data.spellcraftSkill.rank || 0);
+              const potionInfs = Object.values(ALCHEMY_INFUSIONS).filter(inf => inf.appliesTo.includes("potion"));
+              const activeInfCount = Array.from(data.potionInfusions || []).length;
+              const toolBlocked = data.requireTradeTools && data.potionToolInfo?.required && !data.potionToolInfo.satisfied;
+              const stationBlocked = data.potionStationInfo?.enforced && !data.potionStationInfo.allowed;
+              const matBlocked = !data.potionIngredients.allSatisfied;
+              const unlockBlocked = !data.potionUnlocked && !data.isGM;
+              const rawGp = data.deductCraftingGold ? Math.max(1, Math.round(plan.targetGp * 0.5)) : 0;
+              const gpCost = rawGp > 0 ? Math.max(1, Math.round(rawGp * (1 - (data.buffInfo.goldDiscount || 0)))) : 0;
+              const gpBlocked = gpCost > 0 && data.actorTotalGp < gpCost;
+              const disabled = unlockBlocked || stationBlocked || toolBlocked || matBlocked || gpBlocked;
+              const btnLbl = unlockBlocked
+                ? "⚠️ Requires Brew Potion Feat or 10+ Alchemy / Spellcraft Ranks"
+                : stationBlocked
+                  ? `⚠️ Must Be Near ${data.potionStationInfo.requiredLabel}`
+                  : toolBlocked
+                    ? `⚠️ Need ${data.potionToolInfo.requiredToolLabel}`
+                    : matBlocked
+                      ? "⚠️ Missing Required Botanical / Alchemical Ingredients"
+                      : gpBlocked
+                        ? `⚠️ Insufficient Gold (Need ${formatGp(gpCost)} GP)`
+                        : gpCost > 0
+                          ? `⚗️ Spend ${formatGp(gpCost)} GP + Ingredients & Brew Potion`
+                          : "⚗️ Consume Ingredients & Begin Brewing Potion";
+              return `
+                <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
+                  <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                    <img src="${data.selectedPotionSpell.img || "icons/svg/acid.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid #2ecc71;" onerror="this.onerror=null;this.src='icons/svg/acid.svg';" />
+                    <div style="min-width:0; flex:1;">
+                      <strong style="font-size:1.05em; color:var(--aeris-accent-strong); display:block;">${plan.tier.prefix}Potion of ${data.selectedPotionSpell.name}</strong>
+                      <span style="color:var(--aeris-text-muted); font-size:0.9em;">Spell Lv ${plan.meta.spellLevel} · Eff. CL ${plan.effCl} · Market Value: ${formatGp(plan.targetGp)} GP</span>
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 0.7fr 1.3fr; gap:8px;">
+                    <div>
+                      <label class="aeris-field-label">Base Caster Level (Min ${plan.meta.minCl})</label>
+                      <input type="number" id="potion-cl-input" value="${data.potionCl}" min="${plan.meta.minCl}" max="20" step="1" style="width:100%;">
+                    </div>
+                    <div>
+                      <label class="aeris-field-label">Alchemical Potency Tier</label>
+                      <select id="potion-tier-select" style="width:100%;" ${data.gmConfig.enableEnhancedAlchemy === false ? "disabled" : ""}>
+                        ${Object.values(ALCHEMY_POTENCY_TIERS).map(t => {
+                          const locked = !data.isGM && effRank < t.minRanks;
+                          return `<option value="${t.id}" ${data.potionTier === t.id ? "selected" : ""} ${locked ? "disabled" : ""}>${t.label}${locked ? ` [Need ${t.minRanks} Ranks]` : ""}</option>`;
+                        }).join("")}
+                      </select>
+                    </div>
+                  </div>
+
+                  ${data.gmConfig.enableAlchemyInfusions !== false && plan.tier.maxInfusions > 0 ? `
+                    <div class="aeris-card" style="border-left:3px solid var(--aeris-magic);">
+                      <label class="aeris-field-label" style="color:var(--aeris-magic);">✨ Enchanted Alchemy Infusions (${activeInfCount}/${plan.tier.maxInfusions})</label>
+                      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:4px; font-size:0.8em;">
+                        ${potionInfs.map(inf => {
+                          const on = data.potionInfusions.has(inf.id);
+                          const atCap = !on && activeInfCount >= plan.tier.maxInfusions;
+                          return `
+                            <label title="${inf.effect}" style="display:flex; align-items:center; justify-content:space-between; gap:4px; padding:4px 6px; border-radius:4px; background:${on ? "var(--aeris-bg-selected)" : "#11141c"}; border:1px solid ${on ? "var(--aeris-magic)" : "var(--aeris-border)"}; cursor:${atCap ? "not-allowed" : "pointer"}; opacity:${atCap ? 0.5 : 1};">
+                              <span style="display:flex; align-items:center; gap:4px;"><input type="checkbox" class="potion-inf-cb" value="${inf.id}" ${on ? "checked" : ""} ${atCap ? "disabled" : ""}> <strong>${inf.tag}</strong></span>
+                              <span class="aeris-price-badge">+${inf.dcAdd} DC</span>
+                            </label>
+                          `;
+                        }).join("")}
+                      </div>
+                    </div>
+                  ` : ""}
+
+                  <div>
+                    <label class="aeris-field-label">Required Tool &amp; Prerequisite</label>
+                    <div class="aeris-req-list">
+                      <div class="aeris-req-row ${data.potionUnlocked || data.isGM ? "ok" : "missing"}">
+                        <span>${data.potionUnlocked || data.isGM ? "✔️" : "❌"} ${data.hasBrewPotionFeat ? "Brew Potion Feat" : `Craft (Alchemy) / Spellcraft (${effRank} Ranks)`}</span>
+                        <span>${data.potionUnlocked || data.isGM ? "Unlocked" : "Need 10+ Ranks"}</span>
+                      </div>
+                      <div class="aeris-req-row ${data.potionToolInfo?.satisfied || !data.requireTradeTools ? "ok" : "missing"}">
+                        <span>${data.potionToolInfo?.satisfied ? "✔️" : "❌"} ${data.potionToolInfo?.satisfied ? data.potionToolInfo.matchedItem.name : `${data.potionToolInfo?.requiredToolLabel || "Alchemist's Lab / Kit"}`}</span>
+                        <span>${data.potionToolInfo?.satisfied ? data.potionToolInfo.tier : "Missing"}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="aeris-field-label">Precise Brewing Ingredients (Matched to Spell School)</label>
+                    <div class="aeris-req-list">
+                      ${data.potionIngredients.list.map(ing => `
+                        <div class="aeris-req-row ${ing.satisfied ? "ok" : "missing"}">
+                          <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}× ${ing.label}</span>
+                          <span>(Have: ${ing.available})</span>
+                        </div>
+                      `).join("")}
+                    </div>
+                  </div>
+
+                  <div class="aeris-callout">
+                    <div><strong>Brewing DC:</strong> <strong style="color:#2ecc71;">DC ${plan.dc}</strong> · <strong>Formula:</strong> 50 × SL ${plan.meta.spellLevel} × CL ${plan.baseCl} × ${plan.tier.priceMult}×</div>
+                    <div><strong>Roll Variance on Completion:</strong> Potency/Healing, Save DC, and Batch Yield (${data.gmConfig.enableAlchemyBatchYield !== false ? "Tier +3/+4 yields +1 Bonus Dose!" : "Yield bonus disabled"}) roll independently!</div>
+                  </div>
+                </div>
+                <button type="button" id="start-potion-project-btn" class="aeris-btn-primary" ${disabled ? "disabled" : ""} style="margin-top:auto;">
+                  ${btnLbl}
+                </button>
+              `;
+            })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select a spell on the left to brew a Potion with precise botanical ingredients, Potency Tiers, and Enchanted Alchemy Infusions.</div>'}
+          </div>
+        </div>
+      ` : data.activeTab === "scrolls" ? `
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div style="display:flex; gap:8px;">
+              <div style="flex:1;">
+                <label class="aeris-field-label">Spell Circle</label>
+                <select id="scroll-level-filter" style="width:100%;">
+                  <option value="all" ${data.scrollLevelFilter === "all" ? "selected" : ""}>All Spell Levels (0–9)</option>
+                  ${Array.from({ length: 10 }, (_, lv) => `<option value="${lv}" ${String(data.scrollLevelFilter) === String(lv) ? "selected" : ""}>Level ${lv} Spells</option>`).join("")}
+                </select>
+              </div>
+              <div style="flex:1;">
+                <label class="aeris-field-label">Calligraphy Skill</label>
+                <div class="aeris-count-pill" style="display:block; text-align:center; padding:5px;">
+                  ${data.calligraphySkill.mod >= 0 ? "+" : ""}${data.calligraphySkill.mod} (${data.calligraphySkill.rank} Ranks)
+                </div>
+              </div>
+            </div>
+            <div class="aeris-search-wrap">
+              <input type="text" id="scroll-search-input" value="${data.scrollSearchTerm}" placeholder="🔍 Search spells to scribe (Fireball, Fly, Heal, Teleport...)">
+              <span id="workshop-scroll-count" class="aeris-count-pill">0 spells</span>
+            </div>
+            <div id="workshop-scroll-list" class="aeris-list"></div>
+          </div>
+
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+            <div class="aeris-section-title" style="color:var(--aeris-accent-strong);">📜 Calligraphy &amp; Spell Scroll Scribing</div>
+            ${data.selectedScrollSpell && data.scrollPlan ? (() => {
+              const plan = data.scrollPlan;
+              const effRank = data.gmConfig.calligraphyControlsScrolls !== false
+                ? (data.calligraphySkill.rank || 0)
+                : Math.max(data.calligraphySkill.rank || 0, data.spellcraftSkill.rank || 0);
+              const activeFlCount = Array.from(data.scrollFlourishes || []).length;
+              const toolBlocked = data.requireTradeTools && data.scrollToolInfo?.required && !data.scrollToolInfo.satisfied;
+              const stationBlocked = data.scrollStationInfo?.enforced && !data.scrollStationInfo.allowed;
+              const matBlocked = !data.scrollIngredients.allSatisfied;
+              const unlockBlocked = !data.scrollUnlocked && !data.isGM;
+              const rawGp = data.deductCraftingGold ? Math.max(1, Math.round(plan.targetGp * 0.5)) : 0;
+              const gpCost = rawGp > 0 ? Math.max(1, Math.round(rawGp * (1 - (data.buffInfo.goldDiscount || 0)))) : 0;
+              const gpBlocked = gpCost > 0 && data.actorTotalGp < gpCost;
+              const disabled = unlockBlocked || stationBlocked || toolBlocked || matBlocked || gpBlocked;
+              const btnLbl = unlockBlocked
+                ? "⚠️ Requires Scribe Scroll Feat or 10+ Craft (Calligraphy) Ranks"
+                : stationBlocked
+                  ? `⚠️ Must Be Near ${data.scrollStationInfo.requiredLabel}`
+                  : toolBlocked
+                    ? `⚠️ Need ${data.scrollToolInfo.requiredToolLabel}`
+                    : matBlocked
+                      ? "⚠️ Missing Required Vellum, Ink, or Residue"
+                      : gpBlocked
+                        ? `⚠️ Insufficient Gold (Need ${formatGp(gpCost)} GP)`
+                        : gpCost > 0
+                          ? `📜 Spend ${formatGp(gpCost)} GP + Ink/Vellum & Scribe Scroll`
+                          : "📜 Consume Vellum & Ink and Begin Scribing Scroll";
+              return `
+                <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
+                  <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                    <img src="${data.selectedScrollSpell.img || "icons/svg/book.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-accent);" onerror="this.onerror=null;this.src='icons/svg/book.svg';" />
+                    <div style="min-width:0; flex:1;">
+                      <strong style="font-size:1.05em; color:var(--aeris-accent-strong); display:block;">${plan.tier.prefix}Scroll of ${data.selectedScrollSpell.name}</strong>
+                      <span style="color:var(--aeris-text-muted); font-size:0.9em;">${plan.tradition.toUpperCase()} · Lv ${plan.meta.spellLevel} · Eff. CL ${plan.effCl} · Value: ${formatGp(plan.targetGp)} GP</span>
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 0.7fr 0.8fr 1.2fr; gap:6px;">
+                    <div>
+                      <label class="aeris-field-label">Base CL (Min ${plan.meta.minCl})</label>
+                      <input type="number" id="scroll-cl-input" value="${data.scrollCl}" min="${plan.meta.minCl}" max="20" step="1" style="width:100%;">
+                    </div>
+                    <div>
+                      <label class="aeris-field-label">Tradition</label>
+                      <select id="scroll-tradition-select" style="width:100%;">
+                        <option value="arcane" ${data.scrollTradition === "arcane" ? "selected" : ""}>Arcane</option>
+                        <option value="divine" ${data.scrollTradition === "divine" ? "selected" : ""}>Divine</option>
+                        <option value="psychic" ${data.scrollTradition === "psychic" ? "selected" : ""}>Psychic</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="aeris-field-label">Calligraphy Script Tier</label>
+                      <select id="scroll-tier-select" style="width:100%;" ${data.gmConfig.enableIlluminatedScrolls === false ? "disabled" : ""}>
+                        ${Object.values(CALLIGRAPHY_SCROLL_TIERS).map(t => {
+                          const locked = !data.isGM && effRank < t.minRanks;
+                          return `<option value="${t.id}" ${data.scrollTier === t.id ? "selected" : ""} ${locked ? "disabled" : ""}>${t.label}${locked ? ` [Need ${t.minRanks} Ranks]` : ""}</option>`;
+                        }).join("")}
+                      </select>
+                    </div>
+                  </div>
+
+                  ${data.gmConfig.enableIlluminatedScrolls !== false && plan.tier.maxFlourishes > 0 ? `
+                    <div class="aeris-card" style="border-left:3px solid var(--aeris-accent);">
+                      <label class="aeris-field-label" style="color:var(--aeris-accent-strong);">✒️ Runic &amp; Metamagic Flourishes (${activeFlCount}/${plan.tier.maxFlourishes})</label>
+                      <div style="display:grid; grid-template-columns: 1fr 1fr; gap:4px; font-size:0.8em;">
+                        ${Object.values(CALLIGRAPHY_FLOURISHES).map(fl => {
+                          const on = data.scrollFlourishes.has(fl.id);
+                          const atCap = !on && activeFlCount >= plan.tier.maxFlourishes;
+                          return `
+                            <label title="${fl.effect}" style="display:flex; align-items:center; justify-content:space-between; gap:4px; padding:4px 6px; border-radius:4px; background:${on ? "var(--aeris-bg-selected)" : "#11141c"}; border:1px solid ${on ? "var(--aeris-accent)" : "var(--aeris-border)"}; cursor:${atCap ? "not-allowed" : "pointer"}; opacity:${atCap ? 0.5 : 1};">
+                              <span style="display:flex; align-items:center; gap:4px;"><input type="checkbox" class="scroll-flourish-cb" value="${fl.id}" ${on ? "checked" : ""} ${atCap ? "disabled" : ""}> <strong>${fl.tag}</strong></span>
+                              <span class="aeris-price-badge">+${fl.dcAdd} DC</span>
+                            </label>
+                          `;
+                        }).join("")}
+                      </div>
+                    </div>
+                  ` : ""}
+
+                  <div>
+                    <label class="aeris-field-label">Calligraphy Tool &amp; Prerequisite</label>
+                    <div class="aeris-req-list">
+                      <div class="aeris-req-row ${data.scrollUnlocked || data.isGM ? "ok" : "missing"}">
+                        <span>${data.scrollUnlocked || data.isGM ? "✔️" : "❌"} ${data.hasScribeScrollFeat ? "Scribe Scroll Feat" : `Craft (Calligraphy) (${data.calligraphySkill.rank} Ranks)`}</span>
+                        <span>${data.scrollUnlocked || data.isGM ? "Unlocked" : "Need 10+ Ranks"}</span>
+                      </div>
+                      <div class="aeris-req-row ${data.scrollToolInfo?.satisfied || !data.requireTradeTools ? "ok" : "missing"}">
+                        <span>${data.scrollToolInfo?.satisfied ? "✔️" : "❌"} ${data.scrollToolInfo?.satisfied ? data.scrollToolInfo.matchedItem.name : `${data.scrollToolInfo?.requiredToolLabel || "Calligrapher's Quill & Runic Inkwell"}`}</span>
+                        <span>${data.scrollToolInfo?.satisfied ? data.scrollToolInfo.tier : "Missing"}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label class="aeris-field-label">Precise Calligraphy Vellum, Ink &amp; Residue</label>
+                    <div class="aeris-req-list">
+                      ${data.scrollIngredients.list.map(ing => `
+                        <div class="aeris-req-row ${ing.satisfied ? "ok" : "missing"}">
+                          <span>${ing.satisfied ? "✔️" : "❌"} ${ing.qty}× ${ing.label}</span>
+                          <span>(Have: ${ing.available})</span>
+                        </div>
+                      `).join("")}
+                    </div>
+                  </div>
+
+                  <div class="aeris-callout">
+                    <div><strong>Scribing DC:</strong> <strong style="color:var(--aeris-accent-strong);">DC ${plan.dc}</strong> · <strong>Formula:</strong> 25 × SL ${plan.meta.spellLevel} × CL ${plan.baseCl} × ${plan.tier.priceMult}×</div>
+                    <div><strong>Calligraphy Variance:</strong> Ink Resonance (Save DC), Weave Precision (Effective CL), and Vellum Efficiency (Tier +3/+4 grants +1 Bonus Charge!) roll independently!</div>
+                  </div>
+                </div>
+                <button type="button" id="start-scroll-project-btn" class="aeris-btn-primary" ${disabled ? "disabled" : ""} style="margin-top:auto;">
+                  ${btnLbl}
+                </button>
+              `;
+            })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select any spell (Level 0–9) on the left to scribe an Arcane, Divine, or Psychic Scroll governed by Craft (Calligraphy &amp; Scrolls).</div>'}
           </div>
         </div>
       ` : data.activeTab === "magic" ? `
@@ -2514,6 +3120,297 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       this._renderWondrousList(root);
     }
 
+    if (this.activeTab === "potions") {
+      this._renderPotionSpellList(root);
+    }
+
+    if (this.activeTab === "scrolls") {
+      this._renderScrollSpellList(root);
+    }
+
+    // ── Brew Potions Tab Listeners ──
+    root.querySelector("#potion-level-filter")?.addEventListener("change", e => {
+      this.potionLevelFilter = e.target.value;
+      this._renderPotionSpellList(root);
+    });
+    root.querySelector("#potion-search-input")?.addEventListener("input", e => {
+      this.potionSearchTerm = e.target.value;
+      this._renderPotionSpellList(root);
+    });
+    root.querySelector("#workshop-potion-list")?.addEventListener("click", async e => {
+      const row = e.target.closest(".potion-spell-row");
+      if (!row) return;
+      const doc = await CompendiumCache.getDocument(row.dataset.pack, row.dataset.id);
+      if (doc) {
+        const meta = extractSpellMeta(doc);
+        this.selectedPotionSpell = doc;
+        this.potionCl = meta.minCl;
+        this.render();
+      }
+    });
+    root.querySelector("#potion-cl-input")?.addEventListener("change", e => {
+      const meta = this.selectedPotionSpell ? extractSpellMeta(this.selectedPotionSpell) : { minCl: 1 };
+      this.potionCl = Math.max(meta.minCl, Math.min(20, parseInt(e.target.value, 10) || meta.minCl));
+      this.render();
+    });
+    root.querySelector("#potion-tier-select")?.addEventListener("change", e => {
+      this.potionTier = e.target.value || "standard";
+      const cap = ALCHEMY_POTENCY_TIERS[this.potionTier]?.maxInfusions || 0;
+      if (this.potionInfusions.size > cap) {
+        this.potionInfusions = new Set(Array.from(this.potionInfusions).slice(0, cap));
+      }
+      this.render();
+    });
+    root.querySelectorAll(".potion-inf-cb").forEach(cb => cb.addEventListener("change", e => {
+      if (e.target.checked) this.potionInfusions.add(e.target.value);
+      else this.potionInfusions.delete(e.target.value);
+      this.render();
+    }));
+    root.querySelector("#start-potion-project-btn")?.addEventListener("click", async () => {
+      if (!this.selectedPotionSpell) return;
+      const gmConfig = getWorkshopGmConfig();
+      const station = checkCraftingStationProximity(this.actor, "alchemy");
+      if (!station.allowed) return ui.notifications.warn(`⚗️ ${station.reason}`);
+
+      const pTier = gmConfig.enableEnhancedAlchemy !== false ? this.potionTier : "standard";
+      const pInf = gmConfig.enableAlchemyInfusions !== false ? Array.from(this.potionInfusions) : [];
+      const plan = computeBrewPotionPlan(this.selectedPotionSpell, {
+        cl: this.potionCl,
+        tierKey: pTier,
+        infusionKeys: pInf,
+        baseDc: gmConfig.wondrousBaseDc ?? 150
+      });
+      const ingInfo = this._resolveIngredientRequirements(plan.ingredients);
+      if (!ingInfo.allSatisfied) return ui.notifications.error("Missing required botanical / alchemical ingredients!");
+
+      const requireTools = getSafeSetting("requireTradeTools", true) !== false;
+      const reqToolTier = gmConfig.enforceTieredTools === false ? "standard" : (plan.tier.requiredToolTier || "standard");
+      if (requireTools) {
+        const toolCheck = evaluateActorTradeTool(this.actor, "alchemy", reqToolTier);
+        if (toolCheck.required && !toolCheck.satisfied) {
+          return ui.notifications.error(`Missing Required Tool: ${toolCheck.requiredToolLabel || toolCheck.toolName}`);
+        }
+      }
+
+      const buffInfo = this._getActorBuffModifiers("alchemy");
+      if (gmConfig.deductCraftingGold) {
+        const rawGp = Math.max(1, Math.round(plan.targetGp * 0.5));
+        const gpCost = Math.max(1, Math.round(rawGp * (1 - (buffInfo.goldDiscount || 0))));
+        if (!(await this._deductActorGp(gpCost))) return ui.notifications.error(`Insufficient gold! Need ${formatGp(gpCost)} GP.`);
+      }
+
+      for (const ing of ingInfo.list) {
+        let needed = ing.qty;
+        for (const itemId of ing.matchingItemIds) {
+          if (needed <= 0) break;
+          const invItem = this.actor.items.get(itemId);
+          if (!invItem) continue;
+          const curQty = invItem.system?.quantity ?? 1;
+          if (curQty <= needed) { needed -= curQty; await invItem.delete(); }
+          else { await invItem.update({ "system.quantity": curQty - needed }); needed = 0; }
+        }
+      }
+
+      const alchSkill = this._getTradeSkillMetrics("alchemy");
+      const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
+      const speedDiv = Math.max(50, gmConfig.magicSpeedDivisor ?? 300);
+      const masteryMult = Math.min(maxMastery, 1.0 + ((alchSkill.rank || 0) / 60));
+      const estGpHr = Math.max(25, ((Math.max(plan.dc, alchSkill.mod + 100) * plan.dc) / speedDiv) * masteryMult * buffInfo.totalSpeedMult);
+      const requiredRolls = Math.max(1, Math.ceil(plan.targetGp / estGpHr));
+      const maxStrikes = (gmConfig.strikeThresholdType === "dynamic" ? Math.max(2, Math.floor(requiredRolls / 3)) : (gmConfig.fixedStrikes || 3)) + (buffInfo.extraStrikes || 0);
+
+      const spellObj = typeof this.selectedPotionSpell.toObject === "function" ? this.selectedPotionSpell.toObject() : foundry.utils.deepClone(this.selectedPotionSpell);
+      const projectId = foundry.utils.randomID();
+      const projectName = `${plan.tier.prefix}Potion of ${this.selectedPotionSpell.name}`;
+      const [projectItemDoc] = await this.actor.createEmbeddedDocuments("Item", [{
+        name: `Work in Progress: ${projectName}`,
+        type: "loot",
+        img: "icons/svg/acid.svg",
+        system: { quantity: 1, price: 0, weight: { value: 0.5 }, description: { value: `<p>Active brewing project for <strong>${projectName}</strong>.</p>` } },
+        flags: { [MODULE_ID]: { isCraftingProjectItem: true, projectId } }
+      }]);
+
+      const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
+      projects.push({
+        id: projectId,
+        projectItemId: projectItemDoc.id,
+        name: projectName,
+        baseItemId: this.selectedPotionSpell.id || this.selectedPotionSpell._id,
+        baseItemData: spellObj,
+        disciplineKey: alchSkill.key || "general",
+        disciplineType: "alchemy",
+        material: "base",
+        isMasterwork: false,
+        isBrewPotion: true,
+        isWondrous: true,
+        isWondrousCrossover: true,
+        isMagic: false,
+        alchemyTier: pTier,
+        alchemyInfusions: pInf,
+        spellCl: plan.effCl,
+        spellLevel: plan.meta.spellLevel,
+        failMode: gmConfig.failMode || "strikes",
+        maxAllowedStrikes: maxStrikes,
+        limitBreakApplied: false,
+        targetGp: plan.targetGp,
+        currentGp: 0,
+        dc: plan.dc,
+        requiredRolls,
+        failedChecks: 0,
+        shiftsLogged: [],
+        consumedIngredients: ingInfo.list.map(i => ({ label: i.label, qty: i.qty }))
+      });
+      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+      ui.notifications.info(`⚗️ Started brewing ${projectName}!`);
+      this.activeTab = "active";
+      this.render();
+    });
+
+    // ── Calligraphy & Scrolls Tab Listeners ──
+    root.querySelector("#scroll-level-filter")?.addEventListener("change", e => {
+      this.scrollLevelFilter = e.target.value;
+      this._renderScrollSpellList(root);
+    });
+    root.querySelector("#scroll-search-input")?.addEventListener("input", e => {
+      this.scrollSearchTerm = e.target.value;
+      this._renderScrollSpellList(root);
+    });
+    root.querySelector("#workshop-scroll-list")?.addEventListener("click", async e => {
+      const row = e.target.closest(".scroll-spell-row");
+      if (!row) return;
+      const doc = await CompendiumCache.getDocument(row.dataset.pack, row.dataset.id);
+      if (doc) {
+        const meta = extractSpellMeta(doc);
+        this.selectedScrollSpell = doc;
+        this.scrollCl = meta.minCl;
+        this.scrollTradition = meta.defaultTradition;
+        this.render();
+      }
+    });
+    root.querySelector("#scroll-cl-input")?.addEventListener("change", e => {
+      const meta = this.selectedScrollSpell ? extractSpellMeta(this.selectedScrollSpell) : { minCl: 1 };
+      this.scrollCl = Math.max(meta.minCl, Math.min(20, parseInt(e.target.value, 10) || meta.minCl));
+      this.render();
+    });
+    root.querySelector("#scroll-tradition-select")?.addEventListener("change", e => {
+      this.scrollTradition = e.target.value || "arcane";
+      this.render();
+    });
+    root.querySelector("#scroll-tier-select")?.addEventListener("change", e => {
+      this.scrollTier = e.target.value || "standard";
+      const cap = CALLIGRAPHY_SCROLL_TIERS[this.scrollTier]?.maxFlourishes || 0;
+      if (this.scrollFlourishes.size > cap) {
+        this.scrollFlourishes = new Set(Array.from(this.scrollFlourishes).slice(0, cap));
+      }
+      this.render();
+    });
+    root.querySelectorAll(".scroll-flourish-cb").forEach(cb => cb.addEventListener("change", e => {
+      if (e.target.checked) this.scrollFlourishes.add(e.target.value);
+      else this.scrollFlourishes.delete(e.target.value);
+      this.render();
+    }));
+    root.querySelector("#start-scroll-project-btn")?.addEventListener("click", async () => {
+      if (!this.selectedScrollSpell) return;
+      const gmConfig = getWorkshopGmConfig();
+      const station = checkCraftingStationProximity(this.actor, "calligraphy");
+      if (!station.allowed) return ui.notifications.warn(`📜 ${station.reason}`);
+
+      const sTier = gmConfig.enableIlluminatedScrolls !== false ? this.scrollTier : "standard";
+      const sFl = gmConfig.enableIlluminatedScrolls !== false ? Array.from(this.scrollFlourishes) : [];
+      const plan = computeScribeScrollPlan(this.selectedScrollSpell, {
+        cl: this.scrollCl,
+        tradition: this.scrollTradition,
+        tierKey: sTier,
+        flourishKeys: sFl,
+        baseDc: (gmConfig.wondrousBaseDc ?? 150) - 10
+      });
+      const ingInfo = this._resolveIngredientRequirements(plan.ingredients);
+      if (!ingInfo.allSatisfied) return ui.notifications.error("Missing required Vellum, Ink, or Arcane Residue!");
+
+      const requireTools = getSafeSetting("requireTradeTools", true) !== false;
+      const reqToolTier = gmConfig.enforceTieredTools === false ? "standard" : (plan.tier.requiredToolTier || "standard");
+      if (requireTools) {
+        const toolCheck = evaluateActorTradeTool(this.actor, "calligraphy", reqToolTier);
+        if (toolCheck.required && !toolCheck.satisfied) {
+          return ui.notifications.error(`Missing Required Tool: ${toolCheck.requiredToolLabel || toolCheck.toolName}`);
+        }
+      }
+
+      const buffInfo = this._getActorBuffModifiers("calligraphy");
+      if (gmConfig.deductCraftingGold) {
+        const rawGp = Math.max(1, Math.round(plan.targetGp * 0.5));
+        const gpCost = Math.max(1, Math.round(rawGp * (1 - (buffInfo.goldDiscount || 0))));
+        if (!(await this._deductActorGp(gpCost))) return ui.notifications.error(`Insufficient gold! Need ${formatGp(gpCost)} GP.`);
+      }
+
+      for (const ing of ingInfo.list) {
+        let needed = ing.qty;
+        for (const itemId of ing.matchingItemIds) {
+          if (needed <= 0) break;
+          const invItem = this.actor.items.get(itemId);
+          if (!invItem) continue;
+          const curQty = invItem.system?.quantity ?? 1;
+          if (curQty <= needed) { needed -= curQty; await invItem.delete(); }
+          else { await invItem.update({ "system.quantity": curQty - needed }); needed = 0; }
+        }
+      }
+
+      const calSkill = this._getTradeSkillMetrics("calligraphy");
+      const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
+      const speedDiv = Math.max(50, gmConfig.magicSpeedDivisor ?? 300);
+      const masteryMult = Math.min(maxMastery, 1.0 + ((calSkill.rank || 0) / 60));
+      const estGpHr = Math.max(25, ((Math.max(plan.dc, calSkill.mod + 100) * plan.dc) / speedDiv) * masteryMult * buffInfo.totalSpeedMult);
+      const requiredRolls = Math.max(1, Math.ceil(plan.targetGp / estGpHr));
+      const maxStrikes = (gmConfig.strikeThresholdType === "dynamic" ? Math.max(2, Math.floor(requiredRolls / 3)) : (gmConfig.fixedStrikes || 3)) + (buffInfo.extraStrikes || 0);
+
+      const spellObj = typeof this.selectedScrollSpell.toObject === "function" ? this.selectedScrollSpell.toObject() : foundry.utils.deepClone(this.selectedScrollSpell);
+      const projectId = foundry.utils.randomID();
+      const projectName = `${plan.tier.prefix}Scroll of ${this.selectedScrollSpell.name}`;
+      const [projectItemDoc] = await this.actor.createEmbeddedDocuments("Item", [{
+        name: `Work in Progress: ${projectName}`,
+        type: "loot",
+        img: "icons/svg/book.svg",
+        system: { quantity: 1, price: 0, weight: { value: 0.1 }, description: { value: `<p>Active calligraphy scribing project for <strong>${projectName}</strong>.</p>` } },
+        flags: { [MODULE_ID]: { isCraftingProjectItem: true, projectId } }
+      }]);
+
+      const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
+      projects.push({
+        id: projectId,
+        projectItemId: projectItemDoc.id,
+        name: projectName,
+        baseItemId: this.selectedScrollSpell.id || this.selectedScrollSpell._id,
+        baseItemData: spellObj,
+        disciplineKey: calSkill.key || "general",
+        disciplineType: "calligraphy",
+        material: "base",
+        isMasterwork: false,
+        isScribeScroll: true,
+        isWondrous: true,
+        isWondrousCrossover: true,
+        isMagic: false,
+        scrollTradition: plan.tradition,
+        scrollTier: sTier,
+        scrollFlourishes: sFl,
+        spellCl: plan.effCl,
+        spellLevel: plan.meta.spellLevel,
+        failMode: gmConfig.failMode || "strikes",
+        maxAllowedStrikes: maxStrikes,
+        limitBreakApplied: false,
+        targetGp: plan.targetGp,
+        currentGp: 0,
+        dc: plan.dc,
+        requiredRolls,
+        failedChecks: 0,
+        shiftsLogged: [],
+        consumedIngredients: ingInfo.list.map(i => ({ label: i.label, qty: i.qty }))
+      });
+      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+      ui.notifications.info(`📜 Started scribing ${projectName}!`);
+      this.activeTab = "active";
+      this.render();
+    });
+
     root.querySelector("#workshop-wondrous-cat")?.addEventListener("change", e => {
       this.wondrousCategory = e.target.value;
       this._renderWondrousList(root);
@@ -2732,6 +3629,23 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       this.render();
     });
 
+    root.querySelector("#workshop-alchemy-tier")?.addEventListener("change", e => {
+      this.alchemyTier = e.target.value || "standard";
+      const cap = ALCHEMY_POTENCY_TIERS[this.alchemyTier]?.maxInfusions || 0;
+      if (this.alchemyInfusions.size > cap) {
+        this.alchemyInfusions = new Set(Array.from(this.alchemyInfusions).slice(0, cap));
+      }
+      this.render();
+    });
+
+    root.querySelectorAll(".workshop-alchemy-inf-cb").forEach(cb => {
+      cb.addEventListener("change", e => {
+        if (e.target.checked) this.alchemyInfusions.add(e.target.value);
+        else this.alchemyInfusions.delete(e.target.value);
+        this.render();
+      });
+    });
+
     root.querySelector("#workshop-limit-break")?.addEventListener("change", e => {
       this.applyLimitBreak = e.target.checked;
     });
@@ -2896,10 +3810,25 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const gmSettings = getWorkshopGmConfig();
       const buffPre = this._getActorBuffModifiers(currentDiscPre.type);
+      const isAlchemyBenchTarget = this._isAlchemyEnhancementTarget(this.selectedBaseItem);
+      const benchAlchTier = (isAlchemyBenchTarget && gmSettings.enableEnhancedAlchemy !== false)
+        ? (ALCHEMY_POTENCY_TIERS[this.alchemyTier] || ALCHEMY_POTENCY_TIERS.standard)
+        : ALCHEMY_POTENCY_TIERS.standard;
+      const benchAlchInfs = (isAlchemyBenchTarget && gmSettings.enableAlchemyInfusions !== false)
+        ? Array.from(this.alchemyInfusions || []).slice(0, benchAlchTier.maxInfusions || 0)
+        : [];
+      let benchAlchMult = benchAlchTier.priceMult || 1.0;
+      let benchAlchDcExtra = benchAlchTier.dcBonus || 0;
+      for (const ik of benchAlchInfs) {
+        const inf = ALCHEMY_INFUSIONS[ik];
+        if (inf) { benchAlchMult *= inf.priceMult; benchAlchDcExtra += inf.dcAdd; }
+      }
       const baseMetrics = isWondrousCross ? this._computeWondrousMetrics(this.selectedBaseItem) : this._computeItemCraftMetrics(this.selectedBaseItem);
       const overrideObj = findRecipeOverride(this.selectedBaseItem);
       const basePrice = overrideObj?.basePrice ?? ((isRefining || isToolBp || isWondrousCross || isCustomRec) ? (this.selectedBaseItem.targetPrice || getItemPrice(this.selectedBaseItem) || 50) : (getItemPrice(this.selectedBaseItem) || 10));
-      const targetGp = (isRefining || isToolBp || isWondrousCross || !effectiveMw) ? basePrice : basePrice + 300;
+      const targetGp = isAlchemyBenchTarget
+        ? Math.max(1, Math.round(basePrice * benchAlchMult))
+        : (isRefining || isToolBp || isWondrousCross || !effectiveMw) ? basePrice : basePrice + 300;
 
       if (gmSettings.deductCraftingGold && !isRefining) {
         const rawGpCost = Math.max(1, Math.round(targetGp * (isWondrousCross ? 0.5 : (1 / 3))));
@@ -2933,7 +3862,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
 
       const currentDisc = currentDiscPre;
-      const dc = (isRefining || isToolBp) ? this.selectedBaseItem.dc : isWondrousCross ? baseMetrics.dc : baseMetrics.dc + this.acceleratedDcBonus;
+      const dc = (isRefining || isToolBp) ? this.selectedBaseItem.dc : isWondrousCross ? baseMetrics.dc : baseMetrics.dc + benchAlchDcExtra + this.acceleratedDcBonus;
       const maxMastery = gmSettings.maxRankMasteryMult ?? 3.0;
       const speedDiv = isWondrousCross
         ? Math.max(50, gmSettings.magicSpeedDivisor ?? 300)
@@ -2941,7 +3870,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const estSpeedMult = Math.min(maxMastery, 1.0 + ((currentDisc.rank || 0) / 60)) * buffPre.totalSpeedMult;
       const estGpPerHr = Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / speedDiv) * estSpeedMult);
       const requiredRolls = Math.max(1, Math.ceil(targetGp / estGpPerHr));
-      const prefixLabel = (isRefining || isToolBp || isWondrousCross || !effectiveMw) ? "" : "Masterwork ";
+      const prefixLabel = isAlchemyBenchTarget ? (benchAlchTier.prefix || "") : (isRefining || isToolBp || isWondrousCross || !effectiveMw) ? "" : "Masterwork ";
 
       const rawBaseData = (isRefining || isToolBp || isCustomRec) ? { ...this.selectedBaseItem } : (typeof this.selectedBaseItem.toObject === "function" ? this.selectedBaseItem.toObject() : foundry.utils.deepClone(this.selectedBaseItem));
 
@@ -2991,6 +3920,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         isRefining,
         isToolBlueprint: isToolBp,
         isCustomRecipe: isCustomRec,
+        isEnhancedAlchemy: isAlchemyBenchTarget,
+        alchemyTier: isAlchemyBenchTarget ? benchAlchTier.id : "standard",
+        alchemyInfusions: isAlchemyBenchTarget ? benchAlchInfs : [],
         isWondrous: isWondrousCross,
         isWondrousCrossover: isWondrousCross,
         isMagic: false,
@@ -3523,6 +4455,212 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const projectItemDoc = this.actor.items.find(i => i.id === proj.projectItemId || i.flags?.[MODULE_ID]?.projectId === proj.id);
     if (projectItemDoc) {
       await projectItemDoc.delete();
+    }
+
+    // ── COMPLETION HANDLER: BREWED POTIONS & CALLIGRAPHY SCROLLS & ENHANCED ALCHEMY ──
+    if (proj.isBrewPotion || proj.isScribeScroll || proj.isEnhancedAlchemy) {
+      const lockedDisc = this._resolveProjectDiscipline(proj);
+      const tradeKind = proj.isScribeScroll ? "calligraphy" : "alchemy";
+      const buffInfo = this._getActorBuffModifiers(tradeKind);
+      const gmConfig = getWorkshopGmConfig();
+      const is10x = Boolean(getSafeSetting("enable10xGranularity", true));
+      const scale = is10x ? 10 : 1;
+      const totalMod = lockedDisc.mod + buffInfo.totalCheckMod;
+      const shifts = proj.shiftsLogged || [];
+      const facetBreakdown = [];
+
+      const rollFacet = async (label) => {
+        const r = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
+        const dieRes = r.terms[0]?.results?.[0]?.result ?? (r.total - totalMod);
+        const mos = r.total - proj.dc;
+        const isNatBoon = gmConfig.flawBoonEnabled && dieRes >= (buffInfo.boonThreshold || 191);
+        const isNatFlaw = gmConfig.flawBoonEnabled && dieRes <= 10;
+        let tier = mos >= 0
+          ? Math.min(4, Math.max(1, Math.ceil((mos + 1) / (gmConfig.successStepMos || 50))))
+          : Math.max(-4, -Math.ceil(Math.abs(mos) / (gmConfig.failureStepMof || 40)));
+        if (isNatBoon) tier = Math.min(4, Math.max(1, tier) + 1);
+        if (isNatFlaw) tier = Math.max(-4, Math.min(-1, tier) - 1);
+        if (shifts.length > 0) {
+          const avgShift = shifts.reduce((a, s) => a + (Number.isFinite(s.shiftTier) ? s.shiftTier : 1), 0) / shifts.length;
+          tier = Math.round((tier * 0.65) + (avgShift * 0.35));
+          if (tier === 0) tier = mos >= 0 ? 1 : -1;
+        }
+        facetBreakdown.push({ label, dieRes, total: r.total, tier, isNatBoon, isNatFlaw });
+        return { tier, dieRes, total: r.total, isNatBoon, isNatFlaw };
+      };
+
+      let createdItemData = null;
+      let headline = "";
+      let summaryBullets = [];
+      let cardAccent = proj.isScribeScroll ? "#e6b85c" : "#2ecc71";
+
+      if (proj.isBrewPotion) {
+        const potEval = await rollFacet("Potency & Healing");
+        const dcEval = await rollFacet("Save DC & Concentration");
+        const yieldEval = await rollFacet("Batch Yield & Stability");
+        const tierObj = ALCHEMY_POTENCY_TIERS[proj.alchemyTier || "standard"] || ALCHEMY_POTENCY_TIERS.standard;
+        const infObjs = (proj.alchemyInfusions || []).map(k => ALCHEMY_INFUSIONS[k]).filter(Boolean);
+        const bonusQty = (gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0;
+        const saveDcDelta10x = Math.max(-20, Math.min(30, dcEval.tier * 10));
+        const potencyFlatBonus = Math.round(potEval.tier * (is10x ? 5 : 1));
+        const qualityNote = yieldEval.tier <= -3 ? "Unstable / Diluted Batch (shorter shelf life)." : bonusQty ? "🌟 Rich Distillation yielded +1 Bonus Dose!" : "Cleanly distilled.";
+
+        createdItemData = buildSpellConsumableItemData(proj.baseItemData, {
+          mode: "potion",
+          cl: proj.spellCl || 1,
+          spellLevel: proj.spellLevel || 1,
+          tradition: "alchemical",
+          tierObj,
+          modTags: infObjs.map(i => i.tag),
+          modEffects: infObjs.map(i => `<strong>${i.tag}:</strong> ${i.effect}`),
+          targetGp: proj.targetGp,
+          saveDcDelta10x,
+          potencyFlatBonus,
+          quantity: 1 + bonusQty,
+          is10x,
+          craftSummaryHtml: `<div><em>${qualityNote}</em></div>`
+        });
+        headline = `⚗️ ${createdItemData.name}${bonusQty ? ` (×${1 + bonusQty} Batch!)` : ""}`;
+        summaryBullets = [
+          `<strong>Potency:</strong> Tier ${potEval.tier >= 0 ? `+${potEval.tier}` : potEval.tier} (${potencyFlatBonus >= 0 ? `+${potencyFlatBonus}` : potencyFlatBonus} flat potency)`,
+          `<strong>Save DC Shift:</strong> ${saveDcDelta10x >= 0 ? `+${Math.round(saveDcDelta10x / (is10x ? 1 : 10))}` : Math.round(saveDcDelta10x / (is10x ? 1 : 10))}`,
+          `<strong>Batch Yield:</strong> ${1 + bonusQty} dose${1 + bonusQty > 1 ? "s" : ""} — ${qualityNote}`
+        ];
+      } else if (proj.isScribeScroll) {
+        const dcEval = await rollFacet("Ink Resonance (Save DC)");
+        const clEval = await rollFacet("Weave Precision (Eff. CL)");
+        const flEval = await rollFacet("Flourish & Vellum Efficiency");
+        const tierObj = CALLIGRAPHY_SCROLL_TIERS[proj.scrollTier || "standard"] || CALLIGRAPHY_SCROLL_TIERS.standard;
+        const flObjs = (proj.scrollFlourishes || []).map(k => CALLIGRAPHY_FLOURISHES[k]).filter(Boolean);
+        const hasTwin = (proj.scrollFlourishes || []).includes("twin_scribe");
+        const bonusCharge = flEval.tier >= 3 ? 1 : 0;
+        const totalUses = (hasTwin ? 2 : 1) + bonusCharge;
+        const saveDcDelta10x = Math.max(-10, Math.min(20, dcEval.tier * 10));
+        const clVariance = clEval.tier >= 3 ? 2 : clEval.tier >= 1 ? 1 : clEval.tier <= -3 ? -1 : 0;
+        const effNote = bonusCharge ? "🌟 Masterful Calligraphy inscribed +1 Bonus Charge!" : "Cleanly inscribed on prepared vellum.";
+
+        createdItemData = buildSpellConsumableItemData(proj.baseItemData, {
+          mode: "scroll",
+          cl: proj.spellCl || 1,
+          spellLevel: proj.spellLevel || 1,
+          tradition: proj.scrollTradition || "arcane",
+          tierObj,
+          modTags: flObjs.map(f => f.tag),
+          modEffects: flObjs.map(f => `<strong>${f.tag}:</strong> ${f.effect}`),
+          targetGp: proj.targetGp,
+          saveDcDelta10x,
+          clVariance,
+          quantity: 1,
+          usesOverride: totalUses,
+          is10x,
+          craftSummaryHtml: `<div><em>${effNote}</em></div>`
+        });
+        headline = `📜 ${createdItemData.name}${totalUses > 1 ? ` (${totalUses} Charges)` : ""}`;
+        summaryBullets = [
+          `<strong>Effective CL:</strong> ${Math.max(1, (proj.spellCl || 1) + clVariance)} (${clVariance >= 0 ? `+${clVariance}` : clVariance} variance)`,
+          `<strong>Ink Resonance Save DC:</strong> ${saveDcDelta10x >= 0 ? `+${Math.round(saveDcDelta10x / (is10x ? 1 : 10))}` : Math.round(saveDcDelta10x / (is10x ? 1 : 10))}`,
+          `<strong>Scroll Charges:</strong> ${totalUses} — ${effNote}`
+        ];
+      } else {
+        // Enhanced / Standard / Arcane-Infused Alchemical Item from Recipe Bench!
+        const potEval = await rollFacet("Alchemical Potency");
+        const dcEval = await rollFacet("Save DC & Reactivity");
+        const yieldEval = await rollFacet("Batch Yield & Stability");
+        const tierObj = ALCHEMY_POTENCY_TIERS[proj.alchemyTier || "standard"] || ALCHEMY_POTENCY_TIERS.standard;
+        const infObjs = (proj.alchemyInfusions || []).map(k => ALCHEMY_INFUSIONS[k]).filter(Boolean);
+        const bonusQty = (gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0;
+        const extraDice = (tierObj.extraDice || 0) + (potEval.tier >= 4 ? 1 : 0);
+        const flatPotBonus = Math.round((potEval.tier * (is10x ? 5 : 1)) + (tierObj.splashBonus10x ? Math.round(tierObj.splashBonus10x / (is10x ? 1 : 10)) : 0));
+        const saveDcShift = Math.round(((tierObj.saveDcBonus10x || 0) + (dcEval.tier * 10)) / (is10x ? 1 : 10));
+
+        createdItemData = foundry.utils.deepClone(proj.baseItemData);
+        const infTagStr = infObjs.length ? ` [${infObjs.map(i => i.tag).join(", ")}]` : "";
+        const qPrefix = tierObj.prefix || (potEval.tier >= 3 ? "Potent " : potEval.tier <= -2 ? "Diluted " : "");
+        createdItemData.name = `${qPrefix}${this._cleanBaseItemName(createdItemData.name)}${infTagStr}`.trim();
+        createdItemData.system = createdItemData.system || {};
+        createdItemData.system.quantity = 1 + bonusQty;
+        createdItemData.system.identified = true;
+        if (createdItemData.system.price && typeof createdItemData.system.price === "object") {
+          createdItemData.system.price.base = Math.round(proj.targetGp);
+          createdItemData.system.price.unit = "gp";
+        } else {
+          createdItemData.system.price = Math.round(proj.targetGp);
+        }
+
+        const acts = getActionsList(createdItemData.system.actions);
+        for (const act of acts) {
+          if (Array.isArray(act.damage?.parts)) {
+            for (const part of act.damage.parts) {
+              if (typeof part === "object" && part.formula) {
+                part.formula = scaleAlchemicalDiceFormula(part.formula, { extraDice, flatBonus: flatPotBonus });
+              }
+            }
+          }
+          if (act.save?.dc !== undefined && saveDcShift !== 0) {
+            const cur = Number(act.save.dc);
+            if (Number.isFinite(cur) && cur > 0) act.save.dc = String(cur + saveDcShift);
+          }
+        }
+
+        const alchNotes = `
+          <hr/>
+          <h3>⚗️ Master Alchemy Formulation (${tierObj.shortLabel})</h3>
+          <ul>
+            <li><strong>Potency Scaling:</strong> ${extraDice > 0 ? `+${extraDice} damage/effect dice` : "Base dice"}, ${flatPotBonus >= 0 ? `+${flatPotBonus}` : flatPotBonus} flat potency/splash.</li>
+            <li><strong>Save DC Modifier:</strong> ${saveDcShift >= 0 ? `+${saveDcShift}` : saveDcShift} · <strong>Duration:</strong> ${tierObj.durationMult}×</li>
+            ${infObjs.map(i => `<li><strong>✨ ${i.tag} Infusion:</strong> ${i.effect}</li>`).join("")}
+            ${bonusQty ? "<li><strong>🌟 Batch Bonus:</strong> Yielded +1 extra flask/dose!</li>" : ""}
+          </ul>
+        `;
+        createdItemData.system.description = createdItemData.system.description || {};
+        createdItemData.system.description.value = `${createdItemData.system.description.value || ""}${alchNotes}`;
+        createdItemData.flags = createdItemData.flags || {};
+        createdItemData.flags[MODULE_ID] = { ...(createdItemData.flags[MODULE_ID] || {}), alchemyTier: tierObj.id, alchemyInfusions: proj.alchemyInfusions || [], is10xScaled: is10x };
+
+        headline = `⚗️ ${createdItemData.name}${bonusQty ? ` (×${1 + bonusQty} Batch!)` : ""}`;
+        summaryBullets = [
+          `<strong>Alchemical Tier:</strong> ${tierObj.shortLabel}${extraDice ? ` (+${extraDice} dice)` : ""}`,
+          `<strong>Potency / Save DC:</strong> ${flatPotBonus >= 0 ? `+${flatPotBonus}` : flatPotBonus} potency · ${saveDcShift >= 0 ? `+${saveDcShift}` : saveDcShift} Save DC`,
+          `<strong>Batch Yield:</strong> ${1 + bonusQty} flask${1 + bonusQty > 1 ? "s" : ""}`
+        ];
+      }
+
+      await this.actor.createEmbeddedDocuments("Item", [createdItemData]);
+      projects.splice(idx, 1);
+      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+
+      const rollsHtml = facetBreakdown.map(fr => `
+        <div style="display:flex; justify-content:space-between; border-bottom:1px dashed #eceff4; padding:1px 0;">
+          <span><strong>${fr.label}</strong>${fr.isNatBoon ? " 🌟" : fr.isNatFlaw ? " 💀" : ""}</span>
+          <span><code style="background:#f1f2f6; padding:1px 4px; border-radius:3px;">d200(${fr.dieRes}) + ${totalMod} = ${fr.total}</code> <strong style="color:${fr.tier < 0 ? "#c0392b" : "#27ae60"};">Tier ${fr.tier >= 0 ? `+${fr.tier}` : fr.tier}</strong></span>
+        </div>
+      `).join("");
+
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+        content: `
+          <div class="aeris-craft-completion-card" style="border:1px solid ${cardAccent}; border-radius:6px; overflow:hidden; background:#fff; font-family:var(--font-primary); box-shadow:0 2px 6px rgba(0,0,0,0.15);">
+            <div style="background:linear-gradient(135deg, #2f3542, #1e272e); color:#fff; padding:8px 10px; display:flex; align-items:center; gap:8px;">
+              <img src="${createdItemData.img || "icons/svg/acid.svg"}" width="32" height="32" style="border-radius:4px;" />
+              <div>
+                <strong style="font-size:1.05em; display:block;">${headline}</strong>
+                <span style="font-size:0.75em; color:#dfe4ea;">${proj.isScribeScroll ? "Calligraphy Scroll Scribing" : "Master Alchemy Crafting"} by ${this.actor.name}</span>
+              </div>
+            </div>
+            <div style="padding:8px 10px; font-size:0.82em; color:#2f3542;">
+              <ul style="margin:0 0 6px 16px; padding:0;">${summaryBullets.map(b => `<li>${b}</li>`).join("")}</ul>
+              <div style="border:1px solid #d1d8e0; border-radius:4px; padding:4px 6px; font-size:0.9em;">
+                <div style="font-weight:700; margin-bottom:2px;">🎲 Independent Roll Variance (vs DC ${proj.dc})</div>
+                ${rollsHtml}
+              </div>
+            </div>
+          </div>
+        `
+      });
+
+      ui.notifications.info(`Completed: ${headline}`);
+      this.render();
+      return;
     }
 
     if (proj.isCustomRecipe) {
@@ -4388,6 +5526,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-abilities" ${gmSettings.enablePf1eAbilities !== false ? "checked" : ""}> PF1e Class / Feat / Trait Crafting Bonuses</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wondrous" ${gmSettings.enableWondrousCrafting !== false ? "checked" : ""}> Wondrous &amp; Arcane Tab + Craft Crossover</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-deduct-gold" ${gmSettings.deductCraftingGold ? "checked" : ""}> Deduct Raw Crafting Gold (⅓ Mundane / ½ Magic GP)</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-enh-alch" ${gmSettings.enableEnhancedAlchemy !== false ? "checked" : ""}> Enhanced / Leveled-Up Alchemy Tiers</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-alch-inf" ${gmSettings.enableAlchemyInfusions !== false ? "checked" : ""}> Enchanted / Arcane-Infused Alchemy</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-alch-yield" ${gmSettings.enableAlchemyBatchYield !== false ? "checked" : ""}> High-Roll Bonus Flask / Dose Yield (+1)</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-cal-scrolls" ${gmSettings.calligraphyControlsScrolls !== false ? "checked" : ""}> Craft (Calligraphy) Controls Scrolls</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-illum-scrolls" ${gmSettings.enableIlluminatedScrolls !== false ? "checked" : ""}> Illuminated / Runic Scrolls &amp; Flourishes</label>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <label class="aeris-field-label" style="margin:0;">Max Potion Spell Lv:</label>
+                <input type="number" id="gm-alch-max-sl" value="${gmSettings.alchemyMaxPotionSpellLevel ?? 3}" min="1" max="6" style="width:62px;">
+              </div>
             </div>
           </div>
 
@@ -4594,6 +5741,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               enablePf1eAbilities: checked("#gm-en-abilities"),
               enableWondrousCrafting: checked("#gm-en-wondrous"),
               wondrousCrossoverMinRank: numInt("#gm-wond-cross-rank", 50),
+              enableEnhancedAlchemy: checked("#gm-en-enh-alch"),
+              enableAlchemyInfusions: checked("#gm-en-alch-inf"),
+              enableAlchemyBatchYield: checked("#gm-en-alch-yield"),
+              alchemyMaxPotionSpellLevel: Math.max(1, Math.min(6, numInt("#gm-alch-max-sl", 3))),
+              calligraphyControlsScrolls: checked("#gm-cal-scrolls"),
+              enableIlluminatedScrolls: checked("#gm-en-illum-scrolls"),
               enforceTieredTools: checked("#gm-tiered-tools"),
               deductCraftingGold: checked("#gm-deduct-gold"),
               enable1HourShift: checked("#gm-shift-1h"),

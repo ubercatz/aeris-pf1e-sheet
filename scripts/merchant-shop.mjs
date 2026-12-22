@@ -76,7 +76,25 @@ const SHOP_BASE_SUPPLIES = [
   { name: "Darkwood Plank", type: "loot", kind: "material", price: 50, weight: 1.5, tags: ["artisan", "arcane"], img: "icons/commodities/wood/wood-plank-brown.webp" },
   { name: "Treated Leather", type: "loot", kind: "material", price: 4, weight: 1.5, tags: ["artisan", "general", "blacksmith"], img: "icons/commodities/leather/leather-brown.webp" },
   { name: "Dragonhide Pelt", type: "loot", kind: "material", price: 250, weight: 2, tags: ["artisan", "blackmarket"], img: "icons/commodities/leather/leather-scales-red.webp" },
-  { name: "Arcane Residue", type: "loot", kind: "material", price: 5, weight: 0.1, tags: ["artisan", "arcane", "alchemist"], img: "icons/commodities/materials/powder-purple.webp" },
+  { name: "Arcane Residue", type: "loot", kind: "material", price: 5, weight: 0.1, tags: ["artisan", "arcane", "alchemist"], img: "icons/svg/aura.svg" },
+  // Master Alchemy & Calligraphy Supplies!
+  { name: "Vitriol Salts / Brimstone", type: "loot", kind: "material", price: 3, weight: 0.2, tags: ["alchemist", "artisan"], img: "icons/svg/acid.svg" },
+  { name: "Brimstone & Phosphorus", type: "loot", kind: "material", price: 4, weight: 0.2, tags: ["alchemist", "artisan", "blackmarket"], img: "icons/svg/fire.svg" },
+  { name: "Cryo-Salts / Rime Powder", type: "loot", kind: "material", price: 5, weight: 0.2, tags: ["alchemist", "artisan"], img: "icons/svg/acid.svg" },
+  { name: "Saltpeter & Charcoal", type: "loot", kind: "material", price: 3, weight: 0.3, tags: ["alchemist", "artisan", "blackmarket"], img: "icons/svg/item-bag.svg" },
+  { name: "Medicinal Herbs / Silverleaf", type: "loot", kind: "material", price: 4, weight: 0.2, tags: ["alchemist", "artisan", "general"], img: "icons/svg/item-bag.svg" },
+  { name: "Extracted Venom / Toxic Root", type: "loot", kind: "material", price: 15, weight: 0.2, tags: ["blackmarket", "alchemist"], img: "icons/svg/acid.svg" },
+  { name: "Distilled Solvent", type: "loot", kind: "material", price: 2, weight: 0.2, tags: ["alchemist", "artisan", "general"], img: "icons/svg/acid.svg" },
+  { name: "Glass Vial / Flask", type: "loot", kind: "material", price: 1, weight: 0.2, tags: ["alchemist", "artisan", "general", "arcane"], img: "icons/svg/acid.svg" },
+  { name: "Crystal Vial", type: "loot", kind: "material", price: 10, weight: 0.2, tags: ["alchemist", "arcane", "artisan"], img: "icons/svg/aura.svg" },
+  { name: "Concentrated Alchemical Catalyst", type: "loot", kind: "catalyst", price: 35, weight: 0.2, tags: ["alchemist", "artisan", "arcane"], img: "icons/svg/acid.svg" },
+  { name: "Purified Alkahest", type: "loot", kind: "catalyst", price: 120, weight: 0.2, tags: ["alchemist", "arcane", "blackmarket"], img: "icons/svg/aura.svg" },
+  { name: "Distilled Quicksilver", type: "loot", kind: "catalyst", price: 50, weight: 0.2, tags: ["alchemist", "arcane", "blackmarket"], img: "icons/commodities/metal/ingot-silver.webp" },
+  { name: "Fine Parchment / Vellum", type: "loot", kind: "material", price: 2, weight: 0.1, tags: ["arcane", "artisan", "general"], img: "icons/svg/book.svg" },
+  { name: "Blessed Vellum", type: "loot", kind: "material", price: 8, weight: 0.1, tags: ["arcane", "artisan"], img: "icons/svg/book.svg" },
+  { name: "Arcane / Runic Ink", type: "loot", kind: "material", price: 8, weight: 0.1, tags: ["arcane", "artisan", "alchemist"], img: "icons/tools/scribal/ink-quill-red.webp" },
+  { name: "Illuminated Gold Leaf", type: "loot", kind: "catalyst", price: 45, weight: 0.1, tags: ["arcane", "artisan"], img: "icons/svg/coins.svg" },
+  { name: "Pure Mana Crystal", type: "loot", kind: "catalyst", price: 250, weight: 0.2, tags: ["arcane", "alchemist", "blackmarket"], img: "icons/svg/aura.svg" },
   { name: "Ruby (Flaming Catalyst)", type: "loot", kind: "catalyst", price: 250, weight: 0.1, tags: ["arcane", "artisan", "blackmarket"], img: "icons/commodities/gems/gem-faceted-octagon-red.webp" },
   { name: "Sapphire (Frost Catalyst)", type: "loot", kind: "catalyst", price: 250, weight: 0.1, tags: ["arcane", "artisan", "blackmarket"], img: "icons/commodities/gems/gem-faceted-octagon-blue.webp" },
   { name: "Topaz (Shock Catalyst)", type: "loot", kind: "catalyst", price: 250, weight: 0.1, tags: ["arcane", "artisan", "blackmarket"], img: "icons/commodities/gems/gem-faceted-octagon-yellow.webp" },
@@ -142,16 +160,18 @@ export function generateMerchantStock({ settlement = "small_town", specialty = "
     pushStock({ ...s, qty });
   }
 
-  // 2. Artisan's Workbench Trade Tools (for Artisan / Blacksmith / Alchemist / General)
-  if (["artisan", "blacksmith", "alchemist", "general"].includes(specialty)) {
+  // 2. Artisan's Workbench Trade Tools (for Artisan / Blacksmith / Alchemist / Arcane / General)
+  if (["artisan", "blacksmith", "alchemist", "arcane", "general"].includes(specialty)) {
     const toolEntries = Object.entries(TRADE_TOOL_REQUIREMENTS);
     const wantedTools = specialty === "artisan"
       ? toolEntries
       : specialty === "blacksmith"
         ? toolEntries.filter(([k]) => ["blacksmith", "weapon", "armor", "jewelry"].includes(k))
         : specialty === "alchemist"
-          ? toolEntries.filter(([k]) => ["alchemy", "herbalism", "cooking"].includes(k))
-          : toolEntries.slice(0, 4);
+          ? toolEntries.filter(([k]) => ["alchemy", "poison", "cooking"].includes(k))
+          : specialty === "arcane"
+            ? toolEntries.filter(([k]) => ["calligraphy", "wandcraft", "magic", "alchemy"].includes(k))
+            : toolEntries.slice(0, 4);
     for (const [, req] of wantedTools) {
       pushStock({
         name: req.toolName,

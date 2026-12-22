@@ -24,6 +24,12 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   enablePf1eAbilities: true,
   enableWondrousCrafting: true,
   wondrousCrossoverMinRank: 50,
+  enableEnhancedAlchemy: true,
+  enableAlchemyInfusions: true,
+  enableAlchemyBatchYield: true,
+  alchemyMaxPotionSpellLevel: 3,
+  calligraphyControlsScrolls: true,
+  enableIlluminatedScrolls: true,
   enforceTieredTools: true,
   deductCraftingGold: false,
   // Allowed Shift Increments
@@ -1018,37 +1024,66 @@ export function evaluateActorWondrousPrereq(actor, item) {
     ?? 0
   );
   const hasMasterCraftsman = hasName(/\b(master\s*craftsman|father\s*of\s*creation)\b/i);
+  const gmCfg = getWorkshopGmConfig();
+
+  // Detect Craft (Calligraphy & Scrolls) and Craft (Alchemy) ranks for skill-governed Scrolls & Potions
+  let calligraphyRank = 0;
+  let alchemyRank = 0;
+  for (const sk of (actor?.itemTypes?.skill || [])) {
+    const nm = `${sk.name || ""} ${sk.system?.identifier || ""}`.toLowerCase();
+    const rk = Number(sk.system?.rank ?? sk.system?.ranks ?? 0);
+    if (/(calligraph|scroll|scribe)/i.test(nm)) calligraphyRank = Math.max(calligraphyRank, rk);
+    if (/(alchem|potion|apothecary|brew)/i.test(nm)) alchemyRank = Math.max(alchemyRank, rk);
+  }
+  const craftSubs = actor?.system?.skills?.craft?.subSkills || actor?.system?.skills?.crf?.subSkills || {};
+  for (const [k, s] of Object.entries(craftSubs)) {
+    const nm = `${k} ${s?.name || ""}`.toLowerCase();
+    const rk = Number(s?.rank ?? s?.ranks ?? 0);
+    if (/(calligraph|scroll|scribe)/i.test(nm)) calligraphyRank = Math.max(calligraphyRank, rk);
+    if (/(alchem|potion|apothecary|brew)/i.test(nm)) alchemyRank = Math.max(alchemyRank, rk);
+  }
 
   const featChecks = {
     wondrous: {
       featName: "Craft Wondrous Item",
       hasFeat: hasName(/\bcraft\s*wondrous\s*item\b/i) || hasMasterCraftsman,
-      fallbackRank: 50
+      fallbackRank: 50,
+      altRank: 0,
+      altSkillLabel: ""
     },
     ring: {
       featName: "Forge Ring",
       hasFeat: hasName(/\bforge\s*ring\b/i),
-      fallbackRank: 70
+      fallbackRank: 70,
+      altRank: 0,
+      altSkillLabel: ""
     },
     potion: {
       featName: "Brew Potion",
       hasFeat: hasName(/\bbrew\s*potion\b/i),
-      fallbackRank: 30
+      fallbackRank: 10,
+      altRank: alchemyRank,
+      altSkillLabel: "Craft (Alchemy)"
     },
     scroll: {
       featName: "Scribe Scroll",
       hasFeat: hasName(/\bscribe\s*scroll\b/i),
-      fallbackRank: 10
+      fallbackRank: 10,
+      altRank: gmCfg.calligraphyControlsScrolls !== false ? calligraphyRank : 0,
+      altSkillLabel: "Craft (Calligraphy)"
     },
     wand_rod_staff: {
       featName: "Craft Wand / Rod / Staff",
       hasFeat: hasName(/\bcraft\s*(wand|rod|staff)\b/i),
-      fallbackRank: 50
+      fallbackRank: 50,
+      altRank: 0,
+      altSkillLabel: ""
     }
   };
 
   const rule = featChecks[cat] || featChecks.wondrous;
-  const satisfied = rule.hasFeat || spellcraftRank >= rule.fallbackRank;
+  const satisfiedByAlt = rule.altSkillLabel && rule.altRank >= rule.fallbackRank;
+  const satisfied = rule.hasFeat || satisfiedByAlt || spellcraftRank >= rule.fallbackRank;
 
   return {
     category: cat,
@@ -1056,11 +1091,13 @@ export function evaluateActorWondrousPrereq(actor, item) {
     hasFeat: rule.hasFeat,
     hasMasterCraftsman,
     spellcraftRank,
+    calligraphyRank,
+    alchemyRank,
     fallbackRank: rule.fallbackRank,
     satisfied,
     reason: satisfied
-      ? (rule.hasFeat ? `Unlocked via ${rule.featName}` : `Unlocked via Spellcraft (${spellcraftRank} ranks)`)
-      : `Requires ${rule.featName} feat or ${rule.fallbackRank}+ Spellcraft ranks (currently ${spellcraftRank})`
+      ? (rule.hasFeat ? `Unlocked via ${rule.featName}` : satisfiedByAlt ? `Unlocked via ${rule.altSkillLabel} (${rule.altRank} ranks)` : `Unlocked via Spellcraft (${spellcraftRank} ranks)`)
+      : `Requires ${rule.featName} feat, ${rule.altSkillLabel ? `${rule.fallbackRank}+ ${rule.altSkillLabel} ranks, ` : ""}or ${rule.fallbackRank}+ Spellcraft ranks`
   };
 }
 
