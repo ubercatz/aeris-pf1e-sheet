@@ -15,7 +15,8 @@ import {
 } from "./character-creator.mjs";
 import {
   MonsterCreatorApp,
-  openMonsterCreator
+  openMonsterCreator,
+  injectMonsterCreatorEditButton
 } from "./monster-creator.mjs";
 import {
   ensureArtisanToolsCompendium,
@@ -538,9 +539,18 @@ Hooks.on("renderItemSheet", _injectItemSheet10xControls);
 Hooks.on("renderItemSheetV2", _injectItemSheet10xControls);
 Hooks.on("renderItemSheetPF", _injectItemSheet10xControls);
 
-Hooks.on("renderActorSheet", injectActorSheetCraftButtons);
-Hooks.on("renderActorSheetV2", injectActorSheetCraftButtons);
-Hooks.on("renderActorSheetPF", injectActorSheetCraftButtons);
+Hooks.on("renderActorSheet", (app, html) => {
+  injectActorSheetCraftButtons(app, html);
+  injectMonsterCreatorEditButton(app, html);
+});
+Hooks.on("renderActorSheetV2", (app, html) => {
+  injectActorSheetCraftButtons(app, html);
+  injectMonsterCreatorEditButton(app, html);
+});
+Hooks.on("renderActorSheetPF", (app, html) => {
+  injectActorSheetCraftButtons(app, html);
+  injectMonsterCreatorEditButton(app, html);
+});
 
 // ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
 

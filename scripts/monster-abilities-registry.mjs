@@ -841,7 +841,223 @@ export function calculateClassLevelsCr(baseMonsterCr, baseRacialHd, monsterRole,
   };
 }
 
-// ─── 7. BESTIARY-CALIBRATED LIVE CR & STAT EVALUATION ENGINE ────────────────
+// ─── 7. HUMANOID / NPC GEAR, MAGIC EQUIPMENT, BOSS ACTIONS & CR VALUES ──────
+
+export const NPC_GEAR_BY_CR = {
+  0.5: 175, 1: 390, 2: 780, 3: 1650, 4: 2400, 5: 3450,
+  6: 4650, 7: 6000, 8: 7800, 9: 10050, 10: 12750,
+  11: 16350, 12: 21000, 13: 27000, 14: 34800, 15: 45000,
+  16: 58500, 17: 75000, 18: 96000, 19: 123000, 20: 159000
+};
+
+export function getExpectedNpcGearGp(cr) {
+  const n = Math.max(0.5, Number(cr || 1));
+  if (n < 1) return 175;
+  const clamped = Math.min(20, Math.round(n));
+  if (n <= 20) return NPC_GEAR_BY_CR[clamped] || 390;
+  return Math.round(159000 * Math.pow(1.28, n - 20));
+}
+
+export const WEAPON_ENCHANT_QUALITIES = [
+  { id: "flaming",  name: "Flaming",  eqBonus: 1, bonusDice: "1d6", dmgType: "fire",        summary: "+1d6 fire damage (+1 eq)." },
+  { id: "frost",    name: "Frost",    eqBonus: 1, bonusDice: "1d6", dmgType: "cold",        summary: "+1d6 cold damage (+1 eq)." },
+  { id: "shock",    name: "Shock",    eqBonus: 1, bonusDice: "1d6", dmgType: "electricity", summary: "+1d6 electricity damage (+1 eq)." },
+  { id: "corrosive",name: "Corrosive",eqBonus: 1, bonusDice: "1d6", dmgType: "acid",        summary: "+1d6 acid damage (+1 eq)." },
+  { id: "keen",     name: "Keen",     eqBonus: 1, bonusDice: "",    dmgType: "",            summary: "Doubles threat range (+1 eq)." },
+  { id: "bane",     name: "Bane",     eqBonus: 1, bonusDice: "2d6", dmgType: "untyped",     summary: "+2 atk & +2d6 vs target type (+1 eq)." },
+  { id: "holy",     name: "Holy",     eqBonus: 2, bonusDice: "2d6", dmgType: "good",        summary: "+2d6 vs evil (+2 eq)." },
+  { id: "unholy",   name: "Unholy",   eqBonus: 2, bonusDice: "2d6", dmgType: "evil",        summary: "+2d6 vs good (+2 eq)." },
+  { id: "vicious",  name: "Vicious",  eqBonus: 1, bonusDice: "2d6", dmgType: "untyped",     summary: "+2d6 dmg, 1d6 backlash (+1 eq)." },
+  { id: "speed",    name: "Speed",    eqBonus: 3, bonusDice: "",    dmgType: "",            extraAttack: 1, summary: "+1 extra full-BAB attack per round (+3 eq)." }
+];
+
+export const MAGIC_GEAR_PRESETS = [
+  // Weapons
+  { id: "wpn_longsword",  kind: "weapon", name: "Longsword",        die: "1d8",  basePrice: 15,   enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/weapons/swords/sword-broad-steel-grey.webp" },
+  { id: "wpn_greatsword", kind: "weapon", name: "Greatsword",       die: "2d6",  basePrice: 50,   enh: 0, qualities: [], isRanged: false, strMult: 1.5, img: "icons/weapons/swords/greatsword-crossguard-steel.webp" },
+  { id: "wpn_greataxe",   kind: "weapon", name: "Greataxe",         die: "1d12", basePrice: 20,   enh: 0, qualities: [], isRanged: false, strMult: 1.5, img: "icons/weapons/axes/axe-battle-curved-steel.webp" },
+  { id: "wpn_rapier",     kind: "weapon", name: "Rapier",           die: "1d6",  basePrice: 20,   enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/weapons/swords/sword-guard-flanged-purple.webp" },
+  { id: "wpn_dagger",     kind: "weapon", name: "Dagger",           die: "1d4",  basePrice: 2,    enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/weapons/daggers/dagger-straight-steel.webp" },
+  { id: "wpn_longbow",    kind: "weapon", name: "Composite Longbow",die: "1d8",  basePrice: 200,  enh: 0, qualities: [], isRanged: true,  strMult: 0.5, img: "icons/weapons/bows/longbow-recurve-brown.webp" },
+  { id: "wpn_crossbow",   kind: "weapon", name: "Heavy Crossbow",   die: "1d10", basePrice: 50,   enh: 0, qualities: [], isRanged: true,  strMult: 0,   img: "icons/weapons/crossbows/crossbow-simple-brown.webp" },
+  { id: "wpn_mace",       kind: "weapon", name: "Heavy Mace",       die: "1d8",  basePrice: 12,   enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/weapons/maces/mace-flanged-steel.webp" },
+  { id: "wpn_staff",      kind: "weapon", name: "Quarterstaff",     die: "1d6",  basePrice: 5,    enh: 0, qualities: [], isRanged: false, strMult: 1.5, img: "icons/weapons/staves/staff-simple-brown.webp" },
+  // Armor & Shields
+  { id: "arm_studded",    kind: "armor",  name: "Studded Leather",  acBase: 3,   basePrice: 25,   enh: 0, maxDex: 5, acp: -1, img: "icons/equipment/chest/breastplate-leather-brown.webp" },
+  { id: "arm_chainshirt", kind: "armor",  name: "Chain Shirt",      acBase: 4,   basePrice: 100,  enh: 0, maxDex: 4, acp: -2, img: "icons/equipment/chest/shirt-chainmail-grey.webp" },
+  { id: "arm_breastplate",kind: "armor",  name: "Breastplate",      acBase: 6,   basePrice: 200,  enh: 0, maxDex: 3, acp: -4, img: "icons/equipment/chest/breastplate-layered-steel.webp" },
+  { id: "arm_fullplate",  kind: "armor",  name: "Full Plate",       acBase: 9,   basePrice: 1500, enh: 0, maxDex: 1, acp: -6, img: "icons/equipment/chest/breastplate-cuirass-steel-grey.webp" },
+  { id: "shd_buckler",    kind: "shield", name: "Buckler",          acBase: 1,   basePrice: 5,    enh: 0, acp: -1, img: "icons/equipment/shield/buckler-wooden-boss-brown.webp" },
+  { id: "shd_heavy",      kind: "shield", name: "Heavy Steel Shield",acBase: 2,  basePrice: 20,   enh: 0, acp: -2, img: "icons/equipment/shield/heater-steel-worn.webp" },
+  // Big Six & Iconic Wondrous / Magic Gear
+  { id: "mag_cloak_res",  kind: "magic",  name: "Cloak of Resistance",    slot: "shoulders", bonusType: "saveRes",   tier: 1, img: "icons/equipment/back/cloak-layered-red-gold.webp" },
+  { id: "mag_ring_prot",  kind: "magic",  name: "Ring of Protection",     slot: "ring",      bonusType: "deflect",   tier: 1, img: "icons/equipment/finger/ring-band-engraved-gold.webp" },
+  { id: "mag_amulet_nac", kind: "magic",  name: "Amulet of Natural Armor",slot: "neck",      bonusType: "natAc",     tier: 1, img: "icons/equipment/neck/amulet-gem-green-gold.webp" },
+  { id: "mag_belt_str",   kind: "magic",  name: "Belt of Giant Strength", slot: "belt",      bonusType: "ab_str",    tier: 2, img: "icons/equipment/waist/belt-buckle-gold-red.webp" },
+  { id: "mag_belt_dex",   kind: "magic",  name: "Belt of Incredible Dex", slot: "belt",      bonusType: "ab_dex",    tier: 2, img: "icons/equipment/waist/belt-leather-brown.webp" },
+  { id: "mag_belt_con",   kind: "magic",  name: "Belt of Mighty Con",     slot: "belt",      bonusType: "ab_con",    tier: 2, img: "icons/equipment/waist/belt-studded-iron.webp" },
+  { id: "mag_head_int",   kind: "magic",  name: "Headband of Vast Int",   slot: "headband",  bonusType: "ab_int",    tier: 2, img: "icons/equipment/head/circlet-gold-blue.webp" },
+  { id: "mag_head_wis",   kind: "magic",  name: "Headband of Inspired Wis",slot:"headband",  bonusType: "ab_wis",    tier: 2, img: "icons/equipment/head/circlet-silver-teal.webp" },
+  { id: "mag_head_cha",   kind: "magic",  name: "Headband of Alluring Cha",slot:"headband",  bonusType: "ab_cha",    tier: 2, img: "icons/equipment/head/circlet-gold-pink.webp" },
+  { id: "mag_bracers_ac", kind: "magic",  name: "Bracers of Armor",       slot: "wrists",    bonusType: "armorAc",   tier: 2, img: "icons/equipment/wrist/bracer-engraved-gold.webp" },
+  { id: "mag_boots_spd",  kind: "magic",  name: "Boots of Speed (Haste)", slot: "feet",      bonusType: "haste",     tier: 1, priceOverride: 12000, img: "icons/equipment/feet/boots-winged-gold.webp" },
+  { id: "mag_cloak_disp", kind: "magic",  name: "Cloak of Displacement (20%)", slot: "shoulders", bonusType: "miss20", tier: 1, priceOverride: 24000, img: "icons/equipment/back/cloak-hooded-purple.webp" },
+  { id: "mag_potion_heal",kind: "consumable", name: "Potion of Cure Moderate Wounds", priceOverride: 300, qty: 2, img: "icons/consumables/potions/potion-bottle-corked-red.webp" }
+];
+
+export function computeGearItemPriceGp(item) {
+  if (!item) return 0;
+  if (Number(item.priceOverride) > 0) return Number(item.priceOverride) * Math.max(1, Number(item.qty || 1));
+  const qty = Math.max(1, Number(item.qty || 1));
+  if (item.kind === "weapon") {
+    const enh = Math.max(0, Number(item.enh || 0));
+    const qBonus = (item.qualities || []).reduce((acc, qid) => {
+      const q = WEAPON_ENCHANT_QUALITIES.find(x => x.id === qid);
+      return acc + (q ? q.eqBonus : 0);
+    }, 0);
+    const totalEq = enh + qBonus;
+    const magicCost = totalEq > 0 ? (300 + (totalEq * totalEq * 2000)) : 0;
+    return ((Number(item.basePrice || 15) + magicCost) * qty);
+  }
+  if (item.kind === "armor" || item.kind === "shield") {
+    const enh = Math.max(0, Number(item.enh || 0));
+    const magicCost = enh > 0 ? (150 + (enh * enh * 1000)) : 0;
+    return ((Number(item.basePrice || 50) + magicCost) * qty);
+  }
+  if (item.kind === "magic") {
+    const t = Math.max(1, Number(item.tier || 1));
+    if (item.bonusType === "saveRes") return t * t * 1000;
+    if (item.bonusType === "deflect" || item.bonusType === "natAc") return t * t * 2000;
+    if (item.bonusType === "armorAc") return t * t * 1000;
+    if (String(item.bonusType || "").startsWith("ab_")) return t * t * 1000;
+    return Number(item.basePrice || 1000) * qty;
+  }
+  return Number(item.basePrice || 50) * qty;
+}
+
+export function buildRoleGearKit(kitId, totalHd) {
+  const hd = Math.max(1, Number(totalHd || 1));
+  const enh = hd >= 16 ? 4 : hd >= 12 ? 3 : hd >= 8 ? 2 : hd >= 4 ? 1 : 0;
+  const abTier = hd >= 14 ? 6 : hd >= 9 ? 4 : hd >= 5 ? 2 : 0;
+  const cloneObj = (o) => (typeof foundry !== "undefined" && foundry?.utils?.deepClone) ? foundry.utils.deepClone(o) : JSON.parse(JSON.stringify(o));
+  const make = (presetId, overrides = {}) => {
+    const p = MAGIC_GEAR_PRESETS.find(x => x.id === presetId);
+    return p ? { ...cloneObj(p), uid: safeRandomId(6), equipped: true, ...overrides } : null;
+  };
+  const items = [];
+  if (kitId === "guard") {
+    items.push(make("wpn_longsword", { enh }), make("arm_chainshirt", { enh }), make("shd_heavy", { enh: Math.max(0, enh - 1) }));
+    if (enh >= 1) items.push(make("mag_cloak_res", { tier: enh }));
+    items.push(make("mag_potion_heal", { qty: 1 }));
+  } else if (kitId === "knight") {
+    items.push(make("wpn_greatsword", { enh, qualities: enh >= 2 ? ["flaming"] : [] }), make("arm_fullplate", { enh }));
+    if (enh >= 1) items.push(make("mag_cloak_res", { tier: enh }), make("mag_ring_prot", { tier: enh }), make("mag_amulet_nac", { tier: enh }));
+    if (abTier >= 2) items.push(make("mag_belt_str", { tier: abTier }));
+  } else if (kitId === "skirmisher") {
+    items.push(make("wpn_longbow", { enh, qualities: enh >= 2 ? ["frost"] : [] }), make("wpn_rapier", { enh: Math.max(0, enh - 1) }), make("arm_studded", { enh }));
+    if (enh >= 1) items.push(make("mag_cloak_res", { tier: enh }), make("mag_ring_prot", { tier: enh }));
+    if (abTier >= 2) items.push(make("mag_belt_dex", { tier: abTier }));
+  } else if (kitId === "mage") {
+    items.push(make("wpn_staff", { enh: Math.max(0, enh - 1) }));
+    if (enh >= 1) items.push(make("mag_bracers_ac", { tier: Math.min(8, enh * 2) }), make("mag_cloak_res", { tier: enh }), make("mag_ring_prot", { tier: enh }));
+    if (abTier >= 2) items.push(make("mag_head_int", { tier: abTier }));
+  } else if (kitId === "cleric") {
+    items.push(make("wpn_mace", { enh }), make("arm_breastplate", { enh }), make("shd_heavy", { enh: Math.max(0, enh - 1) }));
+    if (enh >= 1) items.push(make("mag_cloak_res", { tier: enh }), make("mag_amulet_nac", { tier: enh }));
+    if (abTier >= 2) items.push(make("mag_head_wis", { tier: abTier }));
+  }
+  return items.filter(Boolean);
+}
+
+/**
+ * Computes exact stat bonuses, GP value, and CR impact from equipped humanoid/monster gear.
+ * Respects PF1e bonus stacking (highest armor, shield, deflection, resistance, enhancement per stat).
+ */
+export function evaluateMonsterGear(gearList, approxCr) {
+  const equipped = (gearList || []).filter(g => g && g.equipped !== false);
+  let armorAc1x = 0;
+  let shieldAc1x = 0;
+  let deflectAc1x = 0;
+  let natAc1x = 0;
+  let saveRes1x = 0;
+  let hasHaste = false;
+  let hasMiss20 = false;
+  const abEnh1x = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+  const equippedWeapons = [];
+  let totalGp = 0;
+  let magicItemCount = 0;
+
+  for (const item of equipped) {
+    const gp = computeGearItemPriceGp(item);
+    totalGp += gp;
+    if (item.kind === "weapon") {
+      if (Number(item.enh || 0) > 0 || (item.qualities || []).length > 0) magicItemCount++;
+      equippedWeapons.push(item);
+    } else if (item.kind === "armor") {
+      if (Number(item.enh || 0) > 0) magicItemCount++;
+      armorAc1x = Math.max(armorAc1x, Number(item.acBase || 0) + Number(item.enh || 0));
+    } else if (item.kind === "shield") {
+      if (Number(item.enh || 0) > 0) magicItemCount++;
+      shieldAc1x = Math.max(shieldAc1x, Number(item.acBase || 0) + Number(item.enh || 0));
+    } else if (item.kind === "magic") {
+      magicItemCount++;
+      const t = Number(item.tier || 1);
+      if (item.bonusType === "saveRes") saveRes1x = Math.max(saveRes1x, t);
+      else if (item.bonusType === "deflect") deflectAc1x = Math.max(deflectAc1x, t);
+      else if (item.bonusType === "natAc") natAc1x = Math.max(natAc1x, t);
+      else if (item.bonusType === "armorAc") armorAc1x = Math.max(armorAc1x, t);
+      else if (item.bonusType === "haste") hasHaste = true;
+      else if (item.bonusType === "miss20") hasMiss20 = true;
+      else if (String(item.bonusType || "").startsWith("ab_")) {
+        const abKey = item.bonusType.slice(3);
+        if (abEnh1x[abKey] !== undefined) abEnh1x[abKey] = Math.max(abEnh1x[abKey], t);
+      }
+    }
+  }
+
+  const expectedNpcGp = getExpectedNpcGearGp(approxCr);
+  const wealthRatio = expectedNpcGp > 0 ? (totalGp / expectedNpcGp) : 0;
+
+  let gearCrBonus = 0;
+  if (wealthRatio >= 4.0) gearCrBonus = 1.5;
+  else if (wealthRatio >= 2.2) gearCrBonus = 1.0;
+  else if (wealthRatio >= 1.35) gearCrBonus = 0.5;
+  if (hasHaste) gearCrBonus += 0.5;
+  if (hasMiss20) gearCrBonus += 0.5;
+
+  return {
+    equippedCount: equipped.length,
+    magicItemCount,
+    totalGp: Math.round(totalGp),
+    expectedNpcGp,
+    wealthRatio: Number(wealthRatio.toFixed(2)),
+    armorAc1x,
+    shieldAc1x,
+    deflectAc1x,
+    natAc1x,
+    saveRes1x,
+    abEnh1x,
+    hasHaste,
+    hasMiss20,
+    equippedWeapons,
+    gearCrBonus: Number(gearCrBonus.toFixed(2))
+  };
+}
+
+export const BOSS_ACTION_UPGRADES = [
+  { id: "dual_initiative", name: "Dual Initiative (2 Turns / Round)", crCost: 1.5,
+    summary: "Acts twice each round (at rolled Initiative and again at Initiative -20 / -200 in D200). Solves solo-boss action starvation." },
+  { id: "bloodied_trigger", name: "Bloodied Surge (50% HP Free Action)", crCost: 0.5,
+    summary: "Immediately triggers a signature roar, nova, self-buff, or reposition as a free action upon dropping below 50% HP." },
+  { id: "villain_reaction", name: "Villain / Legendary Reaction (1/Round)", crCost: 0.75,
+    summary: "Once per round after any PC's turn, may take an out-of-turn strike, tactical 15 ft shift, or defensive parry." },
+  { id: "lair_pulse", name: "Lair / Environmental Hazard (Init 20)", crCost: 0.75,
+    summary: "Each round on Initiative 20, the arena triggers a terrain hazard, collapsing ceiling, aura pulse, or arcane trap." },
+  { id: "condition_shrug", name: "Boss Resilience (Shake Off Hard CC 1/Enc)", crCost: 0.5,
+    summary: "Once per encounter as a free action, spends 10% max HP to immediately end Stunned, Paralyzed, Confused, or Dazed." }
+];
+
+// ─── 8. GRANULAR BESTIARY-CALIBRATED CR ENGINE & PARTY BENCHMARKER ──────────
 
 function safeRandomId(len = 8) {
   if (typeof foundry !== "undefined" && foundry?.utils?.randomID) return foundry.utils.randomID(len);
@@ -860,46 +1076,95 @@ function calcSave1x(isGood, hd) {
 }
 
 function findClosestCrByMetric(value, metricKey) {
-  let bestCr = BESTIARY_CR_TABLE[0].cr;
-  let bestDiff = Infinity;
-  for (const row of BESTIARY_CR_TABLE) {
-    const diff = Math.abs(row[metricKey] - value);
-    if (diff < bestDiff) {
-      bestDiff = diff;
-      bestCr = row.cr;
+  const tbl = BESTIARY_CR_TABLE;
+  if (value <= tbl[0][metricKey]) return tbl[0].cr;
+  if (value >= tbl[tbl.length - 1][metricKey]) return tbl[tbl.length - 1].cr;
+  for (let i = 0; i < tbl.length - 1; i++) {
+    const a = tbl[i];
+    const b = tbl[i + 1];
+    if (value >= a[metricKey] && value <= b[metricKey]) {
+      const span = b[metricKey] - a[metricKey];
+      if (span <= 0) return b.cr;
+      const frac = (value - a[metricKey]) / span;
+      return a.cr + frac * (b.cr - a.cr);
     }
+  }
+  let bestCr = tbl[0].cr;
+  let bestDiff = Infinity;
+  for (const row of tbl) {
+    const diff = Math.abs(row[metricKey] - value);
+    if (diff < bestDiff) { bestDiff = diff; bestCr = row.cr; }
   }
   return bestCr;
 }
 
 /**
- * Evaluates a Monster Draft into complete derived PF1e/D200 stats, Bestiary benchmark
- * comparison, Defensive CR, Offensive CR, Ability/Template/Class CR, and Final CR.
+ * Converts a granular draft's stored numeric fields cleanly when the GM explicitly
+ * switches between D200 10x mode and Classic PF1e 1x mode. Never called while typing!
+ */
+export function convertDraftScale(draft, toD200) {
+  const wasD200 = Boolean(draft.isD200);
+  if (wasD200 === Boolean(toD200)) return draft;
+  const factor = toD200 ? 10 : 0.1;
+  const scaleNum = (v, min = -9999) => Math.max(min, Math.round(Number(v || 0) * factor));
+
+  draft.isD200 = Boolean(toD200);
+  draft.granular = true;
+
+  if (draft.abilities) {
+    for (const k of ["str", "dex", "con", "int", "wis", "cha"]) {
+      if (draft.abilities[k] !== null && draft.abilities[k] !== undefined) {
+        draft.abilities[k] = scaleNum(draft.abilities[k], toD200 ? 10 : 1);
+      }
+    }
+  }
+  for (const field of ["naturalAc", "armorAc", "shieldAc", "deflectionAc", "dodgeAc", "bonusHp", "drAmount", "fastHealing", "regeneration"]) {
+    if (draft[field] !== undefined) draft[field] = scaleNum(draft[field], field === "bonusHp" ? -9999 : 0);
+  }
+  if (draft.saveBonus) {
+    for (const sk of ["fort", "ref", "will"]) {
+      draft.saveBonus[sk] = scaleNum(draft.saveBonus[sk]);
+    }
+  }
+  for (const atk of (draft.attacks || [])) {
+    atk.extraAtk = scaleNum(atk.extraAtk);
+    atk.extraDmg = scaleNum(atk.extraDmg);
+  }
+  if (draft.skillRanks) {
+    for (const skId of Object.keys(draft.skillRanks)) {
+      draft.skillRanks[skId] = scaleNum(draft.skillRanks[skId], 0);
+    }
+  }
+  return draft;
+}
+
+/**
+ * Evaluates a Monster Draft bottom-up into EXACT granular D200 / PF1e stats,
+ * itemized CR contributors, Gear CR & Wealth, automated Bench-Press Fault Alerts,
+ * and Bestiary-calibrated Final CR. NEVER rounds user-typed granular numbers!
  */
 export function evaluateMonsterDraft(draft) {
   const isD200 = Boolean(draft.isD200);
   const scale = isD200 ? 10 : 1;
+  const isGranular = draft.granular === true;
+  const toNative = (val) => isGranular ? Number(val || 0) : Number(val || 0) * scale;
 
-  // Resolve templates
   const selectedTemplates = (draft.templates || [])
     .map(tid => MONSTER_TEMPLATES_LIBRARY.find(t => t.id === tid))
     .filter(Boolean);
 
-  // Effective creature type (template can override, e.g. Vampire/Lich/Clockwork)
   let effTypeId = draft.creatureType || "magicalBeast";
   for (const tpl of selectedTemplates) {
     if (tpl.setType && CREATURE_TYPES[tpl.setType]) effTypeId = tpl.setType;
   }
   const typeDef = CREATURE_TYPES[effTypeId] || CREATURE_TYPES.magicalBeast;
 
-  // Effective Size (template can shift size up/down)
   let sizeIdx = Math.max(0, SIZE_ORDER.indexOf(draft.size || "med"));
   for (const tpl of selectedTemplates) {
     if (tpl.sizeDelta) sizeIdx = Math.max(0, Math.min(SIZE_ORDER.length - 1, sizeIdx + tpl.sizeDelta));
   }
   const sizeDef = SIZE_DATA[SIZE_ORDER[sizeIdx]] || SIZE_DATA.med;
 
-  // Special abilities (explicit + template-granted)
   const abilityIdSet = new Set(draft.abilityIds || []);
   for (const tpl of selectedTemplates) {
     for (const abId of (tpl.grantAbilities || [])) abilityIdSet.add(abId);
@@ -908,33 +1173,10 @@ export function evaluateMonsterDraft(draft) {
     .map(id => MONSTER_ABILITIES_LIBRARY.find(a => a.id === id))
     .filter(Boolean);
   const customAbilities = Array.isArray(draft.customAbilities) ? draft.customAbilities : [];
+  const selectedBossUpgrades = (draft.bossUpgrades || [])
+    .map(bid => BOSS_ACTION_UPGRADES.find(b => b.id === bid))
+    .filter(Boolean);
 
-  // Ability scores (1x internal, plus Race & Template adjustments)
-  const abilities1x = {};
-  const abilityMods1x = {};
-  const abilityModsScaled = {};
-  const keys = ["str", "dex", "con", "int", "wis", "cha"];
-
-  for (const k of keys) {
-    if ((k === "con" && typeDef.noCon) || (k === "int" && draft.isMindless)) {
-      abilities1x[k] = null;
-      abilityMods1x[k] = 0;
-      abilityModsScaled[k] = 0;
-      continue;
-    }
-    let val = Number(draft.abilities?.[k] ?? 10);
-    if (draft.specialRace?.mods?.[k]) val += Number(draft.specialRace.mods[k]);
-    if (draft.specialRace?.hasFlexPlus2 && draft.specialRace.flexAbility === k) val += 2;
-    for (const tpl of selectedTemplates) {
-      if (tpl.abMods?.[k]) val += Number(tpl.abMods[k]);
-    }
-    val = Math.max(1, val);
-    abilities1x[k] = val;
-    abilityMods1x[k] = Math.floor((val - 10) / 2);
-    abilityModsScaled[k] = isD200 ? Math.floor((val * 10 - 100) / 2) : abilityMods1x[k];
-  }
-
-  // Hit Dice: Racial HD + Class Levels
   const classEntries = (draft.classLevels || []).filter(c => Number(c.levels || 0) > 0);
   const totalClassHd = classEntries.reduce((a, c) => a + Number(c.levels || 0), 0);
   const replacesRacialHd = Boolean(
@@ -946,177 +1188,259 @@ export function evaluateMonsterDraft(draft) {
   const racialHd = replacesRacialHd ? 0 : Math.max(1, Number(draft.racialHd || 1));
   const totalHd = Math.max(1, racialHd + totalClassHd);
 
-  // HP Calculation (PF1e average die = (hd + 1) / 2, or max for L1 classed humanoids)
-  const hpMod1x = typeDef.usesChaForHp ? abilityMods1x.cha : typeDef.noCon ? 0 : abilityMods1x.con;
-  const racialAvgPerHd = (typeDef.hd + 1) / 2;
-  let racialHp1x = Math.floor(racialHd * racialAvgPerHd) + (racialHd * hpMod1x);
-  if (typeDef.constructBonusHp) racialHp1x += (sizeDef.constructHp || 0);
-  if (racialHd > 0) racialHp1x = Math.max(racialHd, racialHp1x);
+  const prelimGear = evaluateMonsterGear(draft.gear || [], Math.max(1, totalHd - (replacesRacialHd ? 1 : 0)));
 
-  let classHp1x = 0;
+  // Exact Granular Ability Scores
+  const abilitiesNative = {};
+  const abilities1x = {};
+  const abilityModsNative = {};
+  const abilityMods1x = {};
+  const keys = ["str", "dex", "con", "int", "wis", "cha"];
+
+  for (const k of keys) {
+    if ((k === "con" && typeDef.noCon) || (k === "int" && draft.isMindless)) {
+      abilitiesNative[k] = null;
+      abilities1x[k] = null;
+      abilityModsNative[k] = 0;
+      abilityMods1x[k] = 0;
+      continue;
+    }
+    let valNat = toNative(draft.abilities?.[k] ?? (isGranular ? (isD200 ? 100 : 10) : 10));
+    if (draft.specialRace?.mods?.[k]) valNat += Number(draft.specialRace.mods[k]) * scale;
+    if (draft.specialRace?.hasFlexPlus2 && draft.specialRace.flexAbility === k) valNat += 2 * scale;
+    for (const tpl of selectedTemplates) {
+      if (tpl.abMods?.[k]) valNat += Number(tpl.abMods[k]) * scale;
+    }
+    if (prelimGear.abEnh1x[k]) valNat += prelimGear.abEnh1x[k] * scale;
+    valNat = Math.max(1, valNat);
+
+    abilitiesNative[k] = valNat;
+    abilities1x[k] = valNat / scale;
+    abilityModsNative[k] = isD200 ? Math.floor((valNat - 100) / 2) : Math.floor((valNat - 10) / 2);
+    abilityMods1x[k] = abilityModsNative[k] / scale;
+  }
+
+  // Exact HP Calculation
+  const hpModNative = typeDef.usesChaForHp ? abilityModsNative.cha : typeDef.noCon ? 0 : abilityModsNative.con;
+  const racialAvgPerHd = (typeDef.hd + 1) / 2;
+  let racialHpNative = Math.floor(racialHd * racialAvgPerHd * scale) + (racialHd * hpModNative);
+  if (typeDef.constructBonusHp) racialHpNative += (sizeDef.constructHp || 0) * scale;
+  if (racialHd > 0) racialHpNative = Math.max(racialHd * scale, racialHpNative);
+
+  let classHpNative = 0;
   let classBab1x = 0;
   let classFort1x = 0;
   let classRef1x = 0;
   let classWill1x = 0;
-  let classSkillPts = 0;
+  let classSkillPts1x = 0;
   let firstClassTaken = false;
   for (const ce of classEntries) {
     const lvls = Number(ce.levels || 0);
     const chd = Number(ce.hd || 8);
     if (replacesRacialHd && !firstClassTaken && lvls >= 1) {
-      // Heroic first level max HP
-      classHp1x += chd + Math.floor((lvls - 1) * ((chd + 1) / 2)) + (lvls * hpMod1x);
+      classHpNative += (chd * scale) + Math.floor((lvls - 1) * ((chd + 1) / 2) * scale) + (lvls * hpModNative);
       firstClassTaken = true;
     } else {
-      classHp1x += Math.floor(lvls * ((chd + 1) / 2)) + (lvls * hpMod1x);
+      classHpNative += Math.floor(lvls * ((chd + 1) / 2) * scale) + (lvls * hpModNative);
     }
     classBab1x += calcBab1x(ce.bab || "med", lvls);
     classFort1x += calcSave1x(Boolean(ce.goodSaves?.fort), lvls);
     classRef1x += calcSave1x(Boolean(ce.goodSaves?.ref), lvls);
     classWill1x += calcSave1x(Boolean(ce.goodSaves?.will), lvls);
-    const intForSk = abilities1x.int === null ? 0 : abilityMods1x.int;
-    classSkillPts += lvls * Math.max(1, Number(ce.skillsPerLevel ?? 2) + intForSk);
+    const intModForSk = abilities1x.int === null ? 0 : Math.floor(abilityMods1x.int);
+    classSkillPts1x += lvls * Math.max(1, Number(ce.skillsPerLevel ?? 2) + intModForSk);
   }
 
-  const bonusHp1x = Number(draft.bonusHp || 0);
-  const totalHp1x = Math.max(1, Math.round(racialHp1x + classHp1x + bonusHp1x));
+  const bonusHpNative = toNative(draft.bonusHp || 0);
+  const totalHpNative = Math.max(1, Math.round(racialHpNative + classHpNative + bonusHpNative));
+  const totalHp1x = totalHpNative / scale;
 
-  // BAB & Saves
+  // Exact BAB & Saves
   const racialBab1x = calcBab1x(typeDef.bab, racialHd);
   const bab1x = racialBab1x + classBab1x;
+  const babNative = bab1x * scale;
 
-  const fortBase1x = calcSave1x(typeDef.goodSaves.fort, racialHd) + classFort1x;
-  const refBase1x = calcSave1x(typeDef.goodSaves.ref, racialHd) + classRef1x;
-  const willBase1x = calcSave1x(typeDef.goodSaves.will, racialHd) + classWill1x;
+  const fortBaseNative = (calcSave1x(typeDef.goodSaves.fort, racialHd) + classFort1x) * scale;
+  const refBaseNative = (calcSave1x(typeDef.goodSaves.ref, racialHd) + classRef1x) * scale;
+  const willBaseNative = (calcSave1x(typeDef.goodSaves.will, racialHd) + classWill1x) * scale;
 
-  const fortMod1x = typeDef.usesChaForHp ? abilityMods1x.cha : typeDef.noCon ? 0 : abilityMods1x.con;
-  const fort1x = fortBase1x + fortMod1x + Number(draft.saveBonus?.fort || 0);
-  const ref1x = refBase1x + abilityMods1x.dex + Number(draft.saveBonus?.ref || 0);
-  const will1x = willBase1x + abilityMods1x.wis + Number(draft.saveBonus?.will || 0);
+  const fortModNative = typeDef.usesChaForHp ? abilityModsNative.cha : typeDef.noCon ? 0 : abilityModsNative.con;
+  const gearSaveResNative = prelimGear.saveRes1x * scale;
+  const fortNative = Math.round(fortBaseNative + fortModNative + toNative(draft.saveBonus?.fort || 0) + gearSaveResNative);
+  const refNative = Math.round(refBaseNative + abilityModsNative.dex + toNative(draft.saveBonus?.ref || 0) + gearSaveResNative);
+  const willNative = Math.round(willBaseNative + abilityModsNative.wis + toNative(draft.saveBonus?.will || 0) + gearSaveResNative);
 
-  // AC Calculation
-  let natAc1x = Number(draft.naturalAc || 0);
-  for (const tpl of selectedTemplates) natAc1x += Number(tpl.natAcMod || 0);
-  let abAcBonus1x = 0;
-  for (const ab of selectedAbilities) abAcBonus1x += Number(ab.acBonus || 0);
-  const armorAc1x = Number(draft.armorAc || 0);
-  const shieldAc1x = Number(draft.shieldAc || 0);
-  const dodgeAc1x = Number(draft.dodgeAc || 0);
+  // Exact AC Calculation (NO rounding!)
+  let natAcNative = toNative(draft.naturalAc || 0) + (prelimGear.natAc1x * scale);
+  for (const tpl of selectedTemplates) natAcNative += Number(tpl.natAcMod || 0) * scale;
+  let abAcNative = 0;
+  for (const ab of selectedAbilities) abAcNative += Number(ab.acBonus || 0) * scale;
+
+  const armorAcNative = Math.max(toNative(draft.armorAc || 0), prelimGear.armorAc1x * scale);
+  const shieldAcNative = Math.max(toNative(draft.shieldAc || 0), prelimGear.shieldAc1x * scale);
+  const dodgeAcNative = toNative(draft.dodgeAc || 0) + (prelimGear.hasHaste ? 1 * scale : 0);
   const isIncorporeal = abilityIdSet.has("incorporeal");
-  const deflectAc1x = Number(draft.deflectionAc || 0) + (isIncorporeal ? Math.max(1, abilityMods1x.cha) : 0);
+  const deflectAcNative = Math.max(toNative(draft.deflectionAc || 0), prelimGear.deflectAc1x * scale)
+    + (isIncorporeal ? Math.max(scale, abilityModsNative.cha) : 0);
 
-  const ac1x = 10 + abilityMods1x.dex + sizeDef.acMod + natAc1x + armorAc1x + shieldAc1x + deflectAc1x + dodgeAc1x + abAcBonus1x;
-  const touchAc1x = 10 + abilityMods1x.dex + sizeDef.acMod + deflectAc1x + dodgeAc1x;
-  const ffAc1x = ac1x - Math.max(0, abilityMods1x.dex) - dodgeAc1x;
+  const acBase = isD200 ? 100 : 10;
+  const sizeAcNative = sizeDef.acMod * scale;
+  const acNative = Math.round(acBase + abilityModsNative.dex + sizeAcNative + natAcNative + armorAcNative + shieldAcNative + deflectAcNative + dodgeAcNative + abAcNative);
+  const touchAcNative = Math.round(acBase + abilityModsNative.dex + sizeAcNative + deflectAcNative + dodgeAcNative);
+  const ffAcNative = Math.round(acNative - Math.max(0, abilityModsNative.dex) - dodgeAcNative);
 
-  // CMB / CMD
-  const cmb1x = bab1x + abilityMods1x.str + sizeDef.cmbMod;
-  const cmd1x = 10 + bab1x + abilityMods1x.str + abilityMods1x.dex + sizeDef.cmbMod + deflectAc1x + dodgeAc1x;
+  const ac1x = 10 + ((acNative - acBase) / scale);
+  const touchAc1x = 10 + ((touchAcNative - acBase) / scale);
 
-  // Defenses aggregation (DR, Fast Healing, Regen, SR)
-  let drVal1x = Number(draft.drAmount || 0);
-  let fastHeal1x = Number(draft.fastHealing || 0);
-  let regen1x = Number(draft.regeneration || 0);
+  // Exact CMB / CMD
+  const cmbNative = Math.round(babNative + abilityModsNative.str + (sizeDef.cmbMod * scale));
+  const cmdNative = Math.round(acBase + babNative + abilityModsNative.str + abilityModsNative.dex + (sizeDef.cmbMod * scale) + deflectAcNative + dodgeAcNative);
+
+  // Exact Granular Defenses (NEVER rounded!)
+  let drNative = toNative(draft.drAmount || 0);
+  let fastHealNative = toNative(draft.fastHealing || 0);
+  let regenNative = toNative(draft.regeneration || 0);
   let hasSr = Boolean(draft.srEnabled);
   for (const ab of selectedAbilities) {
-    if (ab.drBonus) drVal1x = Math.max(drVal1x, ab.drBonus);
-    if (ab.fastHealing) fastHeal1x = Math.max(fastHeal1x, ab.fastHealing);
-    if (ab.regen) regen1x = Math.max(regen1x, ab.regen);
+    if (ab.drBonus) drNative = Math.max(drNative, ab.drBonus * scale);
+    if (ab.fastHealing) fastHealNative = Math.max(fastHealNative, ab.fastHealing * scale);
+    if (ab.regen) regenNative = Math.max(regenNative, ab.regen * scale);
     if (ab.grantsSr) hasSr = true;
   }
 
-  // Attacks & Full-Attack Average DPR (1x)
-  // Accounts for realistic PF1e multi-attack hit/mobility probability so Bestiary monsters match Paizo's CR Table!
-  const attacks = Array.isArray(draft.attacks) ? draft.attacks : [];
-  const hasMultiattack = Boolean(draft.hasMultiattack);
-  let highestAtk1x = bab1x + abilityMods1x.str + sizeDef.acMod;
-  let totalDpr1x = 0;
-  const totalStrikeCount = attacks.reduce((acc, a) => acc + Math.max(1, Number(a.count || 1)), 0);
+  // Combine Natural/Custom Attacks + Equipped Humanoid Weapons from Gear
+  const manualAttacks = Array.isArray(draft.attacks) ? draft.attacks : [];
+  const gearWeaponAttacks = prelimGear.equippedWeapons.map(w => {
+    const qDice = (w.qualities || []).map(qid => WEAPON_ENCHANT_QUALITIES.find(x => x.id === qid)?.bonusDice).filter(Boolean).join(" + ");
+    const hasSpeed = (w.qualities || []).includes("speed");
+    const iteratives = 1 + Math.max(0, Math.min(3, Math.floor((bab1x - 1) / 5))) + (hasSpeed || prelimGear.hasHaste ? 1 : 0);
+    return {
+      id: `gear_${w.uid || w.id}`,
+      name: `${Number(w.enh || 0) > 0 ? `+${w.enh} ` : ""}${w.name}`,
+      customDie: w.die || "1d8",
+      medDie: w.die || "1d8",
+      count: iteratives,
+      primary: true,
+      isWeapon: true,
+      isRanged: Boolean(w.isRanged),
+      isTouch: false,
+      strMult: w.strMult ?? (w.isRanged ? 0 : 1.0),
+      enh: Number(w.enh || 0),
+      extraAtk: 0,
+      extraDmg: 0,
+      bonusDice: qDice,
+      fromGear: true,
+      img: w.img
+    };
+  });
 
-  const resolvedAttacks = attacks.map(atk => {
+  const combinedAttacks = [...gearWeaponAttacks, ...manualAttacks];
+  const hasMultiattack = Boolean(draft.hasMultiattack);
+  let highestAtkNative = babNative + abilityModsNative.str + sizeAcNative;
+  let totalDprNative = 0;
+  const totalStrikeCount = combinedAttacks.reduce((acc, a) => acc + Math.max(1, Number(a.count || 1)), 0);
+
+  const resolvedAttacks = combinedAttacks.map(atk => {
     const count = Math.max(1, Number(atk.count || 1));
     const isPrimary = atk.primary !== false;
     const isRanged = Boolean(atk.isRanged);
     const isTouch = Boolean(atk.isTouch);
-    const statMod = (isRanged || isTouch) ? abilityMods1x.dex : abilityMods1x.str;
-    const secPenalty = isPrimary ? 0 : (hasMultiattack ? -2 : -5);
-    const enh = Number(atk.enh || 0);
-    const atkBonus1x = bab1x + statMod + sizeDef.acMod + secPenalty + enh + Number(atk.extraAtk || 0);
-    if (atkBonus1x > highestAtk1x) highestAtk1x = atkBonus1x;
+    const statModNative = (isRanged || isTouch) ? abilityModsNative.dex : abilityModsNative.str;
+    const secPenaltyNative = isPrimary ? 0 : (hasMultiattack ? -2 * scale : -5 * scale);
+    const enhNative = Number(atk.enh || 0) * scale;
+    const extraAtkNat = atk.fromGear ? 0 : toNative(atk.extraAtk || 0);
+    const extraDmgNat = atk.fromGear ? 0 : toNative(atk.extraDmg || 0);
+
+    const atkBonusNative = Math.round(babNative + statModNative + sizeAcNative + secPenaltyNative + enhNative + extraAtkNat + (prelimGear.hasHaste ? 1 * scale : 0));
+    if (atkBonusNative > highestAtkNative) highestAtkNative = atkBonusNative;
 
     const dieFormula = atk.customDie?.trim() || scaleNaturalDieBySize(atk.medDie || "1d6", sizeDef.id);
-    const strMult = atk.isRanged || atk.isTouch ? 0 : (isPrimary ? Number(atk.strMult ?? (attacks.length === 1 && count === 1 ? 1.5 : 1.0)) : 0.5);
-    const flatDmg1x = Math.floor(abilityMods1x.str * strMult) + enh + Number(atk.extraDmg || 0);
-    const bonusDiceAvg = averageDiceFormula(atk.bonusDice || "");
-    const singleAvg = Math.max(1, averageDiceFormula(dieFormula) + flatDmg1x + bonusDiceAvg);
+    const strMult = (isRanged && !atk.strMult) || isTouch
+      ? 0
+      : (isPrimary ? Number(atk.strMult ?? (combinedAttacks.length === 1 && count === 1 ? 1.5 : 1.0)) : 0.5);
+    const flatDmgNative = Math.floor(abilityModsNative.str * strMult) + enhNative + extraDmgNat;
+    const dieAvgNative = averageDiceFormula(dieFormula) * scale;
+    const bonusDiceAvgNative = averageDiceFormula(atk.bonusDice || "") * scale;
+    const singleAvgNative = Math.max(scale, dieAvgNative + flatDmgNative + bonusDiceAvgNative);
 
-    // Multi-attack routines require full-round actions & secondary attacks suffer -5/-2 to hit
-    const hitWeight = isPrimary ? (totalStrikeCount > 1 ? 0.78 : 0.92) : (hasMultiattack ? 0.62 : 0.50);
-    totalDpr1x += count * singleAvg * hitWeight;
+    const hitWeight = atk.isWeapon && count > 1
+      ? 0.72
+      : (isPrimary ? (totalStrikeCount > 1 ? 0.78 : 0.92) : (hasMultiattack ? 0.62 : 0.50));
+    totalDprNative += count * singleAvgNative * hitWeight;
 
     return {
       ...atk,
       dieFormula,
-      atkBonus1x,
-      flatDmg1x,
-      singleAvg
+      atkBonusNative,
+      atkBonus1x: atkBonusNative / scale,
+      flatDmgNative,
+      flatDmg1x: flatDmgNative / scale,
+      singleAvgNative
     };
   });
 
-  // Ability DPR & CR contributions (avoid double-counting abilities already modeled in HP or DPR!)
+  // Ability DPR & CR contributions
   let abilityCrSum = 0;
-  let abilityBonusDpr1x = 0;
+  let abilityBonusDprNative = 0;
   let abilityDprMult = 1.0;
+  const abilityCrItems = [];
 
   for (const ab of selectedAbilities) {
     const alreadyInStatModel = Boolean(ab.bonusDprFlat || ab.bonusDprPerHd || ab.drBonus || ab.fastHealing || ab.regen || ab.grantsSr || ab.acBonus);
-    const crWeight = alreadyInStatModel ? 0.30 : 1.0;
-    abilityCrSum += Number(ab.crCost || 0) * crWeight;
-    if (ab.bonusDprFlat) abilityBonusDpr1x += Number(ab.bonusDprFlat) * 0.55;
-    if (ab.bonusDprPerHd) abilityBonusDpr1x += Number(ab.bonusDprPerHd) * totalHd * 0.25;
+    const effCr = Number((Number(ab.crCost || 0) * (alreadyInStatModel ? 0.30 : 1.0)).toFixed(2));
+    abilityCrSum += effCr;
+    abilityCrItems.push({ name: ab.name, crDelta: effCr, rawCost: ab.crCost, source: ab.source, is3pp: Boolean(ab.is3pp) });
+    if (ab.bonusDprFlat) abilityBonusDprNative += Number(ab.bonusDprFlat) * 0.55 * scale;
+    if (ab.bonusDprPerHd) abilityBonusDprNative += Number(ab.bonusDprPerHd) * totalHd * 0.25 * scale;
     if (ab.bonusDprMult) abilityDprMult += Number(ab.bonusDprMult);
   }
   for (const cab of customAbilities) {
-    abilityCrSum += Number(cab.crCost || 0);
+    const cVal = Number(cab.crCost || 0);
+    abilityCrSum += cVal;
+    abilityCrItems.push({ name: cab.name || "Custom Ability", crDelta: cVal, rawCost: cVal, source: "Custom", is3pp: false });
   }
 
-  // Spellcasting / SLA offensive boost
+  // Improved Spellcasting CR (by Highest Spell Level + CL)
+  let spellcastingCrBonus = 0;
   const casterLvl = Number(draft.spellcasting?.cl || 0);
+  const highestSpellLvl = Number(draft.spellcasting?.highestSpellLevel ?? Math.min(9, Math.ceil(casterLvl / 2)));
   if (draft.spellcasting?.enabled && casterLvl > 0) {
-    abilityBonusDpr1x += casterLvl * 2.0;
+    abilityBonusDprNative += (highestSpellLvl * 3.5 + casterLvl * 0.8) * scale;
+    spellcastingCrBonus = Number(Math.min(3.5, Math.max(0.25, highestSpellLvl * 0.28)).toFixed(2));
   }
 
-  const effectiveDpr1x = Math.max(1, Math.round((totalDpr1x * abilityDprMult) + abilityBonusDpr1x));
+  const bossActionCrSum = selectedBossUpgrades.reduce((a, b) => a + Number(b.crCost || 0), 0);
 
-  // Primary Save DC (10 + 1/2 HD + highest of Con/Cha/Int/Wis)
-  const dcStat1x = Math.max(
-    abilityMods1x.con,
-    abilityMods1x.cha,
-    abilityMods1x.wis,
-    abilityMods1x.int
-  );
-  const primaryDc1x = 10 + Math.floor(totalHd / 2) + Math.max(0, dcStat1x);
+  const effectiveDprNative = Math.max(scale, Math.round((totalDprNative * abilityDprMult) + abilityBonusDprNative));
+  const effectiveDpr1x = effectiveDprNative / scale;
 
-  // Effective HP (defensive abilities extend survivability across ~2-3 rounds)
+  const dcStatNative = Math.max(abilityModsNative.con, abilityModsNative.cha, abilityModsNative.wis, abilityModsNative.int);
+  const primaryDcNative = Math.round(acBase + (Math.floor(totalHd / 2) * scale) + Math.max(0, dcStatNative));
+  const primaryDc1x = 10 + ((primaryDcNative - acBase) / scale);
+
   let effHp1x = totalHp1x;
-  effHp1x += (fastHeal1x * 2.0) + (regen1x * 2.2);
-  if (drVal1x > 0) effHp1x += drVal1x * 1.4;
+  effHp1x += ((fastHealNative / scale) * 2.0) + ((regenNative / scale) * 2.2);
+  if (drNative > 0) effHp1x += (drNative / scale) * 1.4;
   if (isIncorporeal) effHp1x *= 1.25;
   if (hasSr) effHp1x *= 1.08;
+  if (prelimGear.hasMiss20) effHp1x *= 1.15;
 
-  // ── Statistical CR (Paizo Bestiary Appendix 1 Regression) ──
+  // Statistical CR (Paizo Bestiary Appendix 1 Smooth Regression)
   const crFromHp = findClosestCrByMetric(effHp1x, "hp");
   const crFromAc = findClosestCrByMetric(ac1x, "ac");
-  const avgBestSave1x = Math.max(fort1x, ref1x, will1x);
-  const crFromSave = findClosestCrByMetric(avgBestSave1x, "goodSave");
+  const bestSave1x = Math.max(fortNative, refNative, willNative) / scale;
+  const worstSave1x = Math.min(fortNative, refNative, willNative) / scale;
+  const crFromBestSave = findClosestCrByMetric(bestSave1x, "goodSave");
+  const crFromWorstSave = findClosestCrByMetric(worstSave1x, "poorSave");
+  const crFromSave = (crFromBestSave * 0.65) + (crFromWorstSave * 0.35);
   const defensiveCr = (crFromHp * 0.55) + (crFromAc * 0.30) + (crFromSave * 0.15);
 
+  const highestAtk1x = highestAtkNative / scale;
   const crFromAtk = findClosestCrByMetric(highestAtk1x, "highAtk");
   const crFromDpr = findClosestCrByMetric(effectiveDpr1x, "highDmg");
   const crFromDc = findClosestCrByMetric(primaryDc1x, "primaryDc");
   const offensiveCr = (crFromDpr * 0.50) + (crFromAtk * 0.35) + (crFromDc * 0.15);
 
-  // Template CR adjustment (avoid double-counting abilities already granted by templates)
   let templateCrSum = 0;
   let templateGrantedAbilityCr = 0;
   for (const tpl of selectedTemplates) {
@@ -1130,7 +1454,6 @@ export function evaluateMonsterDraft(draft) {
   }
   const netAbilityCr = Math.max(-1, abilityCrSum - templateGrantedAbilityCr);
 
-  // Class Levels CR & Special Race RP CR
   const baseStatCr = (defensiveCr + offensiveCr) / 2;
   const classCrInfo = calculateClassLevelsCr(
     Math.max(0.5, baseStatCr - totalClassHd * 0.5),
@@ -1143,13 +1466,15 @@ export function evaluateMonsterDraft(draft) {
     ? calcSpecialRaceRpCrBonus(draft.specialRace.rp || 10, totalHd)
     : 0;
 
+  const approxPreGearCr = classCrInfo.isAbsoluteCr ? classCrInfo.crDelta : baseStatCr;
+  const gearEval = evaluateMonsterGear(draft.gear || [], Math.max(0.5, approxPreGearCr));
+
   let rawFinalCr;
   if (classCrInfo.isAbsoluteCr) {
-    // 1-HD Humanoid with class levels: blend official class CR (75%) with actual combat stats (25%)
-    const ruleCr = classCrInfo.crDelta + templateCrSum + raceRpCr + (netAbilityCr * 0.5);
-    rawFinalCr = (ruleCr * 0.75) + (baseStatCr * 0.25);
+    const ruleCr = classCrInfo.crDelta + templateCrSum + raceRpCr + (netAbilityCr * 0.50) + gearEval.gearCrBonus + (spellcastingCrBonus * 0.4) + bossActionCrSum;
+    rawFinalCr = (ruleCr * 0.72) + (baseStatCr * 0.28);
   } else {
-    rawFinalCr = baseStatCr + (netAbilityCr * 0.50) + raceRpCr;
+    rawFinalCr = baseStatCr + (netAbilityCr * 0.50) + raceRpCr + gearEval.gearCrBonus + (spellcastingCrBonus * 0.5) + bossActionCrSum;
     if (totalClassHd > 0) {
       const nonStatClassAdjust = Math.max(0, classCrInfo.crDelta - (totalClassHd * 0.75));
       rawFinalCr += nonStatClassAdjust * 0.4;
@@ -1157,54 +1482,123 @@ export function evaluateMonsterDraft(draft) {
   }
 
   const computedCrRow = snapToOfficialCr(rawFinalCr);
-  const targetCrRow = getCrBenchmark(draft.targetCr ?? computedCrRow.cr);
 
-  // Skill points & feat count
-  const intModForSkills = abilities1x.int === null ? 0 : abilityMods1x.int;
-  const racialSkillPts = abilities1x.int === null ? 0 : racialHd * Math.max(1, typeDef.skillsPerHd + intModForSkills);
-  const totalSkillPoints1x = racialSkillPts + classSkillPts;
+  // Itemized CR Contributors
+  const crContributors = [
+    { label: "Defense Chassis (HP, AC, Saves, DR/Regen)", value: `Def CR ${defensiveCr.toFixed(1)}`, detail: `HP ${totalHpNative} (CR ${crFromHp.toFixed(1)}), AC ${acNative} (CR ${crFromAc.toFixed(1)}), Saves (CR ${crFromSave.toFixed(1)})` },
+    { label: "Offense Chassis (Atk, DPR, Save DC)", value: `Off CR ${offensiveCr.toFixed(1)}`, detail: `Atk +${highestAtkNative} (CR ${crFromAtk.toFixed(1)}), DPR ${effectiveDprNative} (CR ${crFromDpr.toFixed(1)}), DC ${primaryDcNative} (CR ${crFromDc.toFixed(1)})` }
+  ];
+  if (totalClassHd > 0) {
+    crContributors.push({
+      label: replacesRacialHd ? "Class Levels (1-HD Humanoid Rule)" : "Class Levels (Monster Advancement)",
+      value: classCrInfo.isAbsoluteCr ? `Base CR ${formatCrLabel(classCrInfo.crDelta)}` : `+${classCrInfo.crDelta.toFixed(1)} CR`,
+      detail: `${classCrInfo.keyLevels} Key · ${classCrInfo.nonKeyLevels} Non-Key · ${classCrInfo.npcLevels} NPC`
+    });
+  }
+  if (gearEval.equippedCount > 0) {
+    crContributors.push({
+      label: "Equipped Weapons, Armor & Magic Gear",
+      value: gearEval.gearCrBonus > 0 ? `+${gearEval.gearCrBonus.toFixed(1)} CR` : "+0.0 CR (Standard)",
+      detail: `${gearEval.totalGp.toLocaleString()} GP (${gearEval.wealthRatio}× expected ${gearEval.expectedNpcGp.toLocaleString()} GP NPC WBL)`
+    });
+  }
+  if (Math.abs(netAbilityCr) > 0.01) {
+    crContributors.push({
+      label: `Monster Abilities (${selectedAbilities.length + customAbilities.length})`,
+      value: `${netAbilityCr >= 0 ? "+" : ""}${(netAbilityCr * 0.5).toFixed(2)} CR`,
+      detail: abilityCrItems.slice(0, 5).map(a => `${a.name} (${a.crDelta >= 0 ? "+" : ""}${a.crDelta})`).join(", ") + (abilityCrItems.length > 5 ? ` +${abilityCrItems.length - 5} more` : "")
+    });
+  }
+  if (templateCrSum !== 0) {
+    crContributors.push({
+      label: `Templates (${selectedTemplates.length})`,
+      value: `${templateCrSum >= 0 ? "+" : ""}${templateCrSum} CR`,
+      detail: selectedTemplates.map(t => t.name).join(", ")
+    });
+  }
+  if (raceRpCr > 0) {
+    crContributors.push({
+      label: `Special Race (${draft.specialRace?.name || "Custom"})`,
+      value: `+${raceRpCr} CR`,
+      detail: `${draft.specialRace?.rp || 10} Race Points (ARG scaling)`
+    });
+  }
+  if (spellcastingCrBonus > 0) {
+    crContributors.push({
+      label: `Spellcasting / SLAs (CL ${casterLvl}, Max SL ${highestSpellLvl})`,
+      value: `+${(spellcastingCrBonus * 0.5).toFixed(2)} CR`,
+      detail: "Boosts offensive versatility & area control"
+    });
+  }
+  if (bossActionCrSum > 0) {
+    crContributors.push({
+      label: `Boss / Action Economy (${selectedBossUpgrades.length})`,
+      value: `+${bossActionCrSum.toFixed(2)} CR`,
+      detail: selectedBossUpgrades.map(b => b.name).join(", ")
+    });
+  }
+
+  // Automated Bench-Press Fault Alerts
+  const auditWarnings = [];
+  const crSkew = offensiveCr - defensiveCr;
+  if (crSkew >= 2.5) {
+    auditWarnings.push({ level: "warn", title: "Glass Cannon Skew", text: `Offense (CR ${offensiveCr.toFixed(1)}) is ${crSkew.toFixed(1)} higher than Defense (CR ${defensiveCr.toFixed(1)}). Risk of one-shotting a PC or dying before acting.` });
+  } else if (crSkew <= -2.5) {
+    auditWarnings.push({ level: "warn", title: "Tank / Slog Skew", text: `Defense (CR ${defensiveCr.toFixed(1)}) is ${Math.abs(crSkew).toFixed(1)} higher than Offense (CR ${offensiveCr.toFixed(1)}). Combat may drag without threatening PCs.` });
+  }
+  if (computedCrRow.cr >= 5 && touchAc1x <= 10) {
+    auditWarnings.push({ level: "info", title: "Low Touch AC Vulnerability", text: `Touch AC is ${touchAcNative} — ray casters, gunslingers, and touch spells will hit almost automatically.` });
+  }
+  if (computedCrRow.cr >= 4 && worstSave1x < Math.max(0, computedCrRow.poorSave - 3)) {
+    auditWarnings.push({ level: "info", title: "Weak Saving Throw Gap", text: `Lowest save (+${Math.min(fortNative, refNative, willNative)}) is well below CR ${computedCrRow.label} poor-save average (+${computedCrRow.poorSave * scale}).` });
+  }
+  if (computedCrRow.cr >= 7 && selectedBossUpgrades.length === 0 && !abilityIdSet.has("pounce") && !abilityIdSet.has("dsp_schism")) {
+    auditWarnings.push({ level: "info", title: "Solo Boss Action Economy Note", text: `At CR ${computedCrRow.label}, a solo monster with 1 turn/round can get overwhelmed by 4+ PCs. Pair with minions or add a Boss Action upgrade in Step 5.` });
+  }
+  if (gearEval.wealthRatio >= 2.5 && gearEval.totalGp >= 2000) {
+    auditWarnings.push({ level: "warn", title: "Loot Inflation Alert", text: `Equipped gear (${gearEval.totalGp.toLocaleString()} GP) is ${gearEval.wealthRatio}× expected CR ${computedCrRow.label} NPC wealth (${gearEval.expectedNpcGp.toLocaleString()} GP).` });
+  }
+
+  const intModForSkills = abilities1x.int === null ? 0 : Math.floor(abilityMods1x.int);
+  const racialSkillPts1x = abilities1x.int === null ? 0 : racialHd * Math.max(1, typeDef.skillsPerHd + intModForSkills);
+  const totalSkillPoints1x = racialSkillPts1x + classSkillPts1x;
   const totalFeatsExpected = abilities1x.int === null ? 0 : (1 + Math.floor((totalHd - 1) / 2));
 
-  // SR formula
-  const srValue1x = hasSr ? (Number(draft.srOverride || 0) || Math.max(11, Math.round(computedCrRow.cr) + 11)) : 0;
-
-  // Knowledge check DC (matches monster-knowledge.mjs: base 10 + CR, 10x in D200)
+  const srValue = hasSr ? (Number(draft.srOverride || 0) || Math.max(11, Math.round(computedCrRow.cr) + 11)) : 0;
   const knowledgeDc1x = (draft.rarity === "rare" ? 15 : draft.rarity === "common" ? 5 : 10) + Math.max(1, Math.round(computedCrRow.cr));
 
-  // Scaled (D200 or 1x) display values
   const scaled = {
-    hp: totalHp1x * scale,
-    ac: isD200 ? (100 + (ac1x - 10) * 10) : ac1x,
-    touchAc: isD200 ? (100 + (touchAc1x - 10) * 10) : touchAc1x,
-    ffAc: isD200 ? (100 + (ffAc1x - 10) * 10) : ffAc1x,
-    bab: bab1x * scale,
-    cmb: cmb1x * scale,
-    cmd: isD200 ? (100 + (cmd1x - 10) * 10) : cmd1x,
-    fort: fort1x * scale,
-    ref: ref1x * scale,
-    will: will1x * scale,
-    highAtk: highestAtk1x * scale,
-    dpr: effectiveDpr1x * scale,
-    primaryDc: isD200 ? (100 + (primaryDc1x - 10) * 10) : primaryDc1x,
-    dr: drVal1x * scale,
-    fastHealing: fastHeal1x * scale,
-    regen: regen1x * scale,
-    sr: srValue1x,
+    hp: totalHpNative,
+    ac: acNative,
+    touchAc: touchAcNative,
+    ffAc: ffAcNative,
+    bab: babNative,
+    cmb: cmbNative,
+    cmd: cmdNative,
+    fort: fortNative,
+    ref: refNative,
+    will: willNative,
+    highAtk: highestAtkNative,
+    dpr: effectiveDprNative,
+    primaryDc: primaryDcNative,
+    dr: drNative,
+    fastHealing: fastHealNative,
+    regen: regenNative,
+    sr: srValue,
     knowledgeDc: isD200 ? (knowledgeDc1x * 10) : knowledgeDc1x,
     skillPoints: totalSkillPoints1x * scale
   };
 
-  // Benchmark targets (scaled to D200 or 1x for UI comparison)
   const bench = {
-    hp: targetCrRow.hp * scale,
-    ac: isD200 ? (100 + (targetCrRow.ac - 10) * 10) : targetCrRow.ac,
-    highAtk: targetCrRow.highAtk * scale,
-    lowAtk: targetCrRow.lowAtk * scale,
-    highDmg: targetCrRow.highDmg * scale,
-    lowDmg: targetCrRow.lowDmg * scale,
-    primaryDc: isD200 ? (100 + (targetCrRow.primaryDc - 10) * 10) : targetCrRow.primaryDc,
-    goodSave: targetCrRow.goodSave * scale,
-    poorSave: targetCrRow.poorSave * scale
+    hp: computedCrRow.hp * scale,
+    ac: isD200 ? (100 + (computedCrRow.ac - 10) * 10) : computedCrRow.ac,
+    highAtk: computedCrRow.highAtk * scale,
+    lowAtk: computedCrRow.lowAtk * scale,
+    highDmg: computedCrRow.highDmg * scale,
+    lowDmg: computedCrRow.lowDmg * scale,
+    primaryDc: isD200 ? (100 + (computedCrRow.primaryDc - 10) * 10) : computedCrRow.primaryDc,
+    goodSave: computedCrRow.goodSave * scale,
+    poorSave: computedCrRow.poorSave * scale
   };
 
   return {
@@ -1214,32 +1608,37 @@ export function evaluateMonsterDraft(draft) {
     sizeDef,
     selectedTemplates,
     selectedAbilities,
+    selectedBossUpgrades,
+    abilitiesNative,
     abilities1x,
+    abilityModsNative,
     abilityMods1x,
-    abilityModsScaled,
+    abilityModsScaled: abilityModsNative,
     racialHd,
     totalClassHd,
     totalHd,
     replacesRacialHd,
-    totalHp1x,
-    effHp1x,
-    ac1x,
-    touchAc1x,
-    ffAc1x,
-    natAc1x,
+    totalHp1x: Number(totalHp1x.toFixed(1)),
+    effHp1x: Number(effHp1x.toFixed(1)),
+    ac1x: Number(ac1x.toFixed(1)),
+    touchAc1x: Number(touchAc1x.toFixed(1)),
+    natAcNative,
+    armorAcNative,
+    shieldAcNative,
+    deflectAcNative,
+    dodgeAcNative,
     bab1x,
-    cmb1x,
-    cmd1x,
-    fort1x,
-    ref1x,
-    will1x,
-    highestAtk1x,
-    effectiveDpr1x,
-    primaryDc1x,
-    drVal1x,
-    fastHeal1x,
-    regen1x,
-    srValue1x,
+    fortNative,
+    refNative,
+    willNative,
+    highestAtk1x: Number(highestAtk1x.toFixed(1)),
+    effectiveDpr1x: Number(effectiveDpr1x.toFixed(1)),
+    primaryDc1x: Number(primaryDc1x.toFixed(1)),
+    drNative,
+    fastHealNative,
+    regenNative,
+    srValue,
+    gearEval,
     resolvedAttacks,
     totalSkillPoints1x,
     totalFeatsExpected,
@@ -1249,25 +1648,200 @@ export function evaluateMonsterDraft(draft) {
     templateCrSum,
     classCrInfo,
     raceRpCr,
+    spellcastingCrBonus,
+    bossActionCrSum,
+    crContributors,
+    auditWarnings,
     rawFinalCr: Number(rawFinalCr.toFixed(2)),
     computedCrRow,
-    targetCrRow,
+    targetCrRow: computedCrRow,
     scaled,
     bench
   };
 }
 
 /**
- * Auto-calibrates a Monster Draft's Racial HD, Ability Scores, Natural Armor, and Attacks
- * to line up closely with Paizo's Bestiary Appendix 1 table for the chosen Target CR!
+ * Extracts live combat metrics from an actual Foundry PF1e PC/Actor for active party benchmarking!
+ */
+export function extractActorBenchmark(actor, isD200 = true) {
+  const sys = actor?.system || {};
+  const scale = isD200 ? 10 : 1;
+  const level = Math.max(1, Number(sys.details?.level?.value || actor.items?.filter(i => i.type === "class").reduce((a, c) => a + Number(c.system?.level || 0), 0) || 1));
+  const hpMax = Math.max(1, Number(sys.attributes?.hp?.max || (level * 8 * scale)));
+  const ac = Number(sys.attributes?.ac?.normal?.total ?? (isD200 ? 120 + level * 10 : 12 + level));
+  const touchAc = Number(sys.attributes?.ac?.touch?.total ?? (isD200 ? 110 + level * 4 : 11 + Math.floor(level * 0.4)));
+  const fort = Number(sys.attributes?.savingThrows?.fort?.total ?? (level * 5));
+  const ref = Number(sys.attributes?.savingThrows?.ref?.total ?? (level * 5));
+  const will = Number(sys.attributes?.savingThrows?.will?.total ?? (level * 5));
+  const bab = Number(sys.attributes?.bab?.total ?? (Math.floor(level * 0.75) * scale));
+  const strMod = Number(sys.abilities?.str?.mod ?? 0);
+  const dexMod = Number(sys.abilities?.dex?.mod ?? 0);
+  const bestOffMod = Math.max(strMod, dexMod, 0);
+  const bestAtk = Math.round(bab + bestOffMod + (Math.floor(level / 4) * scale));
+
+  const iteratives = 1 + Math.min(3, Math.floor(Math.max(0, (bab / scale) - 1) / 5));
+  const avgDie = 4.5 * scale;
+  const estDpr = Math.max(4 * scale, Math.round((avgDie + bestOffMod + (level * 0.75 * scale)) * (1 + (iteratives - 1) * 0.55)));
+
+  return {
+    id: actor.id,
+    name: actor.name,
+    img: actor.img || "icons/svg/mystery-man.svg",
+    level,
+    hpMax,
+    ac,
+    touchAc,
+    fort,
+    ref,
+    will,
+    bestAtk,
+    estDpr
+  };
+}
+
+/**
+ * Benchmarks this Monster against EITHER real selected PC Actors from the world
+ * OR a simulated party (Party Size, APL, Optimization Tier).
+ */
+export function benchmarkMonsterAgainstParty(ev, {
+  mode = "actors",
+  partyActors = [],
+  simSize = 4,
+  simApl = 5,
+  simPower = "standard"
+} = {}) {
+  const isD200 = ev.isD200;
+  const scale = ev.scale;
+  const dieFaces = isD200 ? 200 : 20;
+
+  let members = [];
+  if (mode === "actors" && Array.isArray(partyActors) && partyActors.length > 0) {
+    members = partyActors.map(a => a.hpMax !== undefined ? a : extractActorBenchmark(a, isD200));
+  } else {
+    const cnt = Math.max(1, Math.min(8, Number(simSize || 4)));
+    const apl = Math.max(1, Math.min(20, Number(simApl || 5)));
+    const pwrMod = simPower === "low" ? -1.5 : simPower === "optimized" ? 1.5 : simPower === "high" ? 3.0 : 0;
+    const row = getCrBenchmark(Math.max(1, Math.min(20, apl + Math.round(pwrMod * 0.5))));
+    const baseAc = isD200 ? (100 + (row.ac + 1 + pwrMod - 10) * 10) : (row.ac + 1 + pwrMod);
+    const baseTouch = isD200 ? (100 + (11 + Math.floor(apl * 0.4) - 10) * 10) : (11 + Math.floor(apl * 0.4));
+    const baseHp = Math.round((apl * 9.5 + pwrMod * 5) * scale);
+    const baseAtk = Math.round((row.highAtk + 1 + pwrMod) * scale);
+    const baseDpr = Math.round((row.highDmg * (1 + pwrMod * 0.12)) * scale);
+    const archetypes = ["Frontliner", "Striker", "Arcane Caster", "Divine Support", "Skirmisher", "Controller", "Tank", "Specialist"];
+    for (let i = 0; i < cnt; i++) {
+      members.push({
+        id: `sim_${i}`,
+        name: `${archetypes[i % archetypes.length]} (Lvl ${apl})`,
+        img: "icons/svg/mystery-man.svg",
+        level: apl,
+        hpMax: Math.round(baseHp * (i === 0 ? 1.2 : i === 2 ? 0.78 : 1.0)),
+        ac: Math.round(baseAc + (i === 0 ? 2 * scale : i === 2 ? -2 * scale : 0)),
+        touchAc: Math.round(baseTouch),
+        fort: Math.round((row.goodSave - 1 + pwrMod * 0.5) * scale),
+        ref: Math.round((row.poorSave + 1 + pwrMod * 0.5) * scale),
+        will: Math.round((row.poorSave + 1 + pwrMod * 0.5) * scale),
+        bestAtk: baseAtk,
+        estDpr: baseDpr
+      });
+    }
+  }
+
+  const partySize = members.length;
+  const avgLevel = members.reduce((a, m) => a + m.level, 0) / partySize;
+  const sizeAplOffset = partySize <= 2 ? -2 : partySize === 3 ? -1 : partySize === 4 ? 0 : partySize <= 6 ? 1 : 2;
+  const powerAplOffset = mode === "simulated" ? (simPower === "low" ? -1 : simPower === "optimized" ? 1 : simPower === "high" ? 2 : 0) : 0;
+  const effectiveApl = Math.max(0.5, avgLevel + sizeAplOffset + powerAplOffset);
+
+  const monsterCr = ev.computedCrRow.cr;
+  const crDelta = monsterCr - effectiveApl;
+
+  let rating = "Standard Encounter";
+  let ratingColor = "var(--aeris-success)";
+  if (crDelta <= -3) { rating = "Trivial / Minion"; ratingColor = "#7ec8e3"; }
+  else if (crDelta <= -1.5) { rating = "Easy Skirmish"; ratingColor = "#7ee081"; }
+  else if (crDelta <= 0.5) { rating = "Standard / Balanced"; ratingColor = "var(--aeris-success)"; }
+  else if (crDelta <= 1.5) { rating = "Challenging"; ratingColor = "#f5c542"; }
+  else if (crDelta <= 2.5) { rating = "Hard / Mini-Boss"; ratingColor = "#ff9933"; }
+  else if (crDelta <= 3.5) { rating = "Epic Boss"; ratingColor = "#ff6644"; }
+  else { rating = "Deadly / TPK Risk"; ratingColor = "var(--aeris-danger)"; }
+
+  const hitChancePct = (atkBonus, targetAc) => {
+    const needed = targetAc - atkBonus;
+    const clamped = Math.max(scale + 1, Math.min(dieFaces, needed));
+    const hits = Math.max(scale, Math.min(dieFaces - scale, dieFaces - clamped + 1));
+    return Math.round((hits / dieFaces) * 100);
+  };
+  const savePassPct = (saveBonus, dc) => {
+    const needed = dc - saveBonus;
+    const clamped = Math.max(scale + 1, Math.min(dieFaces, needed));
+    const passes = Math.max(scale, Math.min(dieFaces - scale, dieFaces - clamped + 1));
+    return Math.round((passes / dieFaces) * 100);
+  };
+
+  const avgPartyAc = Math.round(members.reduce((a, m) => a + m.ac, 0) / partySize);
+  const avgPartyHp = Math.round(members.reduce((a, m) => a + m.hpMax, 0) / partySize);
+  const minPartyHp = Math.min(...members.map(m => m.hpMax));
+  const avgPartyFort = Math.round(members.reduce((a, m) => a + m.fort, 0) / partySize);
+  const avgPartyRef = Math.round(members.reduce((a, m) => a + m.ref, 0) / partySize);
+  const avgPartyWill = Math.round(members.reduce((a, m) => a + m.will, 0) / partySize);
+
+  const perMember = members.map(m => {
+    const pcHitPct = hitChancePct(m.bestAtk, ev.scaled.ac);
+    const pcTouchHitPct = hitChancePct(m.bestAtk, ev.scaled.touchAc);
+    const monHitPcPct = hitChancePct(ev.scaled.highAtk, m.ac);
+    const effectivePcDpr = Math.max(1, m.estDpr * (pcHitPct / 65));
+    return {
+      ...m,
+      pcHitPct,
+      pcTouchHitPct,
+      monHitPcPct,
+      effectivePcDpr,
+      fortPassPct: savePassPct(m.fort, ev.scaled.primaryDc),
+      refPassPct: savePassPct(m.ref, ev.scaled.primaryDc),
+      willPassPct: savePassPct(m.will, ev.scaled.primaryDc)
+    };
+  });
+
+  const combinedPartyDpr = Math.max(1, perMember.reduce((a, m) => a + m.effectivePcDpr, 0));
+  const monsterEffHpNative = ev.effHp1x * scale;
+  const survivalRounds = Number((monsterEffHpNative / combinedPartyDpr).toFixed(1));
+  const monsterHitPartyPct = hitChancePct(ev.scaled.highAtk, avgPartyAc);
+  const partyAvgHitMonsterPct = Math.round(perMember.reduce((a, m) => a + m.pcHitPct, 0) / partySize);
+  const oneShotPctOfSquishiest = Math.round((ev.scaled.dpr / Math.max(1, minPartyHp)) * 100);
+
+  return {
+    mode: (mode === "actors" && partyActors.length > 0) ? "actors" : "simulated",
+    partySize,
+    avgLevel: Number(avgLevel.toFixed(1)),
+    effectiveApl: Number(effectiveApl.toFixed(1)),
+    crDelta: Number(crDelta.toFixed(1)),
+    rating,
+    ratingColor,
+    avgPartyAc,
+    avgPartyHp,
+    minPartyHp,
+    monsterHitPartyPct,
+    partyAvgHitMonsterPct,
+    survivalRounds,
+    oneShotPctOfSquishiest,
+    avgFortPassPct: savePassPct(avgPartyFort, ev.scaled.primaryDc),
+    avgRefPassPct: savePassPct(avgPartyRef, ev.scaled.primaryDc),
+    avgWillPassPct: savePassPct(avgPartyWill, ev.scaled.primaryDc),
+    perMember
+  };
+}
+
+/**
+ * Optional Quick-Seed Helper: populates a clean starting monster skeleton for an approximate CR.
+ * Always writes in native scale when `draft.granular === true`.
  */
 export function snapMonsterDraftToTargetCr(draft, targetCr) {
   const row = getCrBenchmark(targetCr);
   const typeDef = CREATURE_TYPES[draft.creatureType || "magicalBeast"] || CREATURE_TYPES.magicalBeast;
   const sizeDef = SIZE_DATA[draft.size || "med"] || SIZE_DATA.med;
   const role = draft.role || "combat";
+  const mult = (draft.granular && draft.isD200) ? 10 : 1;
 
-  // 1. Choose realistic Racial HD for the CR and Creature Type
   const avgDie = (typeDef.hd + 1) / 2;
   const conEst = row.cr <= 1 ? 12 : Math.min(34, 12 + Math.floor(row.cr * 0.9));
   const conModEst = typeDef.noCon ? (typeDef.usesChaForHp ? Math.floor((conEst - 10) / 2) : 0) : Math.floor((conEst - 10) / 2);
@@ -1275,57 +1849,41 @@ export function snapMonsterDraftToTargetCr(draft, targetCr) {
   const targetRacialHp = Math.max(3, row.hp - constructBonus);
   const estHd = Math.max(1, Math.min(40, Math.round(targetRacialHp / Math.max(2.5, avgDie + conModEst))));
 
-  draft.targetCr = row.cr;
   draft.racialHd = estHd;
 
-  // 2. Calibrate Abilities by Role & CR
   const primaryScore = row.cr < 1 ? 12 : Math.min(42, 14 + Math.round(row.cr * 1.1));
   const secondaryScore = row.cr < 1 ? 11 : Math.min(30, 12 + Math.round(row.cr * 0.65));
   const dumpScore = row.cr < 1 ? 8 : Math.min(18, 10 + Math.floor(row.cr * 0.25));
 
   const ab = { str: 10, dex: 10, con: 12, int: 10, wis: 10, cha: 10 };
   if (role === "combat") {
-    ab.str = primaryScore;
-    ab.con = Math.max(10, primaryScore - 2);
-    ab.dex = secondaryScore;
-    ab.wis = secondaryScore - 2;
-    ab.int = typeDef.id === "animal" ? 2 : dumpScore;
-    ab.cha = dumpScore;
+    ab.str = primaryScore; ab.con = Math.max(10, primaryScore - 2); ab.dex = secondaryScore;
+    ab.wis = secondaryScore - 2; ab.int = typeDef.id === "animal" ? 2 : dumpScore; ab.cha = dumpScore;
   } else if (role === "spell") {
-    ab.cha = primaryScore;
-    ab.int = primaryScore - 2;
-    ab.wis = secondaryScore;
-    ab.con = secondaryScore;
-    ab.dex = secondaryScore;
-    ab.str = dumpScore;
+    ab.cha = primaryScore; ab.int = primaryScore - 2; ab.wis = secondaryScore;
+    ab.con = secondaryScore; ab.dex = secondaryScore; ab.str = dumpScore;
   } else if (role === "skill") {
-    ab.dex = primaryScore;
-    ab.str = secondaryScore;
-    ab.con = secondaryScore - 2;
-    ab.int = secondaryScore;
-    ab.wis = secondaryScore;
-    ab.cha = secondaryScore;
+    ab.dex = primaryScore; ab.str = secondaryScore; ab.con = secondaryScore - 2;
+    ab.int = secondaryScore; ab.wis = secondaryScore; ab.cha = secondaryScore;
   } else {
-    ab.con = primaryScore - 2;
-    ab.cha = primaryScore;
-    ab.str = secondaryScore;
-    ab.dex = secondaryScore;
-    ab.wis = secondaryScore;
-    ab.int = secondaryScore - 2;
+    ab.con = primaryScore - 2; ab.cha = primaryScore; ab.str = secondaryScore;
+    ab.dex = secondaryScore; ab.wis = secondaryScore; ab.int = secondaryScore - 2;
   }
   if (typeDef.usesChaForHp) ab.cha = Math.max(ab.cha, primaryScore - 2);
-  draft.abilities = ab;
 
-  // 3. Calibrate Natural Armor to hit Target AC
+  draft.abilities = {
+    str: ab.str * mult, dex: ab.dex * mult, con: ab.con * mult,
+    int: ab.int * mult, wis: ab.wis * mult, cha: ab.cha * mult
+  };
+
   const dexMod = Math.floor((ab.dex - 10) / 2);
-  const neededNatAc = Math.max(0, row.ac - 10 - dexMod - sizeDef.acMod - Number(draft.armorAc || 0) - Number(draft.shieldAc || 0));
-  draft.naturalAc = neededNatAc;
+  const neededNatAc = Math.max(0, row.ac - 10 - dexMod - sizeDef.acMod);
+  draft.naturalAc = neededNatAc * mult;
 
-  // 4. Calibrate Attacks to hit Target Attack Bonus & DPR
   if (!Array.isArray(draft.attacks) || draft.attacks.length === 0) {
     draft.attacks = [
-      { ...NATURAL_ATTACK_PRESETS[0], id: safeRandomId(6), enh: 0, extraAtk: 0, extraDmg: 0, bonusDice: "", customDie: "" },
-      { ...NATURAL_ATTACK_PRESETS[1], id: safeRandomId(6), enh: 0, extraAtk: 0, extraDmg: 0, bonusDice: "", customDie: "" }
+      { ...NATURAL_ATTACK_PRESETS[0], id: safeRandomId(6), enh: 0, extraAtk: 0, extraDmg: 0, bonusDice: "", customDie: "", notes: "" },
+      { ...NATURAL_ATTACK_PRESETS[1], id: safeRandomId(6), enh: 0, extraAtk: 0, extraDmg: 0, bonusDice: "", customDie: "", notes: "" }
     ];
   }
   const babEst = calcBab1x(typeDef.bab, estHd);
@@ -1341,8 +1899,8 @@ export function snapMonsterDraftToTargetCr(draft, targetCr) {
   const dmgDeltaPerHit = Math.max(0, Math.round((targetDmg - rawDpr) / Math.max(1, totalStrikes)));
 
   for (const atk of draft.attacks) {
-    atk.extraAtk = atkDelta;
-    atk.extraDmg = dmgDeltaPerHit;
+    atk.extraAtk = atkDelta * mult;
+    atk.extraDmg = dmgDeltaPerHit * mult;
   }
 
   return draft;
