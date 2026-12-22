@@ -41,6 +41,17 @@ import {
   matchCraftingAbilityRulesForItem,
   getWorkshopGmConfig
 } from "./artisan-tools-registry.mjs";
+import {
+  injectInventoryVarianceBadges,
+  injectItemSheetVariancePanel
+} from "./item-variance-inspector.mjs";
+import {
+  MonsterHarvestApp,
+  openMonsterHarvestDialog,
+  detectCreatureHarvestTable,
+  evaluateItemSalvagePreview,
+  executeItemSalvageOrDisenchant
+} from "./harvest-salvage.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 
@@ -561,25 +572,25 @@ function _injectItemSheet10xControls(app, html) {
   }
 }
 
-Hooks.on("renderItemSheet", _injectItemSheet10xControls);
-Hooks.on("renderItemSheetV2", _injectItemSheet10xControls);
-Hooks.on("renderItemSheetPF", _injectItemSheet10xControls);
+function _handleRenderItemSheet(app, html) {
+  _injectItemSheet10xControls(app, html);
+  injectItemSheetVariancePanel(app, html);
+}
 
-Hooks.on("renderActorSheet", (app, html) => {
+Hooks.on("renderItemSheet", _handleRenderItemSheet);
+Hooks.on("renderItemSheetV2", _handleRenderItemSheet);
+Hooks.on("renderItemSheetPF", _handleRenderItemSheet);
+
+function _handleRenderActorSheet(app, html) {
   injectActorSheetCraftButtons(app, html);
   injectMonsterCreatorEditButton(app, html);
   injectLevelUpButton(app, html);
-});
-Hooks.on("renderActorSheetV2", (app, html) => {
-  injectActorSheetCraftButtons(app, html);
-  injectMonsterCreatorEditButton(app, html);
-  injectLevelUpButton(app, html);
-});
-Hooks.on("renderActorSheetPF", (app, html) => {
-  injectActorSheetCraftButtons(app, html);
-  injectMonsterCreatorEditButton(app, html);
-  injectLevelUpButton(app, html);
-});
+  injectInventoryVarianceBadges(app, html);
+}
+
+Hooks.on("renderActorSheet", _handleRenderActorSheet);
+Hooks.on("renderActorSheetV2", _handleRenderActorSheet);
+Hooks.on("renderActorSheetPF", _handleRenderActorSheet);
 
 // ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
 
@@ -617,6 +628,11 @@ Hooks.once("ready", () => {
   game.aeris.openLevelUpWizard = (actor) => openLevelUpWizard(actor);
   game.aeris.MerchantShopApp = MerchantShopApp;
   game.aeris.openMerchantShops = (opts) => openMerchantShops(opts);
+  game.aeris.MonsterHarvestApp = MonsterHarvestApp;
+  game.aeris.openMonsterHarvestDialog = (opts) => openMonsterHarvestDialog(opts);
+  game.aeris.detectCreatureHarvestTable = detectCreatureHarvestTable;
+  game.aeris.evaluateItemSalvagePreview = evaluateItemSalvagePreview;
+  game.aeris.executeItemSalvageOrDisenchant = executeItemSalvageOrDisenchant;
 
   initCharacterCreatorSocket();
   initMerchantShopSocket();
@@ -812,7 +828,7 @@ Hooks.once("init", () => {
       return res;
     };
 
-    const isAlreadyScaled = this.getFlag(MODULE_ID, "is10xScaled");
+    const isAlreadyScaled = Boolean(this.getFlag(MODULE_ID, "is10xScaled") || this.getFlag(MODULE_ID, "isCharacterQuirk"));
     if (!isAlreadyScaled) {
       if (this.system?.armor) {
         if (this._source?.system?.armor?.value !== undefined) safeSet(this.system.armor, "value", Number(this._source.system.armor.value) * 10);
@@ -843,7 +859,7 @@ Hooks.once("init", () => {
       return scaleCL(String(rawFormula));
     };
 
-    if (this.system?.changes) {
+    if (!isAlreadyScaled && this.system?.changes) {
       const changeEntries = Array.isArray(this.system.changes)
         ? this.system.changes.map((c, i) => [i, c])
         : Object.entries(this.system.changes);
@@ -858,7 +874,8 @@ Hooks.once("init", () => {
 
     // PF1e v12 evaluates live `ItemChange` instances inside `this.changes` (Collection)
     // for Races, Equipment, Feats, and Buffs — scale them directly so racial +2/-2 becomes +20/-20!
-    if (this.changes && typeof this.changes[Symbol.iterator] === "function") {
+    // Skip items explicitly flagged `is10xScaled` or `isCharacterQuirk` so micro-granular bonuses (+3..+8) stay exact.
+    if (!isAlreadyScaled && this.changes && typeof this.changes[Symbol.iterator] === "function") {
       const srcChanges = Array.isArray(this._source?.system?.changes)
         ? this._source.system.changes
         : Object.values(this._source?.system?.changes || {});
@@ -916,7 +933,9 @@ Hooks.once("init", () => {
     if (game.system.id !== "pf1" || !game.settings.get(MODULE_ID, "enable10xGranularity")) return;
     if (this.getFlag(MODULE_ID, "disable10x") || this.getFlag(MODULE_ID, "disable10xSheet")) return;
 
-    if (this.system?.armor) {
+    const isAlreadyScaled = Boolean(this.getFlag(MODULE_ID, "is10xScaled") || this.getFlag(MODULE_ID, "isCharacterQuirk"));
+
+    if (!isAlreadyScaled && this.system?.armor) {
       if (this._source?.system?.armor?.value != null) safeSet(this.system.armor, "value", Number(this._source.system.armor.value) * 10);
       if (this._source?.system?.armor?.acp != null) safeSet(this.system.armor, "acp", Number(this._source.system.armor.acp) * 10);
       if (this._source?.system?.armor?.dex != null) {
@@ -925,7 +944,7 @@ Hooks.once("init", () => {
       }
     }
 
-    if (this._source?.system?.enh != null || this.system?.enh != null) {
+    if (!isAlreadyScaled && (this._source?.system?.enh != null || this.system?.enh != null)) {
       const rawEnh = Number(this._source?.system?.enh ?? this.system.enh);
       if (!isNaN(rawEnh) && rawEnh !== 0 && Math.abs(rawEnh) < 10) safeSet(this.system, "enh", rawEnh * 10);
     }
@@ -937,7 +956,7 @@ Hooks.once("init", () => {
     }
 
     // Safety pass on PF1e v12 live `this.changes` Collection (Races, Feats, Wondrous Gear, Buffs)
-    if (this.changes && typeof this.changes[Symbol.iterator] === "function") {
+    if (!isAlreadyScaled && this.changes && typeof this.changes[Symbol.iterator] === "function") {
       for (const change of this.changes) {
         if (!change || change._pf1arScaled) continue;
         const tgt = String(change.target || change.subTarget || "").toLowerCase();

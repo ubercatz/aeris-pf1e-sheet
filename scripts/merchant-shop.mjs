@@ -15,6 +15,7 @@ import { CompendiumCache } from "./compendium-cache.mjs";
 import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
 import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS } from "./enchantment-registry.mjs";
 import { TRADE_TOOL_REQUIREMENTS } from "./artisan-tools-registry.mjs";
+import { applyGranularRollVarianceToItem, getVarianceVisualMeta } from "./item-variance-inspector.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -284,6 +285,63 @@ export function generateMerchantStock({ settlement = "small_town", specialty = "
     }
   }
 
+  // 5. Limited "🎲 Variance Curios & Gambled Stock" (Explicitly sought-out D200 Roll Variance items!)
+  const gambleCount = Math.min(6, Math.max(3, 2 + Math.floor(tier.magicSlots / 3)));
+  const gamblePool = specialty === "arcane"
+    ? [...bigSix, ...wpnBases.slice(0, 4)]
+    : specialty === "blacksmith"
+      ? [...wpnBases, ...armBases]
+      : [...wpnBases, ...armBases, ...bigSix];
+
+  for (let gIdx = 0; gIdx < gambleCount && gamblePool.length > 0; gIdx++) {
+    const pick = randPick(gamblePool);
+    const isBigSix = pick.kind === "magic";
+    const isArm = pick.kind === "armor" || pick.kind === "shield";
+    let gambleTier = "common";
+    let gambleLabel = "Common Variance";
+    let gambleEnh = 0;
+    let tierBias = 0;
+    let gamblePrice = Math.max(15, Math.round(Number(pick.basePrice || 20) * 1.15));
+
+    const rTier = Math.random();
+    if (isBigSix) {
+      const tVal = Math.max(1, Math.min(tier.maxMagicEnh || 1, 2));
+      gambleTier = `+${tVal}`;
+      gambleLabel = `+${tVal} Arcane Variance`;
+      gambleEnh = 0;
+      tierBias = 0.45;
+      gamblePrice = Math.round(computeGearItemPriceGp({ ...pick, tier: tVal }) * 1.05);
+    } else if (tier.maxMagicEnh >= 1 && rTier > 0.52) {
+      gambleEnh = Math.min(tier.maxMagicEnh, rTier > 0.85 && tier.maxMagicEnh >= 2 ? 2 : 1);
+      gambleTier = `+${gambleEnh}`;
+      gambleLabel = `+${gambleEnh} Arcane Variance`;
+      tierBias = 0.55;
+      gamblePrice = Math.round(((isArm ? (150 + gambleEnh * gambleEnh * 1000) : (300 + gambleEnh * gambleEnh * 2000)) + Number(pick.basePrice || 20)) * 1.05);
+    } else if (rTier > 0.22 && tier.baseValue >= 200) {
+      gambleTier = "masterwork";
+      gambleLabel = "Masterwork Variance";
+      tierBias = 0.30;
+      gamblePrice = Math.round((Number(pick.basePrice || 20) + (isArm ? 150 : 300)) * 1.08);
+    }
+
+    if (gamblePrice > tier.baseValue * 4) continue;
+    pushStock({
+      ...pick,
+      name: `🎲 Unappraised ${gambleTier === "masterwork" ? "Masterwork " : gambleEnh > 0 ? `+${gambleEnh} ` : ""}${pick.name}`,
+      baseItemName: `${gambleTier === "masterwork" ? "Masterwork " : gambleEnh > 0 ? `+${gambleEnh} ` : ""}${pick.name}`,
+      enh: gambleEnh,
+      tier: isBigSix ? Math.max(1, Math.min(tier.maxMagicEnh || 1, 2)) : 1,
+      masterwork: gambleTier !== "common",
+      isVarianceGamble: true,
+      gambleTier,
+      gambleLabel,
+      tierBias,
+      price: gamblePrice,
+      qty: 1,
+      desc: `Limited Artisan Curio (${gambleLabel}) — Stats roll independently upon purchase with full D200 variance (Crit, Hardness, HP, Weight, AC & Resonance)!`
+    });
+  }
+
   return stock.sort((a, b) => a.price - b.price || a.name.localeCompare(b.name));
 }
 
@@ -443,6 +501,23 @@ export async function executeShopBuy({ shopId, itemUid, actorId, qty = 1, userId
   }
   if (!itemPayload) itemPayload = buildPf1eItemPayloadFromShopEntry(entry, qty, isD200);
 
+  let gambleProfile = null;
+  if (entry.isVarianceGamble) {
+    if (entry.baseItemName) itemPayload.name = entry.baseItemName;
+    if (entry.masterwork) {
+      itemPayload.system = itemPayload.system || {};
+      itemPayload.system.masterwork = true;
+    }
+    const rolled = applyGranularRollVarianceToItem(itemPayload, {
+      tierBias: Number(entry.tierBias || 0),
+      baseEnh: Number(entry.enh || 0),
+      isD200,
+      source: `${shop.name} (${entry.gambleLabel || "Curio Gamble"})`
+    });
+    itemPayload = rolled.itemData;
+    gambleProfile = rolled.profile;
+  }
+
   await actor.update({ "system.currency.gp": Number((curGp - totalCost).toFixed(2)) });
   await actor.createEmbeddedDocuments("Item", [itemPayload]);
 
@@ -450,14 +525,33 @@ export async function executeShopBuy({ shopId, itemUid, actorId, qty = 1, userId
   if (entry.qty <= 0) shop.stock = shop.stock.filter(i => i.uid !== itemUid);
   await saveMerchantShops(shops);
 
-  await ChatMessage.create({
-    user: userId,
-    speaker: ChatMessage.getSpeaker({ actor }),
-    content: `<div class="pf1 chat-card" style="padding:6px 8px; border-left:3px solid #4cd98a;">🛒 <strong>${escHtml(actor.name)}</strong> bought <strong>${qty > 1 ? `${qty}× ` : ""}${escHtml(entry.name)}</strong> from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>.</div>`
-  });
+  if (gambleProfile) {
+    const vis = getVarianceVisualMeta(gambleProfile.overallPct, gambleProfile.qualityLabel);
+    const facetLines = (gambleProfile.facets || []).map(f => {
+      const fVis = getVarianceVisualMeta(f.pct);
+      return `<div style="display:flex; justify-content:space-between; font-size:0.85em; border-bottom:1px dashed rgba(0,0,0,0.08); padding:1px 0;"><span><strong>${escHtml(f.label)}</strong></span><span style="color:${fVis.color}; font-weight:700;">${escHtml(f.value)} (${f.pct}%)</span></div>`;
+    }).join("");
+    await ChatMessage.create({
+      user: userId,
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `
+        <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${vis.color};">
+          <div style="font-size:0.95em; margin-bottom:4px;">🎲 <strong>${escHtml(actor.name)}</strong> gambled on a Curio from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>!</div>
+          <div style="font-size:1.05em; font-weight:800; color:${vis.color}; margin-bottom:4px;">${vis.symbol} ${escHtml(itemPayload.name)} — ${escHtml(gambleProfile.qualityLabel)} (${gambleProfile.overallPct}th %ile)</div>
+          <div style="background:rgba(0,0,0,0.05); padding:5px 7px; border-radius:4px;">${facetLines}</div>
+        </div>
+      `
+    });
+  } else {
+    await ChatMessage.create({
+      user: userId,
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `<div class="pf1 chat-card" style="padding:6px 8px; border-left:3px solid #4cd98a;">🛒 <strong>${escHtml(actor.name)}</strong> bought <strong>${qty > 1 ? `${qty}× ` : ""}${escHtml(entry.name)}</strong> from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>.</div>`
+    });
+  }
 
   if (game.socket) game.socket.emit(`module.${MODULE_ID}`, { action: "merchantShopsRefresh" });
-  return { ok: true, itemName: entry.name, totalCost };
+  return { ok: true, itemName: itemPayload.name, totalCost, gambleProfile };
 }
 
 export async function executeShopSell({ shopId, actorId, itemId, qty = 1, userId = game.user.id }) {
@@ -617,9 +711,10 @@ export class MerchantShopApp extends ApplicationV2 {
 
     const buyerGp = Number(buyerActor?.system?.currency?.gp ?? 0);
     const term = (this.stockSearch || "").trim().toLowerCase();
-    const filteredStock = activeShop
-      ? (activeShop.stock || []).filter(i => !term || i.name.toLowerCase().includes(term) || String(i.desc || "").toLowerCase().includes(term))
-      : [];
+    const regularStock = activeShop ? (activeShop.stock || []).filter(i => !i.isVarianceGamble) : [];
+    const gambleStock = activeShop ? (activeShop.stock || []).filter(i => i.isVarianceGamble) : [];
+    const filteredStock = regularStock.filter(i => !term || i.name.toLowerCase().includes(term) || String(i.desc || "").toLowerCase().includes(term));
+    const filteredGamble = gambleStock.filter(i => !term || i.name.toLowerCase().includes(term) || String(i.gambleLabel || "").toLowerCase().includes(term));
 
     const sellableItems = buyerActor
       ? buyerActor.items.filter(it => ["weapon", "equipment", "consumable", "loot", "container"].includes(it.type) && Number(it.system?.price?.base ?? it.system?.price ?? 0) > 0)
@@ -687,13 +782,41 @@ export class MerchantShopApp extends ApplicationV2 {
               </div>
             ` : ""}
 
-            <div style="display:flex; gap:6px; border-bottom:1px solid var(--aeris-border); padding-bottom:6px;">
-              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "buy" ? "active" : ""}" data-tab="buy" style="padding:5px 12px;">🛒 Buy Stock (${(activeShop.stock || []).length})</button>
+            <div style="display:flex; gap:6px; border-bottom:1px solid var(--aeris-border); padding-bottom:6px; flex-wrap:wrap;">
+              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "buy" ? "active" : ""}" data-tab="buy" style="padding:5px 12px;">🛒 Standard Stock (${regularStock.length})</button>
+              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gamble" ? "active" : ""}" data-tab="gamble" style="padding:5px 12px; color:#f5c542;">🎲 Variance Curios (${gambleStock.length})</button>
               <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "sell" ? "active" : ""}" data-tab="sell" style="padding:5px 12px;">💰 Sell Inventory (${sellableItems.length})</button>
-              ${isGM ? `<button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gm_add" ? "active" : ""}" data-tab="gm_add" style="padding:5px 12px;">➕ GM Add Compendium / Custom Stock</button>` : ""}
+              ${isGM ? `<button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gm_add" ? "active" : ""}" data-tab="gm_add" style="padding:5px 12px;">➕ GM Add Stock</button>` : ""}
             </div>
 
-            ${this.activeTab === "buy" ? `
+            ${this.activeTab === "gamble" ? `
+              <div class="aeris-callout" style="font-size:0.82em; border-left-color:#f5c542;">
+                <strong>🎲 Limited Variance Curios &amp; Gambled Stock:</strong> These unappraised pieces are sold as-is in Common, Masterwork, and +1/+2 tiers — buying one immediately rolls independent D200 stats (Crit Threat, Hardness, HP, Weight, AC &amp; Resonance) and reveals its percentile!
+              </div>
+              <div class="aeris-list" style="flex:1;">
+                ${filteredGamble.map(item => {
+                  const unitPrice = Number((Number(item.price || 1) * Number(activeShop.buyMult ?? 1)).toFixed(2));
+                  const canAfford = buyerActor && buyerGp >= unitPrice;
+                  return `
+                    <div class="aeris-list-row" style="justify-content:space-between; gap:8px; border-left:3px solid #f5c542;">
+                      <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+                        <img src="${item.img || "icons/svg/d20-highlight.svg"}" width="28" height="28" loading="lazy" />
+                        <div style="min-width:0;">
+                          <div class="aeris-row-title">${escHtml(item.name)} <span class="aeris-price-badge" style="font-size:0.74em;">${escHtml(item.gambleLabel || "Variance Roll")}</span></div>
+                          <div class="aeris-row-sub">${escHtml(item.desc || "")}</div>
+                        </div>
+                      </div>
+                      <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
+                        <button type="button" class="ms-buy-btn aeris-btn-primary" data-uid="${item.uid}" style="padding:5px 11px; font-size:0.8em;" ${!canAfford ? "disabled" : ""}>
+                          🎲 Gamble · ${unitPrice.toLocaleString()} GP
+                        </button>
+                        ${isGM ? `<button type="button" class="ms-rm-stock-btn aeris-btn-mini" data-uid="${item.uid}" style="color:var(--aeris-danger);">✕</button>` : ""}
+                      </div>
+                    </div>
+                  `;
+                }).join("") || '<div class="aeris-empty-state">All limited Variance Curios have been claimed! Ask the GM to Restock.</div>'}
+              </div>
+            ` : this.activeTab === "buy" ? `
               <input type="text" id="ms-stock-search" value="${escHtml(this.stockSearch)}" placeholder="🔍 Search shop inventory, weapons, armor, tools, ingots, catalysts...">
               <div class="aeris-list" style="flex:1;">
                 ${filteredStock.map(item => {

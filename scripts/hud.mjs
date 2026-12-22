@@ -34,6 +34,22 @@ export class AerisFloatingHud {
       onChange: () => AerisFloatingHud.render()
     });
 
+    game.settings.register(MODULE_ID, "hudVisibility_harvest", {
+      name: "HUD: Monster Harvest Button",
+      hint: "Controls who can see the Monster Harvesting button (extract crafting reagents & trophies from defeated creatures) on the HUD.",
+      scope: "world",
+      config: true,
+      type: String,
+      default: "all",
+      choices: {
+        all: "Everyone (GM & Players)",
+        gm: "GM Only",
+        player: "Players Only",
+        disabled: "Disabled"
+      },
+      onChange: () => AerisFloatingHud.render()
+    });
+
     game.settings.register(MODULE_ID, "hudVisibility_forgeStandalone", {
       name: "HUD: Standalone Gear Forge Button (Legacy)",
       hint: "Gear Forge is now folded into the GM Suite drawer and Merchant Shops. Enable here only if you want a separate HUD button.",
@@ -157,6 +173,20 @@ export class AerisFloatingHud {
           await engine.identifyTarget();
         } else {
           ui.notifications.error("Monster Knowledge Engine is not loaded.");
+        }
+      }
+    });
+
+    this.registerButton({
+      id: "harvest",
+      label: "Harvest",
+      icon: "fas fa-bone",
+      tooltip: "Harvest Crafting Reagents & Trophies from Target Creature",
+      onClick: () => {
+        if (game.aeris?.openMonsterHarvestDialog) {
+          game.aeris.openMonsterHarvestDialog();
+        } else {
+          ui.notifications.warn("Monster Harvest engine is not loaded.");
         }
       }
     });

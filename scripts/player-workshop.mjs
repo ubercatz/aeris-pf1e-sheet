@@ -54,6 +54,8 @@ import {
   classifyMeaningfulWondrousCategory,
   HEARTH_BUFF_MEAL_RECIPES
 } from "./wand-venom-registry.mjs";
+import { buildVarianceProfile } from "./item-variance-inspector.mjs";
+import { evaluateItemSalvagePreview, executeItemSalvageOrDisenchant } from "./harvest-salvage.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -258,6 +260,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     super(options);
     this.actor = actor;
     this.activeTab = "bench";
+    this.lastArcaneTab = "magic";
+    this.lastRepairTab = "repair";
     this.selectedDiscipline = options.discipline || "";
     this.compendiumItems = [];
     this.selectedBaseItem = null;
@@ -317,6 +321,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     this.selectedRepairItem = null;
     this.waiveRepairMaterials = false;
+    this.selectedSalvageItem = null;
+    this.salvageSearchTerm = "";
   }
 
   static DEFAULT_OPTIONS = {
@@ -1729,6 +1735,21 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     const repairRequirements = this.selectedRepairItem ? this._getRepairRequirements(this.selectedRepairItem) : null;
 
+    const salvageableInventoryItems = playerInventory.filter(i => {
+      if (i.flags?.[MODULE_ID]?.isCraftingProjectItem) return false;
+      if (i.flags?.[MODULE_ID]?.isArtisanTool) return false;
+      if (i.system?.equipped === true) return false;
+      const t = String(i.type || "").toLowerCase();
+      if (["weapon", "armor", "shield", "equipment"].includes(t)) return true;
+      if (t === "consumable" && ["wand", "staff", "rod"].includes(String(i.system?.subType || "").toLowerCase())) return true;
+      return false;
+    }).sort((a, b) => a.name.localeCompare(b.name));
+
+    if (this.selectedSalvageItem) {
+      this.selectedSalvageItem = salvageableInventoryItems.find(i => i.id === this.selectedSalvageItem.id) || null;
+    }
+    const salvagePreview = this.selectedSalvageItem ? evaluateItemSalvagePreview(this.selectedSalvageItem) : null;
+
     const customProps = getSafeSetting("customProperties", {});
     let availableMagicProperties = {};
     let totalEquivalentBonus = Number(this.magicEnhLevel);
@@ -1864,6 +1885,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       selectedRepairItem: this.selectedRepairItem,
       waiveRepairMaterials: this.waiveRepairMaterials,
       repairRequirements,
+      salvageableInventoryItems,
+      selectedSalvageItem: this.selectedSalvageItem,
+      salvagePreview,
+      salvageSearchTerm: this.salvageSearchTerm,
+      lastArcaneTab: this.lastArcaneTab,
+      lastRepairTab: this.lastRepairTab,
       magicPrereqs,
       enchantableInventoryItems,
       selectedMagicItem: this.selectedMagicItem,
@@ -2318,21 +2345,35 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           : (selectedBaseGp || 10) + (data.isMasterwork ? 300 : 0))
       : 0;
 
+    const isArcaneGroup = ["magic", "potions", "scrolls", "wands", "wondrous"].includes(data.activeTab);
+    const isRepairGroup = ["repair", "salvage"].includes(data.activeTab);
+    const salvageTerm = (data.salvageSearchTerm || "").trim().toLowerCase();
+    const filteredSalvageItems = salvageTerm
+      ? (data.salvageableInventoryItems || []).filter(i => i.name.toLowerCase().includes(salvageTerm))
+      : (data.salvageableInventoryItems || []);
+    const salvageRows = filteredSalvageItems.map(i => {
+      const enhVal = Number(i.system?.enh ?? i.system?.armor?.enh ?? 0);
+      const isMag = enhVal > 0 || Number(i.system?.cl || 0) > 0 || String(i.system?.subType || "").toLowerCase() === "wondrous" || Boolean(i.system?.aura?.school);
+      const qty = Number(i.system?.quantity ?? 1);
+      return `
+        <div class="aeris-list-row salvage-select-row ${data.selectedSalvageItem?.id === i.id ? "selected" : ""}" data-id="${i.id}">
+          <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg';" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">${i.name}${qty > 1 ? ` <span style="color:var(--aeris-text-muted); font-size:0.85em;">×${qty}</span>` : ""}</span>
+            <span class="aeris-row-sub" style="color:${isMag ? "var(--aeris-magic)" : "var(--aeris-text-muted)"};">${isMag ? "✨ Magical (Salvage or Disenchant)" : "⚒️ Mundane / Material Salvage"}</span>
+          </div>
+          <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
+        </div>
+      `;
+    }).join("");
+
     const wrapper = document.createElement("div");
     wrapper.className = "aeris-app-shell";
     wrapper.innerHTML = `
       <nav class="aeris-tab-bar">
-        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Bench</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "potions" ? "active" : ""}" data-tab="potions">⚗️ Potions</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "scrolls" ? "active" : ""}" data-tab="scrolls">📜 Scrolls</button>
-        ${data.gmConfig.enableWandStaffBuilder !== false ? `
-          <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "wands" ? "active" : ""}" data-tab="wands">🪄 Wands</button>
-        ` : ""}
-        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "magic" ? "active" : ""}" data-tab="magic">✨ Enchant</button>
-        ${data.gmConfig.enableWondrousCrafting !== false ? `
-          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${data.activeTab === "wondrous" ? "active" : ""}" data-tab="wondrous">🔮 Wondrous</button>
-        ` : ""}
-        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair">🔧 Repair (${data.repairableInventoryItems.length})</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Craft Bench</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${isArcaneGroup ? "active" : ""}" data-tab="${data.lastArcaneTab || "magic"}">✨ Arcane Studio</button>
+        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${isRepairGroup ? "active" : ""}" data-tab="${data.lastRepairTab || "repair"}">🔧 Repair &amp; Salvage${data.repairableInventoryItems.length ? ` (${data.repairableInventoryItems.length})` : ""}</button>
         <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Projects (${data.projects.length})</button>
         <button type="button" id="workshop-recipe-editor-btn" class="aeris-icon-btn" title="${data.isGM ? "Recipe Book & GM Recipe Adder / Editor" : "Browse Custom Recipes"}" style="color:var(--aeris-accent-strong);">
           <i class="fas fa-scroll"></i>
@@ -2349,6 +2390,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           </button>
         ` : ""}
       </nav>
+      ${isArcaneGroup ? `
+        <div style="display:flex; gap:6px; padding:4px 8px; background:rgba(155,89,182,0.08); border:1px solid rgba(155,89,182,0.28); border-radius:6px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:0.75em; font-weight:700; color:var(--aeris-magic); text-transform:uppercase; letter-spacing:0.4px; margin-right:4px;">Arcane Studio:</span>
+          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "magic" ? "selected" : ""}" data-tab="magic" style="${data.activeTab === "magic" ? "border-color:var(--aeris-magic); color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">✨ Enchant Gear</button>
+          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "potions" ? "selected" : ""}" data-tab="potions" style="${data.activeTab === "potions" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">⚗️ Brew Potions</button>
+          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "scrolls" ? "selected" : ""}" data-tab="scrolls" style="${data.activeTab === "scrolls" ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:rgba(212,175,55,0.2);" : ""}">📜 Scribe Scrolls</button>
+          ${data.gmConfig.enableWandStaffBuilder !== false ? `
+            <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "wands" ? "selected" : ""}" data-tab="wands" style="${data.activeTab === "wands" ? "border-color:#c59dff; color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">🪄 Wands &amp; Staves</button>
+          ` : ""}
+          ${data.gmConfig.enableWondrousCrafting !== false ? `
+            <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "wondrous" ? "selected" : ""}" data-tab="wondrous" style="${data.activeTab === "wondrous" ? "border-color:var(--aeris-magic); color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">🔮 Wondrous Items</button>
+          ` : ""}
+        </div>
+      ` : isRepairGroup ? `
+        <div style="display:flex; gap:6px; padding:4px 8px; background:rgba(230,126,34,0.08); border:1px solid rgba(230,126,34,0.28); border-radius:6px; flex-wrap:wrap; align-items:center;">
+          <span style="font-size:0.75em; font-weight:700; color:var(--aeris-warn); text-transform:uppercase; letter-spacing:0.4px; margin-right:4px;">Maintenance &amp; Recycling:</span>
+          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "repair" ? "selected" : ""}" data-tab="repair" style="${data.activeTab === "repair" ? "border-color:var(--aeris-warn); color:#ffd8a8; background:rgba(230,126,34,0.22);" : ""}">🔧 Repair Damaged Gear (${data.repairableInventoryItems.length})</button>
+          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "salvage" ? "selected" : ""}" data-tab="salvage" style="${data.activeTab === "salvage" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">♻️ Salvage &amp; Disenchant (${data.salvageableInventoryItems.length})</button>
+        </div>
+      ` : ""}
 
       ${data.activeTab === "bench" ? `
         <div class="aeris-columns">
@@ -3337,6 +3398,87 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a damaged item on the left to inspect repair specifications.</div>'}
           </div>
         </div>
+      ` : data.activeTab === "salvage" ? `
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div class="aeris-section-title" style="color:#2ecc71;">♻️ Unequipped Gear Ready for Salvage</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-bottom:6px;">
+              Equipped gear and artisan tools are protected automatically. Unequip an item on your sheet to recycle it here.
+            </div>
+            <input type="text" id="salvage-search-input" value="${data.salvageSearchTerm || ""}" placeholder="🔍 Filter unequipped weapons, armor, magic gear..." style="margin-bottom:6px;">
+            <div class="aeris-list">
+              ${salvageRows || '<div class="aeris-empty-state">No unequipped gear available to salvage or disenchant.</div>'}
+            </div>
+          </div>
+
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.2;">
+            <div class="aeris-section-title" style="color:#2ecc71;">♻️ Physical Salvage &amp; 🔮 Arcane Disenchant</div>
+            ${data.selectedSalvageItem && data.salvagePreview ? (() => {
+              const prev = data.salvagePreview;
+              const craftMod = (data.currentDiscipline?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
+              const scMod = (data.spellcraftSkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
+              return `
+                <div style="display:flex; flex-direction:column; gap:10px; font-size:0.84em;">
+                  <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
+                    <img src="${prev.item.img || "icons/svg/item-bag.svg"}" width="38" height="38" style="border-radius:5px; border:1px solid ${prev.isMagic ? "var(--aeris-magic)" : "var(--aeris-accent)"};" />
+                    <div style="flex:1; min-width:0;">
+                      <strong style="font-size:1.06em; color:var(--aeris-accent-strong); display:block;">${prev.item.name}</strong>
+                      <span style="color:var(--aeris-text-muted);">Value: ${formatGp(prev.priceGp)} GP · ${prev.isMagic ? `✨ Magical (Enh +${prev.enhTier || 0}${prev.cl ? `, CL ${prev.cl}` : ""})` : "Mundane / Masterwork"}</span>
+                    </div>
+                  </div>
+
+                  <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                    <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px; border-color:rgba(230,126,34,0.45);">
+                      <strong style="color:var(--aeris-warn); font-size:0.96em;">♻️ Physical Salvage</strong>
+                      <div style="font-size:0.82em; color:var(--aeris-text-muted);">Break down metal, hide, or timber into raw crafting stock.</div>
+                      <div class="aeris-req-row ok">
+                        <span>Base Yield: <strong>${prev.physical.qty}× ${prev.physical.name}</strong></span>
+                      </div>
+                      ${prev.isMagic ? `
+                        <div class="aeris-req-row ok">
+                          <span>Bonus Spillover: <strong>~${Math.max(1, Math.floor(prev.arcane.residueQty * 0.5))}× Arcane Residue</strong></span>
+                        </div>
+                      ` : ""}
+                      <div style="font-size:0.78em; color:var(--aeris-text-muted);">
+                        • <strong>Check:</strong> ${data.currentDiscipline?.label || "Craft"} (${craftMod >= 0 ? "+" : ""}${craftMod}) vs <strong>DC ${prev.salvageDc}</strong><br/>
+                        • <strong>MoS +50 / Nat 191+:</strong> 1.5× yield<br/>
+                        • <strong>MoS +60 / Nat 191+:</strong> Upgrades to <strong>Refined</strong> stock!
+                      </div>
+                      <button type="button" id="execute-salvage-btn" class="aeris-btn-repair" style="margin-top:auto;">
+                        ♻️ Break Down for Materials
+                      </button>
+                    </div>
+
+                    <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px; border-color:${prev.isMagic ? "rgba(155,89,182,0.5)" : "var(--aeris-border)"}; opacity:${prev.isMagic ? "1" : "0.52"};">
+                      <strong style="color:var(--aeris-magic); font-size:0.96em;">🔮 Arcane Disenchant</strong>
+                      <div style="font-size:0.82em; color:var(--aeris-text-muted);">Unravel arcane matrices into Arcane Residue &amp; Elemental Catalyst Gems.</div>
+                      ${prev.isMagic ? `
+                        <div class="aeris-req-row ok">
+                          <span>Base Yield: <strong>${prev.arcane.residueQty}× Arcane Residue</strong></span>
+                        </div>
+                        ${prev.arcane.catalyst ? `
+                          <div class="aeris-req-row ok">
+                            <span>Catalyst Gem: <strong>1× ${prev.arcane.catalyst.name}</strong></span>
+                          </div>
+                        ` : ""}
+                        <div style="font-size:0.78em; color:var(--aeris-text-muted);">
+                          • <strong>Check:</strong> Spellcraft (${scMod >= 0 ? "+" : ""}${scMod}) vs <strong>DC ${prev.disenchantDc}</strong><br/>
+                          • <strong>MoS +50 / Nat 191+:</strong> 1.5× Arcane Residue<br/>
+                          • <strong>MoS +40+:</strong> Also recovers 1× ${prev.physical.name}
+                        </div>
+                      ` : `
+                        <div class="aeris-empty-state" style="padding:18px 8px;">Not a magical item — use Physical Salvage instead.</div>
+                      `}
+                      <button type="button" id="execute-disenchant-btn" class="aeris-btn-magic" ${!prev.isMagic ? "disabled" : ""} style="margin-top:auto;">
+                        🔮 Disenchant for Residue
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              `;
+            })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select an unequipped item on the left to inspect its Physical Salvage and Arcane Disenchant material yields.</div>'}
+          </div>
+        </div>
       ` : `
         <div class="aeris-col aeris-col-scroll" style="flex:1;">
           ${activeProjectsHtml}
@@ -3385,10 +3527,51 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     root.querySelectorAll(".workshop-tab-btn").forEach(btn => {
       btn.addEventListener("click", e => {
-        this.activeTab = e.currentTarget.dataset.tab;
+        const nextTab = e.currentTarget.dataset.tab;
+        this.activeTab = nextTab;
+        if (["magic", "potions", "scrolls", "wands", "wondrous"].includes(nextTab)) this.lastArcaneTab = nextTab;
+        if (["repair", "salvage"].includes(nextTab)) this.lastRepairTab = nextTab;
         this.render();
       });
     });
+
+    // ── Salvage & Disenchant Sub-Tab Listeners ──
+    root.querySelector("#salvage-search-input")?.addEventListener("input", e => {
+      this.salvageSearchTerm = e.target.value;
+      this.render();
+    });
+    root.querySelectorAll(".salvage-select-row").forEach(row => {
+      row.addEventListener("click", () => {
+        this.selectedSalvageItem = this.actor.items.get(row.dataset.id) || null;
+        this.render();
+      });
+    });
+    const runSalvageAction = async (mode) => {
+      if (!this.selectedSalvageItem) return;
+      const targetItem = this.actor.items.get(this.selectedSalvageItem.id);
+      if (!targetItem) return;
+      const isDis = mode === "disenchant";
+      const ok = await DialogV2.confirm({
+        window: { title: isDis ? "🔮 Confirm Arcane Disenchant" : "♻️ Confirm Physical Salvage" },
+        content: `<p>Destroy <strong>1× ${targetItem.name}</strong> to ${isDis ? "unravel its magic into Arcane Residue &amp; Catalysts" : "break it down into raw crafting materials"}?</p>`,
+        yes: { label: isDis ? "Disenchant Item" : "Salvage Item" },
+        no: { label: "Cancel" }
+      });
+      if (!ok) return;
+      const disc = this._getAvailableDisciplines().find(d => d.key === this.selectedDiscipline) || this._getAvailableDisciplines()[0];
+      const sc = this._getSpellcraftSkill();
+      const buffInfo = this._getActorBuffModifiers(isDis ? "magic" : (disc?.type || "general"));
+      const skillMod = (isDis ? sc.mod : (disc?.mod || 0)) + (buffInfo?.totalCheckMod || 0);
+      const skillLabel = isDis ? "Spellcraft" : (disc?.label || "Craft");
+      const res = await executeItemSalvageOrDisenchant(this.actor, targetItem, { mode, skillMod, skillLabel });
+      if (res?.rewards?.length) {
+        ui.notifications.info(`${isDis ? "🔮 Disenchanted" : "♻️ Salvaged"} ${targetItem.name}: ${res.rewards.join(", ")}`);
+      }
+      if (!this.actor.items.get(targetItem.id)) this.selectedSalvageItem = null;
+      this.render();
+    };
+    root.querySelector("#execute-salvage-btn")?.addEventListener("click", () => runSalvageAction("salvage"));
+    root.querySelector("#execute-disenchant-btn")?.addEventListener("click", () => runSalvageAction("disenchant"));
 
     root.querySelector("#workshop-discipline-select")?.addEventListener("change", e => {
       this.selectedDiscipline = e.target.value;
@@ -5198,6 +5381,23 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         ];
       }
 
+      createdItemData.flags = createdItemData.flags || {};
+      const avgAlchemyTier = facetBreakdown.length > 0
+        ? Math.round(facetBreakdown.reduce((a, f) => a + f.tier, 0) / facetBreakdown.length)
+        : 0;
+      createdItemData.flags[MODULE_ID] = {
+        ...(createdItemData.flags[MODULE_ID] || {}),
+        varianceProfile: buildVarianceProfile({
+          source: proj.isScribeScroll ? `Scribed by ${this.actor.name}` : proj.isWandOrStaff ? `Carved by ${this.actor.name}` : proj.isMasterVenom ? `Distilled by ${this.actor.name}` : `Brewed by ${this.actor.name}`,
+          overallTier: avgAlchemyTier,
+          facets: facetBreakdown.map(fr => ({
+            label: fr.label,
+            value: `Tier ${fr.tier >= 0 ? `+${fr.tier}` : fr.tier}`,
+            tier: fr.tier
+          }))
+        })
+      };
+
       await this.actor.createEmbeddedDocuments("Item", [createdItemData]);
       projects.splice(idx, 1);
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
@@ -5633,7 +5833,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       itemData.system.hp = { base: Math.max(10, Math.round(scaledHp * stabilityEval.mult)), offset: 0 };
       itemData.system.identified = true;
       itemData.flags = itemData.flags || {};
-      itemData.flags[MODULE_ID] = { ...(itemData.flags[MODULE_ID] || {}), is10xScaled: true, disable10xSheet: true, disable10xCard: true };
+      itemData.flags[MODULE_ID] = {
+        ...(itemData.flags[MODULE_ID] || {}),
+        is10xScaled: true,
+        disable10xSheet: true,
+        disable10xCard: true,
+        varianceProfile: buildVarianceProfile({
+          source: `Crafted by ${this.actor.name}`,
+          overallTier: wOverall,
+          qualityLabel: wPrefix,
+          facets: facetRollBreakdown.map(fr => ({
+            label: fr.label,
+            value: `Tier ${fmtTier(fr.tier)}`,
+            tier: fr.tier
+          }))
+        })
+      };
 
       const wTags = [
         "Wondrous Crafted",
@@ -5897,6 +6112,21 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     const finalTags = Array.from(new Set(tagsList));
     itemData.system.tags = finalTags;
+
+    itemData.flags = itemData.flags || {};
+    itemData.flags[MODULE_ID] = {
+      ...(itemData.flags[MODULE_ID] || {}),
+      varianceProfile: buildVarianceProfile({
+        source: proj.isMagic ? `Enchanted by ${this.actor.name}` : `Crafted by ${this.actor.name}`,
+        overallTier,
+        qualityLabel: prefix,
+        facets: facetRollBreakdown.map(fr => ({
+          label: fr.label,
+          value: `Tier ${fmtTier(fr.tier)}`,
+          tier: fr.tier
+        }))
+      })
+    };
 
     const tagHtml = finalTags.map(t => `<span style="background:#2f3542;color:#fff;padding:2px 6px;border-radius:3px;font-size:0.75em;margin:2px;display:inline-block;">${t}</span>`).join(" ");
     const traitListHtml = identifiedTraits.map(tr => `<li>${tr}</li>`).join("");

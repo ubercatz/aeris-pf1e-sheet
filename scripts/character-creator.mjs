@@ -12,6 +12,12 @@ import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
 import { PAIZO_TRAITS_LIBRARY } from "./packs/pack-paizo-traits.mjs";
 import {
+  QUIRK_CATEGORIES,
+  GRANULAR_CHARACTER_QUIRKS,
+  drawRandomQuirks,
+  buildQuirkEmbeddedItem
+} from "./character-quirks.mjs";
+import {
   ALL_BUILTIN_PACKS,
   POWER_SYSTEM_META,
   isExternalPackEnabled,
@@ -99,6 +105,10 @@ export const DEFAULT_CREATOR_GM_CONFIG = {
   enableBackgroundSkills: false,
   extraStartingFeats: 0,
   startingTraitsCount: 2,
+  // Granular D200 Character Quirks / Natural Aptitudes (GM-Toggleable, Non-Roguelike)
+  enableCharacterQuirks: true,
+  quirkMode: "pick", // "pick" | "draft3" | "random"
+  maxCharacterQuirks: 1,
   startingGoldOverride: 0, // 0 = auto PF1e WBL
   additionalStartingGold: 0, // Bonus GP added on top of WBL or Override
   allowedAlignments: ["lg", "ng", "cg", "ln", "n", "cn", "le", "ne", "ce"],
@@ -1088,6 +1098,16 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     });
   }
 
+  // 3B. Granular D200 Character Quirks / Natural Aptitudes (GM-toggleable)
+  const gmQuirkCfg = getCreatorGmConfig();
+  if (gmQuirkCfg.enableCharacterQuirks !== false && Array.isArray(payload.selectedQuirkIds) && payload.selectedQuirkIds.length > 0) {
+    const maxQ = Math.max(1, Math.min(3, Number(gmQuirkCfg.maxCharacterQuirks || 1)));
+    for (const qId of payload.selectedQuirkIds.slice(0, maxQ)) {
+      const qDef = GRANULAR_CHARACTER_QUIRKS.find(q => q.id === qId);
+      if (qDef) embeddedToCreate.push(buildQuirkEmbeddedItem(qDef, isD200));
+    }
+  }
+
   // 4. Spells, Psionic Powers, Martial Maneuvers, Sphere Talents & Akashic Veils
   if (anySpellcaster) {
     for (const sp of (payload.spells || [])) {
@@ -1552,6 +1572,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     this.featSourceFilter = "all";
     this.featKindFilter = "all"; // "all" | "feats" | "traits"
     this.traitCategoryFilter = "all";
+    this.quirkCategoryFilter = "all";
     this.spellSearch = "";
     this.spellLevelFilter = "all";
     this.powerDisciplineFilter = "all";
@@ -1632,6 +1653,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
     if (!Array.isArray(d.purchasedGear)) {
       d.purchasedGear = [];
     }
+    if (!Array.isArray(d.selectedQuirkIds)) {
+      d.selectedQuirkIds = [];
+    }
+    if (!Array.isArray(d.draftedQuirkIds)) {
+      d.draftedQuirkIds = [];
+    }
   }
 
   _createInitialState(gmCfg) {
@@ -1682,6 +1709,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       archetypesByClass: {},
       classOptionsByClass: {},
       feats: [],
+      selectedQuirkIds: [],
+      draftedQuirkIds: [],
       spells: [],
       purchasedGear: [],
       starterKitId: "none"
@@ -2780,6 +2809,92 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 <button type="button" id="cc-add-cfeat-btn" class="aeris-btn-mini" style="align-self:flex-end;">+ Add Custom Entry</button>
               </div>
             ` : ""}
+
+            ${gmCfg.enableCharacterQuirks !== false ? (() => {
+              const qMode = gmCfg.quirkMode || "pick";
+              const maxQ = Math.max(1, Math.min(3, Number(gmCfg.maxCharacterQuirks || 1)));
+              const selIds = Array.isArray(st.selectedQuirkIds) ? st.selectedQuirkIds : [];
+              const draftIds = Array.isArray(st.draftedQuirkIds) ? st.draftedQuirkIds : [];
+              const selectedQuirks = selIds.map(id => GRANULAR_CHARACTER_QUIRKS.find(q => q.id === id)).filter(Boolean);
+              const draftQuirks = draftIds.map(id => GRANULAR_CHARACTER_QUIRKS.find(q => q.id === id)).filter(Boolean);
+              const modeLabel = qMode === "draft3" ? "Draft 3 · Keep " + maxQ : qMode === "random" ? "Random Roll" : "Player Pick";
+              const visibleQuirks = this.quirkCategoryFilter === "all"
+                ? GRANULAR_CHARACTER_QUIRKS
+                : GRANULAR_CHARACTER_QUIRKS.filter(q => q.cat === this.quirkCategoryFilter);
+
+              return `
+                <div class="aeris-card" style="display:flex; flex-direction:column; gap:7px; border-color:rgba(197,157,255,0.45); background:linear-gradient(180deg, rgba(197,157,255,0.06), rgba(17,20,28,0.85));">
+                  <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                    <strong style="color:#d6b8ff; font-size:0.9em;">🎲 D200 Natural Aptitudes / Quirks (${selectedQuirks.length}/${maxQ})</strong>
+                    <span class="aeris-count-pill" style="font-size:0.74em; color:#d6b8ff;">${modeLabel} · Optional</span>
+                  </div>
+                  <div style="font-size:0.78em; color:var(--aeris-text-muted);">
+                    Micro-granular D200 aptitudes (+2 to +8) that make each character organically distinct without breaking PF1e balance.
+                  </div>
+                  ${selectedQuirks.length > 0 ? `
+                    <div style="display:flex; flex-direction:column; gap:4px;">
+                      ${selectedQuirks.map(q => `
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:4px 8px; border-radius:4px; background:rgba(197,157,255,0.14); border:1px solid rgba(197,157,255,0.4); font-size:0.8em;">
+                          <span><strong style="color:#e6d4ff;">${esc(q.name)}</strong> — <span style="color:var(--aeris-text);">${esc(q.summary)}</span></span>
+                          ${qMode !== "random" || isGM ? `<button type="button" class="cc-del-quirk-btn aeris-btn-mini" data-qid="${esc(q.id)}" style="color:var(--aeris-danger); padding:1px 6px;">✕</button>` : ""}
+                        </div>
+                      `).join("")}
+                    </div>
+                  ` : ""}
+
+                  ${qMode === "random" ? `
+                    <div style="display:flex; gap:6px; align-items:center;">
+                      <button type="button" id="cc-roll-random-quirks-btn" class="aeris-btn-mini" style="border-color:#c59dff; color:#e6d4ff;" ${selectedQuirks.length >= maxQ && !isGM ? "disabled" : ""}>
+                        🎲 ${selectedQuirks.length > 0 ? (isGM ? "GM Reroll Quirk(s)" : "Quirk Rolled") : `Roll ${maxQ} Random Quirk${maxQ > 1 ? "s" : ""}`}
+                      </button>
+                    </div>
+                  ` : qMode === "draft3" ? `
+                    <div style="display:flex; flex-direction:column; gap:5px;">
+                      <div style="display:flex; gap:6px; align-items:center;">
+                        <button type="button" id="cc-draft-quirks-btn" class="aeris-btn-mini" style="border-color:#c59dff; color:#e6d4ff;" ${draftQuirks.length > 0 && !isGM ? "disabled" : ""}>
+                          🃏 ${draftQuirks.length > 0 ? (isGM ? "GM Redraw 3 Options" : "3 Options Drafted") : "Draw 3 Random Quirks"}
+                        </button>
+                      </div>
+                      ${draftQuirks.length > 0 ? `
+                        <div style="display:flex; flex-direction:column; gap:4px;">
+                          ${draftQuirks.map(q => {
+                            const picked = selIds.includes(q.id);
+                            return `
+                              <div class="cc-toggle-quirk-row" data-qid="${esc(q.id)}" style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:5px 8px; border-radius:4px; cursor:pointer; background:${picked ? "rgba(197,157,255,0.2)" : "#11141c"}; border:1px solid ${picked ? "#c59dff" : "var(--aeris-border)"}; font-size:0.8em;">
+                                <span><strong>${esc(q.name)}</strong> — <span style="color:var(--aeris-text-muted);">${esc(q.summary)}</span></span>
+                                <span style="color:${picked ? "#4cd98a" : "#c59dff"}; font-weight:700; flex-shrink:0;">${picked ? "✓ Kept" : "Keep"}</span>
+                              </div>
+                            `;
+                          }).join("")}
+                        </div>
+                      ` : ""}
+                    </div>
+                  ` : `
+                    <div style="display:flex; gap:6px; align-items:center;">
+                      <select id="cc-quirk-cat" style="flex:1; font-size:0.8em;">
+                        <option value="all" ${this.quirkCategoryFilter === "all" ? "selected" : ""}>All 48 Quirks (6 Categories)</option>
+                        ${QUIRK_CATEGORIES.map(c => `<option value="${esc(c.id)}" ${this.quirkCategoryFilter === c.id ? "selected" : ""}>${c.label}</option>`).join("")}
+                      </select>
+                      <button type="button" id="cc-roll-random-quirks-btn" class="aeris-btn-mini" style="border-color:#c59dff; color:#e6d4ff; font-size:0.78em;" title="Surprise me with a random quirk">🎲 Surprise Me</button>
+                    </div>
+                    <div style="max-height:155px; overflow-y:auto; display:flex; flex-direction:column; gap:3px; padding-right:2px;">
+                      ${visibleQuirks.map(q => {
+                        const picked = selIds.includes(q.id);
+                        return `
+                          <div class="cc-toggle-quirk-row" data-qid="${esc(q.id)}" style="display:flex; justify-content:space-between; align-items:center; gap:6px; padding:4px 7px; border-radius:4px; cursor:pointer; background:${picked ? "rgba(197,157,255,0.18)" : "#11141c"}; border:1px solid ${picked ? "#c59dff" : "var(--aeris-border)"}; font-size:0.78em;">
+                            <div style="min-width:0;">
+                              <strong style="color:${picked ? "#e6d4ff" : "var(--aeris-text)"};">${esc(q.name)}</strong>
+                              <span style="color:var(--aeris-text-muted);"> — ${esc(q.summary)}</span>
+                            </div>
+                            <span style="color:${picked ? "#4cd98a" : "var(--aeris-accent-strong)"}; font-weight:700; flex-shrink:0;">${picked ? "✓" : "+"}</span>
+                          </div>
+                        `;
+                      }).join("")}
+                    </div>
+                  `}
+                </div>
+              `;
+            })() : ""}
           </div>
         </div>
       `;
@@ -3140,6 +3255,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
           <div class="aeris-card">
             <label class="aeris-field-label">Feats &amp; Traits (${st.feats.length})</label>
             <div style="font-size:0.84em;">${st.feats.map(f => f.name).join(", ") || "None selected"}</div>
+            ${gmCfg.enableCharacterQuirks !== false && (st.selectedQuirkIds || []).length > 0 ? `
+              <div style="margin-top:6px; padding-top:5px; border-top:1px solid var(--aeris-border); font-size:0.82em; color:#d6b8ff;">
+                <strong>🎲 D200 Quirks:</strong> ${st.selectedQuirkIds.map(id => GRANULAR_CHARACTER_QUIRKS.find(q => q.id === id)?.name).filter(Boolean).join(", ")}
+              </div>
+            ` : ""}
           </div>
           <div class="aeris-card">
             <label class="aeris-field-label">Spells / Powers / Talents (${st.spells.length}) &amp; Skills (${derived.totalSkillSpent * scale}/${derived.totalSkillPoints * scale} ranks)</label>
@@ -3671,6 +3791,47 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
 
+    // ── Step 6B Listeners (Granular D200 Character Quirks) ──
+    root.querySelector("#cc-quirk-cat")?.addEventListener("change", e => {
+      this.quirkCategoryFilter = e.target.value || "all";
+      this.render();
+    });
+    root.querySelectorAll(".cc-toggle-quirk-row").forEach(row => row.addEventListener("click", () => {
+      const qid = row.dataset.qid;
+      if (!qid) return;
+      const maxQ = Math.max(1, Math.min(3, Number(gmCfg.maxCharacterQuirks || 1)));
+      this.draft.selectedQuirkIds = Array.isArray(this.draft.selectedQuirkIds) ? this.draft.selectedQuirkIds : [];
+      const idx = this.draft.selectedQuirkIds.indexOf(qid);
+      if (idx >= 0) {
+        this.draft.selectedQuirkIds.splice(idx, 1);
+      } else {
+        if (this.draft.selectedQuirkIds.length >= maxQ) {
+          if (maxQ === 1) this.draft.selectedQuirkIds = [qid];
+          else return ui.notifications.warn(`You can select at most ${maxQ} character quirk(s). Remove one first.`);
+        } else {
+          this.draft.selectedQuirkIds.push(qid);
+        }
+      }
+      this.render();
+    }));
+    root.querySelectorAll(".cc-del-quirk-btn").forEach(btn => btn.addEventListener("click", () => {
+      const qid = btn.dataset.qid;
+      this.draft.selectedQuirkIds = (this.draft.selectedQuirkIds || []).filter(id => id !== qid);
+      this.render();
+    }));
+    root.querySelector("#cc-draft-quirks-btn")?.addEventListener("click", () => {
+      const drawn = drawRandomQuirks(3, []);
+      this.draft.draftedQuirkIds = drawn.map(q => q.id);
+      this.draft.selectedQuirkIds = [];
+      this.render();
+    });
+    root.querySelector("#cc-roll-random-quirks-btn")?.addEventListener("click", () => {
+      const maxQ = Math.max(1, Math.min(3, Number(gmCfg.maxCharacterQuirks || 1)));
+      const drawn = drawRandomQuirks(maxQ, []);
+      this.draft.selectedQuirkIds = drawn.map(q => q.id);
+      this.render();
+    });
+
     // ── Step 7 Listeners (Spells, Psionic Powers, Maneuvers, Spheres & Veils) ──
     root.querySelector("#cc-spell-caster")?.addEventListener("change", e => {
       this.selectedCasterClassName = e.target.value;
@@ -4195,6 +4356,30 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             <label><input type="checkbox" data-cfg-bool="allowTeamworkFeats" ${cfg.allowTeamworkFeats !== false ? "checked" : ""}> Allow Teamwork Feats</label>
             <label><input type="checkbox" data-cfg-bool="allow3ppFavoredClass" ${cfg.allow3ppFavoredClass !== false ? "checked" : ""}> Allow 3rd-Party (3PP) Favored Class Bonuses</label>
             <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Player Feats &amp; Traits</label>
+          </div>
+        </div>
+
+        <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px; border-color:rgba(197,157,255,0.45);">
+          <div class="aeris-section-title" style="margin-bottom:2px; color:#d6b8ff;">🎲 Granular D200 Character Quirks / Natural Aptitudes (48 Grounded Options)</div>
+          <div style="font-size:0.8em; color:var(--aeris-text-muted);">
+            Optional micro-granular D200 character aptitudes (+2 to +8). Toggle OFF if you prefer strictly classic characters without starting quirks.
+          </div>
+          <label style="font-weight:700; color:#e6d4ff;">
+            <input type="checkbox" data-cfg-bool="enableCharacterQuirks" ${cfg.enableCharacterQuirks !== false ? "checked" : ""}> Enable Granular Character Quirks in Step 6
+          </label>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+            <div>
+              <label class="aeris-field-label">Player Selection Mode</label>
+              <select data-cfg-str="quirkMode" style="width:100%;">
+                <option value="pick" ${(cfg.quirkMode || "pick") === "pick" ? "selected" : ""}>Player Picks Any (from 48 across 6 categories)</option>
+                <option value="draft3" ${cfg.quirkMode === "draft3" ? "selected" : ""}>Draft 3 Random · Keep Chosen</option>
+                <option value="random" ${cfg.quirkMode === "random" ? "selected" : ""}>Random Roll (GM can reroll)</option>
+              </select>
+            </div>
+            <div>
+              <label class="aeris-field-label">Max Quirks Per Character (1–3)</label>
+              <input type="number" data-cfg-int="maxCharacterQuirks" value="${cfg.maxCharacterQuirks ?? 1}" min="1" max="3">
+            </div>
           </div>
         </div>
 
