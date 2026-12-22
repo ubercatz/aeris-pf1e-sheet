@@ -21,6 +21,14 @@ import {
   tagSelectedPlaceableAsStation,
   ensureArtisanToolsCompendium
 } from "./artisan-tools-registry.mjs";
+import {
+  EXOTIC_WONDROUS_MATERIAL_RULES,
+  buildRegexFromKeywords,
+  getCustomWorkshopRecipes,
+  findRecipeOverride,
+  getRecommendedCraftersForWondrous,
+  openWorkshopRecipeEditor
+} from "./workshop-recipe-editor.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -89,7 +97,7 @@ export const SMART_DISCIPLINE_CATEGORIES = {
     pattern: /\b(firearm|firearms|gun|guns|gunsmith|black\s*powder|munition|bombardier|musket|pistol)/i
   },
   alchemy: {
-    label: "Alchemy & Brewing",
+    label: "Alchemy, Potions & Brewing",
     packs: ["pf1.items", "pf1.weapons-and-ammo"],
     pattern: /\b(alchem|apothecary|chemist|herbal|distill|brewer|brewing|vintner|winemaker|elixir|potion)/i
   },
@@ -97,6 +105,16 @@ export const SMART_DISCIPLINE_CATEGORIES = {
     label: "Poison & Toxins",
     packs: ["pf1.items"],
     pattern: /\b(poison|toxin|toxicolog|venom|assassin)/i
+  },
+  calligraphy: {
+    label: "Calligraphy, Scrolls & Runes",
+    packs: ["pf1.items"],
+    pattern: /\b(calligraph|scroll|glyph|runescrib|illuminat|vellum|spellbook|sigil)/i
+  },
+  wandcraft: {
+    label: "Wand, Rod & Staffwright",
+    packs: ["pf1.items", "pf1.weapons-and-ammo"],
+    pattern: /\b(wand|wandcraft|wandmak|staffwright|staffmak|rodsmith|rodmak|scepter|arcanist.*craft|artificer)/i
   },
   leather: {
     label: "Leather, Cobbler & Saddler",
@@ -157,6 +175,13 @@ export function resolveSmartDisciplineType(name, identifier = "") {
     alchemy: "alchemy",
     poi: "poison",
     poison: "poison",
+    cal: "calligraphy",
+    calligraphy: "calligraphy",
+    scrolls: "calligraphy",
+    wnd: "wandcraft",
+    wandcraft: "wandcraft",
+    wands: "wandcraft",
+    staves: "wandcraft",
     siege: "traps",
     traps: "traps",
     blk: "blacksmith",
@@ -202,15 +227,15 @@ export const CRAFT_MATERIAL_RULES = {
 };
 
 export const REFINING_RECIPES = [
-  { id: "refine_steel", name: "Refined Steel Ingot", rawLabel: "2x Steel Ingot", rawPattern: /steel ingot|iron bar|steel bar/i, rawQty: 2, dc: 140, minRanks: 30, targetPrice: 25, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp" },
-  { id: "refine_timber", name: "Refined Crafting Timber", rawLabel: "2x Crafting Timber", rawPattern: /crafting timber|wood log|hardwood/i, rawQty: 2, dc: 140, minRanks: 30, targetPrice: 15, weight: 3.0, img: "icons/commodities/materials/wood-log.webp" },
-  { id: "refine_leather", name: "Refined Treated Leather", rawLabel: "2x Treated Leather", rawPattern: /treated leather|cured hide|leather roll/i, rawQty: 2, dc: 140, minRanks: 30, targetPrice: 20, weight: 1.5, img: "icons/commodities/leather/leather-brown.webp" },
-  { id: "refine_mithral", name: "Refined Mithral Ingot", rawLabel: "2x Mithral Ingot", rawPattern: /mithral ingot|mithral bar/i, rawQty: 2, dc: 180, minRanks: 30, targetPrice: 1500, weight: 1.0, img: "icons/commodities/metal/ingot-silver.webp" },
-  { id: "refine_adamantine", name: "Refined Adamantine Ingot", rawLabel: "2x Adamantine Ingot", rawPattern: /adamantine ingot|adamantine bar/i, rawQty: 2, dc: 220, minRanks: 30, targetPrice: 3000, weight: 2.0, img: "icons/commodities/metal/ingot-engraved-metal.webp" },
-  { id: "refine_coldiron", name: "Refined Cold Iron Ingot", rawLabel: "2x Cold Iron Ingot", rawPattern: /cold iron ingot|cold iron bar/i, rawQty: 2, dc: 160, minRanks: 30, targetPrice: 200, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp" },
-  { id: "refine_silversheen", name: "Refined Alchemical Silver Ingot", rawLabel: "2x Alchemical Silver Ingot", rawPattern: /alchemical silver|silver ingot/i, rawQty: 2, dc: 150, minRanks: 30, targetPrice: 100, weight: 2.0, img: "icons/commodities/metal/ingot-silver.webp" },
-  { id: "refine_darkwood", name: "Refined Darkwood Timber", rawLabel: "2x Darkwood Timber", rawPattern: /darkwood timber|darkwood log/i, rawQty: 2, dc: 180, minRanks: 30, targetPrice: 200, weight: 1.5, img: "icons/commodities/materials/wood-log.webp" },
-  { id: "refine_dragonhide", name: "Refined Dragon Scales", rawLabel: "2x Dragon Scales / Hide", rawPattern: /dragon scale|dragonhide/i, rawQty: 2, dc: 220, minRanks: 30, targetPrice: 1000, weight: 2.0, img: "icons/commodities/biological/scale-reptile-grey.webp" }
+  { id: "refine_steel", name: "Refined Steel Ingot", rawLabel: "Steel Ingot", rawPattern: /steel ingot|iron bar|steel bar/i, rawQty: 2, dc: 140, minRanks: 30, targetPrice: 25, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp" },
+  { id: "refine_timber", name: "Refined Crafting Timber", rawLabel: "Crafting Timber", rawPattern: /crafting timber|wood log|hardwood/i, rawQty: 2, dc: 140, minRanks: 30, targetPrice: 15, weight: 3.0, img: "icons/svg/chest.svg" },
+  { id: "refine_leather", name: "Refined Treated Leather", rawLabel: "Treated Leather", rawPattern: /treated leather|cured hide|leather roll/i, rawQty: 2, dc: 140, minRanks: 30, targetPrice: 20, weight: 1.5, img: "icons/svg/item-bag.svg" },
+  { id: "refine_mithral", name: "Refined Mithral Ingot", rawLabel: "Mithral Ingot", rawPattern: /mithral ingot|mithral bar/i, rawQty: 2, dc: 180, minRanks: 30, targetPrice: 1500, weight: 1.0, img: "icons/commodities/metal/ingot-silver.webp" },
+  { id: "refine_adamantine", name: "Refined Adamantine Ingot", rawLabel: "Adamantine Ingot", rawPattern: /adamantine ingot|adamantine bar/i, rawQty: 2, dc: 220, minRanks: 30, targetPrice: 3000, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp" },
+  { id: "refine_coldiron", name: "Refined Cold Iron Ingot", rawLabel: "Cold Iron Ingot", rawPattern: /cold iron ingot|cold iron bar/i, rawQty: 2, dc: 160, minRanks: 30, targetPrice: 200, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp" },
+  { id: "refine_silversheen", name: "Refined Alchemical Silver Ingot", rawLabel: "Alchemical Silver Ingot", rawPattern: /alchemical silver|silver ingot/i, rawQty: 2, dc: 150, minRanks: 30, targetPrice: 100, weight: 2.0, img: "icons/commodities/metal/ingot-silver.webp" },
+  { id: "refine_darkwood", name: "Refined Darkwood Timber", rawLabel: "Darkwood Timber", rawPattern: /darkwood timber|darkwood log/i, rawQty: 2, dc: 180, minRanks: 30, targetPrice: 200, weight: 1.5, img: "icons/svg/chest.svg" },
+  { id: "refine_dragonhide", name: "Refined Dragon Scales", rawLabel: "Dragon Scales / Hide", rawPattern: /dragon scale|dragonhide/i, rawQty: 2, dc: 220, minRanks: 30, targetPrice: 1000, weight: 2.0, img: "icons/svg/shield.svg" }
 ];
 
 export class PlayerWorkshopApp extends ApplicationV2 {
@@ -299,13 +324,42 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     };
   }
 
+  _isConsumableOrAlchemicalItem(item) {
+    if (!item) return false;
+    const type = String(item.type || "").toLowerCase();
+    const subType = String(item.system?.subType || item.system?.weaponSubtype || "").toLowerCase();
+    const eqType = String(item.system?.equipmentType || "").toLowerCase();
+    const name = String(item.name || "").toLowerCase();
+    if (type === "consumable") return true;
+    if (["potion", "poison", "scroll", "wand", "alchemical", "food", "splash"].includes(subType)) return true;
+    if (["alchemical", "food"].includes(eqType)) return true;
+    if (/\b(acid|alchemist's\s*fire|alkali\s*flask|antitoxin|antiplague|bloodblock|tanglefoot|smokestick|sunrod|thunderstone|tindertwig|holy\s*water|unholy\s*water|liquid\s*ice|vial|flask|bottle|ale|wine|mead|absinthe|spirits|elixir|potion|oil\b|salve|unguent|balm|draught|brew|poison|venom|toxin|scroll|ration|food|incense|perfume|powder|dust|chalk|ink|paper|parchment|vellum|candle|torch|soap|weapon\s*blanch|smelling\s*salt|soothe|ambrosia|cytillesh|alchemical)\b/i.test(name)) {
+      return true;
+    }
+    return false;
+  }
+
+  _supportsMasterwork(item) {
+    if (!item) return false;
+    if (item.isRefiningRecipe || item.isToolBlueprint || item.isWondrousCrossover || isMagicOrWondrousItem(item)) return false;
+    const override = findRecipeOverride(item);
+    if (override && typeof override.allowMasterwork === "boolean") return override.allowMasterwork;
+    if (this._isConsumableOrAlchemicalItem(item)) return false;
+    const type = String(item.type || "").toLowerCase();
+    if (type === "weapon" || type === "armor" || type === "shield" || item.system?.armor !== undefined) return true;
+    return false;
+  }
+
   _getRequiredToolTierForRecipe(item, isMasterwork = false) {
     const gmConfig = getWorkshopGmConfig();
     if (!item) return "standard";
     if (item.isRefiningRecipe) return "none";
     if (item.isToolBlueprint) return item.requiredToolTier || "none";
+    const override = findRecipeOverride(item);
+    if (override?.requiredToolTier) return override.requiredToolTier;
     if (gmConfig.enforceTieredTools === false) return "standard";
-    return isMasterwork ? "masterwork" : "standard";
+    const effMw = this._supportsMasterwork(item) && isMasterwork;
+    return effMw ? "masterwork" : "standard";
   }
 
   _getRequiredMagicToolTier(totalEquivalentBonus = 1) {
@@ -338,16 +392,37 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   _calculateWondrousIngredients(item, invSnapshot = null) {
     const inventory = invSnapshot || this._getCraftInventorySnapshot();
+    const override = findRecipeOverride(item);
+    if (override?.ingredients?.length) {
+      const resolved = override.ingredients.map(ing => {
+        const pat = buildRegexFromKeywords(ing.keywords, ing.label);
+        const matchingItems = inventory.filter(invItem => pat.test(invItem.name));
+        const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
+        const qty = Math.max(1, Number(ing.qty || 1));
+        return {
+          label: ing.label,
+          pattern: pat,
+          qty,
+          unitWeight: Number(ing.unitWeight || 0.3),
+          available: totalAvailable,
+          satisfied: totalAvailable >= qty,
+          matchingItemIds: matchingItems.map(m => m.id)
+        };
+      });
+      return { list: resolved, allSatisfied: resolved.every(r => r.satisfied) };
+    }
+
     const priceGp = Math.max(10, getItemPrice(item) || 100);
     const cat = classifyWondrousCategory(item);
     const slot = String(item?.system?.slot || "").toLowerCase();
     const name = String(item?.name || "").toLowerCase();
+    const estCl = Number(item?.system?.cl || 0) || Math.ceil(Math.sqrt(priceGp / 100));
 
     const residueQty = Math.max(1, Math.min(20, Math.ceil(Math.sqrt(priceGp / 250))));
     const reqs = [
       {
         label: "Arcane Residue",
-        pattern: /(arcane residue|enchanting dust|arcane dust)/i,
+        pattern: /(arcane residue|enchanting dust|arcane dust|residuum)/i,
         qty: residueQty,
         unitWeight: 0.1
       }
@@ -355,22 +430,47 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     if (cat === "potion") {
       reqs.push({
-        label: "Alchemical Reagents / Glass Vial",
-        pattern: /(reagent|extract|herb|vial|flask|glass|solvent|salt)/i,
+        label: "Alchemical Reagents / Botanical Extracts",
+        pattern: /(reagent|extract|herb|solvent|salt|alchemical)/i,
         qty: 1,
         unitWeight: 0.2
       });
-    } else if (cat === "scroll") {
       reqs.push({
-        label: "Parchment / Arcane Ink",
-        pattern: /(parchment|paper|vellum|ink|quill|reagent|extract)/i,
+        label: "Crystal / Glass Vial",
+        pattern: /(vial|flask|bottle|glass|phial)/i,
         qty: 1,
         unitWeight: 0.1
       });
-    } else if (cat === "ring" || ["neck", "eyes"].includes(slot) || /\b(ring|amulet|necklace|crown|circlet|gem|crystal|ioun|pearl|rod|lens|mirror)\b/i.test(name)) {
+    } else if (cat === "scroll") {
       reqs.push({
-        label: "Refined Metal / Gem Setting",
-        pattern: /(metal|steel|iron|silver|gold|mithral|ingot|gem|ruby|sapphire|emerald|diamond|quartz|crystal|opal)/i,
+        label: "Fine Parchment / Vellum",
+        pattern: /(parchment|paper|vellum|scroll\s*stock)/i,
+        qty: 1,
+        unitWeight: 0.1
+      });
+      reqs.push({
+        label: "Arcane / Runic Ink",
+        pattern: /(ink|pigment|quill|lampblack|reagent)/i,
+        qty: 1,
+        unitWeight: 0.1
+      });
+    } else if (cat === "wand_rod_staff") {
+      reqs.push({
+        label: "Carved Wood / Darkwood Core",
+        pattern: /(darkwood|heartwood|wood|timber|lumber|rod|metal|ingot)/i,
+        qty: 1,
+        unitWeight: 0.5
+      });
+      reqs.push({
+        label: "Focus Crystal / Gem",
+        pattern: /(crystal|quartz|gem|ruby|sapphire|emerald|diamond|opal|pearl|lens)/i,
+        qty: 1,
+        unitWeight: 0.2
+      });
+    } else if (cat === "ring" || ["neck", "eyes"].includes(slot) || /\b(ring|amulet|necklace|crown|circlet|gem|crystal|ioun|pearl|lens|mirror)\b/i.test(name)) {
+      reqs.push({
+        label: "Precious Metal / Gem Setting",
+        pattern: /(metal|steel|iron|silver|gold|platinum|mithral|ingot|gem|ruby|sapphire|emerald|diamond|quartz|crystal|opal)/i,
         qty: 1,
         unitWeight: 0.5
       });
@@ -383,7 +483,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       });
     } else if (["body", "chest", "shoulders", "head", "headband"].includes(slot) || /\b(cloak|robe|mantle|hat|headband|vest|carpet|scarf|mask)\b/i.test(name)) {
       reqs.push({
-        label: "Fine Cloth / Treated Leather",
+        label: "Fine Cloth / Silk Weave",
         pattern: /(cloth|silk|linen|wool|velvet|canvas|thread|leather|hide)/i,
         qty: 1,
         unitWeight: 0.5
@@ -394,6 +494,29 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         pattern: /(steel|iron|metal|ingot|wood|timber|leather|crystal|quartz|glass|gem|reagent)/i,
         qty: 1,
         unitWeight: 1.0
+      });
+    }
+
+    // Add Unique / Exotic Wondrous Material when item theme matches (or High-CL Mana Core)
+    let matchedExotic = false;
+    for (const rule of EXOTIC_WONDROUS_MATERIAL_RULES) {
+      if (rule.match.test(name)) {
+        reqs.push({
+          label: `${rule.label} (Unique Material)`,
+          pattern: rule.pattern,
+          qty: 1,
+          unitWeight: rule.unitWeight
+        });
+        matchedExotic = true;
+        break;
+      }
+    }
+    if (!matchedExotic && (estCl >= 9 || priceGp >= 10000)) {
+      reqs.push({
+        label: "Pure Mana Crystal / Residuum Core (High-Tier)",
+        pattern: /(mana\s*crystal|residuum|arcane\s*core|diamond|star\s*ruby|dragonheart|arcane\s*residue)/i,
+        qty: 1,
+        unitWeight: 0.2
       });
     }
 
@@ -708,6 +831,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   }
 
   _computeItemCraftMetrics(item) {
+    const override = findRecipeOverride(item);
+    if (override && Number.isFinite(Number(override.dc))) {
+      return { dc: Number(override.dc), costMult: 1.0, isExotic: false, isSimple: false, isCustomOverride: true };
+    }
     if (item.isRefiningRecipe) {
       return { dc: item.dc, materialUnits: item.rawQty, costMult: 1.0, isExotic: false, isSimple: false };
     }
@@ -779,11 +906,34 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
   _calculateRequiredIngredients(baseItem, chosenMaterialKey, isMasterwork = true, invSnapshot = null) {
     const inventory = invSnapshot || this._getCraftInventorySnapshot();
+
+    // 1. Check Custom Recipe or GM Blueprint Override FIRST!
+    const override = findRecipeOverride(baseItem);
+    if (override?.ingredients?.length) {
+      const resolved = override.ingredients.map(ing => {
+        const pat = buildRegexFromKeywords(ing.keywords, ing.label);
+        const matchingItems = inventory.filter(invItem => pat.test(invItem.name));
+        const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
+        const qty = Math.max(1, Number(ing.qty || 1));
+        return {
+          label: String(ing.label || "Material").replace(/^\d+\s*[x×]\s*/i, ""),
+          pattern: pat,
+          qty,
+          unitWeight: Number(ing.unitWeight || 0.5),
+          available: totalAvailable,
+          satisfied: totalAvailable >= qty,
+          matchingItemIds: matchingItems.map(m => m.id)
+        };
+      });
+      return { list: resolved, allSatisfied: resolved.every(r => r.satisfied) };
+    }
+
     if (baseItem.isRefiningRecipe) {
       const matchingItems = inventory.filter(invItem => baseItem.rawPattern.test(invItem.name));
       const totalAvailable = matchingItems.reduce((acc, it) => acc + it.qty, 0);
+      const cleanLabel = String(baseItem.rawLabel || "").replace(/^\d+\s*[x×]\s*/i, "");
       return {
-        list: [{ label: baseItem.rawLabel, qty: baseItem.rawQty, unitWeight: baseItem.weight || 2.0, available: totalAvailable, satisfied: totalAvailable >= baseItem.rawQty, matchingItemIds: matchingItems.map(m => m.id) }],
+        list: [{ label: cleanLabel, qty: baseItem.rawQty, unitWeight: baseItem.weight || 2.0, available: totalAvailable, satisfied: totalAvailable >= baseItem.rawQty, matchingItemIds: matchingItems.map(m => m.id) }],
         allSatisfied: totalAvailable >= baseItem.rawQty
       };
     }
@@ -811,32 +961,54 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     const type = baseItem.type;
     const subType = (baseItem.system?.subType || baseItem.system?.weaponSubtype || "").toLowerCase();
-    const name = baseItem.name.toLowerCase();
+    const name = String(baseItem.name || "").toLowerCase();
+    const priceGp = getItemPrice(baseItem) || 10;
+    const effectiveMw = this._supportsMasterwork(baseItem) && isMasterwork;
     const ingredients = [];
 
     const matRule = CRAFT_MATERIAL_RULES[chosenMaterialKey] || CRAFT_MATERIAL_RULES.base;
     const isSpecialMat = chosenMaterialKey !== "base" && chosenMaterialKey !== "steel";
     const metrics = this._computeItemCraftMetrics(baseItem);
 
-    const getMetalName = () => isMasterwork ? (isSpecialMat ? matRule.refinedUnit : "Refined Steel Ingot") : (isSpecialMat ? matRule.rawUnit : "Steel Ingot");
-    const getWoodName = () => isMasterwork ? (isSpecialMat ? matRule.refinedUnit : "Refined Crafting Timber") : (isSpecialMat ? matRule.rawUnit : "Crafting Timber / Wood");
-    const getLeatherName = () => isMasterwork ? (isSpecialMat ? matRule.refinedUnit : "Refined Treated Leather") : (isSpecialMat ? matRule.rawUnit : "Treated Leather");
+    const getMetalName = () => effectiveMw ? (isSpecialMat ? matRule.refinedUnit : "Refined Steel Ingot") : (isSpecialMat ? matRule.rawUnit : "Steel Ingot");
+    const getWoodName = () => effectiveMw ? (isSpecialMat ? matRule.refinedUnit : "Refined Crafting Timber") : (isSpecialMat ? matRule.rawUnit : "Crafting Timber / Wood");
+    const getLeatherName = () => effectiveMw ? (isSpecialMat ? matRule.refinedUnit : "Refined Treated Leather") : (isSpecialMat ? matRule.rawUnit : "Treated Leather");
 
-    const getMetalPat = () => isMasterwork
+    const getMetalPat = () => effectiveMw
       ? (isSpecialMat ? new RegExp(`refined.*${matRule.name}`, "i") : /refined.*(steel|iron|metal|bar|ingot|plate)/i)
       : (isSpecialMat ? new RegExp(matRule.name, "i") : /(steel|iron|metal|bar|ingot|plate)/i);
 
-    const getWoodPat = () => isMasterwork
+    const getWoodPat = () => effectiveMw
       ? (isSpecialMat ? new RegExp(`refined.*${matRule.name}`, "i") : /refined.*(wood|timber|lumber|haft|stave)/i)
       : (isSpecialMat ? new RegExp(matRule.name, "i") : /(wood|timber|lumber|haft|stave)/i);
 
-    const getLeatherPat = () => isMasterwork
+    const getLeatherPat = () => effectiveMw
       ? (isSpecialMat ? new RegExp(`refined.*${matRule.name}`, "i") : /refined.*(leather|hide|pelt|skin)/i)
       : (isSpecialMat ? new RegExp(matRule.name, "i") : /(leather|hide|pelt|skin)/i);
 
     const exoticExtra = metrics.isExotic ? 1 : 0;
 
-    if (type === "weapon" && subType !== "ranged" && !/\b(bow|crossbow|pistol|musket)\b/i.test(name)) {
+    // 2. Check Alchemical, Poison, Consumable, Splash Weapons, Scrolls & Wands BEFORE generic metal weapon rules!
+    if (this._isConsumableOrAlchemicalItem(baseItem)) {
+      if (/\b(poison|toxin|venom|bile|nightshade|arsenic|hemlock)\b/i.test(name) || subType === "poison") {
+        ingredients.push({ label: "Toxic Extracts / Venom", pattern: /(venom|toxin|poison|gland|extract|herb)/i, unitWeight: 0.3, qty: priceGp >= 100 ? 2 : 1 });
+        ingredients.push({ label: "Glass Vial / Flask", pattern: /(vial|flask|bottle|glass|phial)/i, unitWeight: 0.2, qty: 1 });
+      } else if (subType === "scroll" || /\b(scroll|parchment|vellum|paper|book|tome|journal|map|ink|quill)\b/i.test(name)) {
+        ingredients.push({ label: "Fine Parchment / Paper", pattern: /(parchment|vellum|paper|scroll\s*stock)/i, unitWeight: 0.1, qty: 1 });
+        ingredients.push({ label: "Scribe's / Arcane Ink", pattern: /(ink|pigment|dye|quill|lampblack|reagent)/i, unitWeight: 0.1, qty: 1 });
+      } else if (/\b(ale|wine|mead|absinthe|spirits|ration|food|bread|cheese|tea|coffee|meal|feast|biscuit|stew|soup)\b/i.test(name) || subType === "food") {
+        ingredients.push({ label: "Culinary / Brewing Ingredients", pattern: /(herb|spice|grain|honey|malt|reagent|extract|food|salt|sugar)/i, unitWeight: 0.5, qty: 1 });
+        if (/\b(bottle|ale|wine|mead|absinthe|spirits|flask|vial)\b/i.test(name)) {
+          ingredients.push({ label: "Glass Bottle / Cask", pattern: /(bottle|vial|flask|glass|cask|mug|jug)/i, unitWeight: 0.3, qty: 1 });
+        }
+      } else {
+        ingredients.push({ label: "Alchemical Reagents / Herbs", pattern: /(reagent|extract|salt|sulfur|phosphorus|solvent|herb|alchemical)/i, unitWeight: 0.3, qty: priceGp >= 50 ? 2 : 1 });
+        ingredients.push({ label: "Glass Vial / Flask", pattern: /(vial|flask|bottle|glass|phial|jar)/i, unitWeight: 0.2, qty: 1 });
+      }
+    } else if (/\b(wand|staff|rod|scepter)\b/i.test(name) && !/\bquarterstaff\b/i.test(name)) {
+      ingredients.push({ label: "Carved Wood / Darkwood Core", pattern: /(darkwood|wood|timber|lumber|metal|ingot)/i, unitWeight: 1.0, qty: 1 });
+      ingredients.push({ label: "Focus Crystal / Gem", pattern: /(crystal|quartz|gem|ruby|sapphire|emerald|diamond|opal|pearl)/i, unitWeight: 0.2, qty: 1 });
+    } else if (type === "weapon" && subType !== "ranged" && !/\b(bow|crossbow|pistol|musket)\b/i.test(name)) {
       const isWoodWeapon = /\b(club|greatclub|quarterstaff|staff|bo staff|nunchaku)\b/i.test(name);
 
       if (isWoodWeapon) {
@@ -881,12 +1053,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     } else if (type === "ammo") {
       ingredients.push({ label: "Crafting Timber / Metal", pattern: /(wood|timber|steel|iron|lead|metal)/i, unitWeight: 1.0, qty: 1 });
       ingredients.push({ label: "Mechanical Components / Fletchings", pattern: /(feather|fletching|powder|casing|mechanism|scrap)/i, unitWeight: 0.5, qty: 1 });
+    } else if (/\b(ring|amulet|necklace|crown|circlet|gem|jewel|brooch|lens|spyglass|mirror)\b/i.test(name)) {
+      ingredients.push({ label: "Precious Metal / Ingot", pattern: /(gold|silver|platinum|mithral|steel|iron|metal|ingot)/i, unitWeight: 0.5, qty: 1 });
+      ingredients.push({ label: "Gem / Crystal / Glass", pattern: /(gem|ruby|sapphire|emerald|diamond|quartz|crystal|glass|lens)/i, unitWeight: 0.2, qty: 1 });
+    } else if (/\b(cloak|robe|outfit|tunic|hat|scarf|blanket|tent|silk|cloth|linen|cape|mantle|vest|shirt)\b/i.test(name)) {
+      ingredients.push({ label: "Fine Cloth / Silk / Thread", pattern: /(cloth|silk|linen|wool|velvet|canvas|thread|fabric)/i, unitWeight: 0.5, qty: 2 });
+    } else if (/\b(boot|shoe|slipper|glove|belt|backpack|pouch|satchel|bag|saddle|harness|scabbard|waterskin|quiver)\b/i.test(name)) {
+      ingredients.push({ label: "Treated Leather / Hide", pattern: /(leather|hide|pelt|skin)/i, unitWeight: 1.0, qty: 2 });
     } else {
-      if (/\b(poison|toxin|venom)\b/i.test(name)) {
-        ingredients.push({ label: "Toxic Extracts", pattern: /(venom|toxin|poison|gland|extract)/i, unitWeight: 0.5, qty: 2 });
-      } else {
-        ingredients.push({ label: "Alchemical Reagents", pattern: /(reagent|extract|salt|sulfur|phosphorus|solvent|herb)/i, unitWeight: 0.5, qty: 2 });
-      }
+      ingredients.push({ label: "Alchemical Reagents / Trade Stock", pattern: /(reagent|extract|salt|herb|wood|timber|leather|cloth|metal|ingot)/i, unitWeight: 0.5, qty: 1 });
     }
 
     const resolvedIngredients = ingredients.map(req => {
@@ -982,12 +1157,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       `workshop:${disciplineType}:${allowWondrousCrossover ? "w1" : "w0"}`,
       targetPacks,
       (entry) => {
+        const override = findRecipeOverride(entry);
+        if (override?.disciplines?.length) {
+          return override.disciplines.includes("general") || override.disciplines.includes(disciplineType);
+        }
         if (isMagicOrWondrousItem(entry)) {
           return allowWondrousCrossover && doesWondrousFitCraftDiscipline(entry, disciplineType);
         }
         return this._filterItemByDiscipline(entry, disciplineType);
       },
       (entry) => {
+        const override = findRecipeOverride(entry);
+        if (override) {
+          entry.computedDc = Number(override.dc || 150);
+          entry._priceGp = Number(override.basePrice ?? getItemPrice(entry));
+          entry.hasRecipeOverride = true;
+          entry.isWondrousCrossover = Boolean(override.isWondrous);
+          return entry;
+        }
         if (isMagicOrWondrousItem(entry)) {
           const wm = this._computeWondrousMetrics(entry);
           entry.isWondrousCrossover = true;
@@ -1059,6 +1246,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     if (disciplineType === "poison") {
       if (subType === "poison") return true;
       if (/\b(poison|toxin|venom|bane|belladonna|arsenic|nightshade|hemlock|aconite|black\s*lotus|drow|antitoxin|antidote|extract|bile)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "calligraphy") {
+      if (subType === "scroll") return true;
+      if (/\b(scroll|book|tome|journal|manual|grimoire|spellbook|map|ink|pen|quill|paper|parchment|vellum|glyph|rune|sigil|seal|wax|case.*scroll|case.*map|pigment|chalk)\b/i.test(name)) return true;
+      return false;
+    }
+
+    if (disciplineType === "wandcraft") {
+      if (["wand", "staff", "rod"].includes(subType)) return true;
+      if (/\b(wand|staff|quarterstaff|rod|scepter|broom|focus|totem|crystal|prism|lens)\b/i.test(name)) return true;
       return false;
     }
 
@@ -1198,6 +1397,25 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       this.compendiumItems = await this._loadCompendiumItemsForDiscipline(currentDiscipline.type, currentDiscipline.rank);
 
       const availableTools = buildToolBlueprintsForDiscipline(currentDiscipline.type, currentDiscipline.rank);
+      const customStore = getCustomWorkshopRecipes();
+      const availableCustomRecipes = (customStore.custom || [])
+        .filter(r => currentDiscipline.type === "general" || (r.disciplines || []).includes("general") || (r.disciplines || []).includes(currentDiscipline.type))
+        .map(r => ({
+          ...r,
+          _id: r.id,
+          name: `📖 ${r.name}`,
+          _searchName: `${r.name} custom recipe`.toLowerCase(),
+          _priceGp: Number(r.basePrice || 0),
+          img: r.img || "icons/svg/item-bag.svg",
+          isCustomRecipe: true,
+          isWondrousCrossover: Boolean(r.isWondrous),
+          computedDc: Number(r.dc || 150),
+          targetPrice: Number(r.basePrice || 0),
+          weight: Number(r.weight || 1),
+          type: r.itemType || "loot",
+          system: { price: { base: Number(r.basePrice || 0), unit: "gp" }, weight: { value: Number(r.weight || 1) }, subType: r.subType || "gear", description: { value: r.description || "" } }
+        }));
+
       const availableRefining = REFINING_RECIPES.filter(r => currentDiscipline.rank >= r.minRanks).map(r => ({
         _id: r.id,
         name: `⚙️ ${r.name} (Refining)`,
@@ -1215,7 +1433,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         system: { price: { base: r.targetPrice, unit: "gp" }, weight: { value: r.weight } }
       }));
 
-      combinedItems = [...availableTools, ...availableRefining, ...this.compendiumItems];
+      combinedItems = [...availableCustomRecipes, ...availableTools, ...availableRefining, ...this.compendiumItems];
     }
     this.combinedItems = combinedItems;
 
@@ -1431,11 +1649,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const ready = hasMaterialsFor(i);
       const isWondrousCross = Boolean(i.isWondrousCrossover);
       return `
-        <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" data-tool="${i.isToolBlueprint ? "true" : "false"}" data-wondrous="${isWondrousCross ? "true" : "false"}">
-          <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" />
+        <div class="aeris-list-row bench-item-row ${selectedId === i._id ? "selected" : ""}" data-id="${i._id}" data-pack="${i._packCollection || ""}" data-refining="${i.isRefiningRecipe ? "true" : "false"}" data-tool="${i.isToolBlueprint ? "true" : "false"}" data-custom="${i.isCustomRecipe ? "true" : "false"}" data-wondrous="${isWondrousCross ? "true" : "false"}">
+          <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg';" />
           <div class="aeris-row-main">
             <span class="aeris-row-title">${i.name}</span>
-            <span class="aeris-row-sub">DC ${i.computedDc || 150}${i.isToolBlueprint ? ` · ${i.toolTier === "magic" ? "Runeforged Tool" : i.toolTier === "masterwork" ? "MW Tool" : "Base Tool"}` : isWondrousCross ? ' · <span style="color:var(--aeris-magic); font-weight:700;">✨ Wondrous</span>' : ""}${ready ? ' · <span style="color:var(--aeris-success); font-weight:700;">✓ Ready</span>' : ""}</span>
+            <span class="aeris-row-sub">DC ${i.computedDc || 150}${i.isCustomRecipe ? ' · <span style="color:var(--aeris-accent-strong); font-weight:700;">Custom Recipe</span>' : i.hasRecipeOverride ? ' · <span style="color:var(--aeris-magic);">Edited</span>' : i.isToolBlueprint ? ` · ${i.toolTier === "magic" ? "Runeforged Tool" : i.toolTier === "masterwork" ? "MW Tool" : "Base Tool"}` : isWondrousCross ? ' · <span style="color:var(--aeris-magic); font-weight:700;">✨ Wondrous</span>' : ""}${ready ? ' · <span style="color:var(--aeris-success); font-weight:700;">✓ Ready</span>' : ""}</span>
           </div>
           <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
         </div>
@@ -1667,13 +1885,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       </div>
     `).join("") : '<span style="font-size:0.8em; color:var(--aeris-text-muted); grid-column:span 3; padding:6px;">No crafting materials or reagents found in character inventory.</span>';
 
+    const selectedBaseSupportsMw = this._supportsMasterwork(data.selectedBaseItem);
+    const selectedBaseOverride = data.selectedBaseItem ? findRecipeOverride(data.selectedBaseItem) : null;
     const selectedBaseGp = data.selectedBaseItem
-      ? (data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem))
+      ? (selectedBaseOverride?.basePrice ?? data.selectedBaseItem.targetPrice ?? getItemPrice(data.selectedBaseItem))
       : 0;
     const selectedGoalGp = data.selectedBaseItem
-      ? ((data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint || data.isSelectedBaseWondrous)
-        ? (data.selectedBaseItem.targetPrice || getItemPrice(data.selectedBaseItem) || 50)
-        : (getItemPrice(data.selectedBaseItem) || 10) + (data.isMasterwork ? 300 : 0))
+      ? ((data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint || data.isSelectedBaseWondrous || !selectedBaseSupportsMw)
+        ? (selectedBaseGp || 10)
+        : (selectedBaseGp || 10) + (data.isMasterwork ? 300 : 0))
       : 0;
 
     const wrapper = document.createElement("div");
@@ -1687,6 +1907,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         ` : ""}
         <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${data.activeTab === "repair" ? "active" : ""}" data-tab="repair">🔧 Repair (${data.repairableInventoryItems.length})</button>
         <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Projects (${data.projects.length})</button>
+        <button type="button" id="workshop-recipe-editor-btn" class="aeris-icon-btn" title="${data.isGM ? "Recipe Book & GM Recipe Adder / Editor" : "Browse Custom Recipes"}" style="color:var(--aeris-accent-strong);">
+          <i class="fas fa-scroll"></i>
+        </button>
         <button type="button" id="workshop-reference-btn" class="aeris-icon-btn" title="PF1e Crafting Abilities & Rules Guide">
           <i class="fas fa-book-open"></i>
         </button>
@@ -1742,19 +1965,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             ${data.selectedBaseItem ? `
               <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
                 <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
-                  <img src="${data.selectedBaseItem.img || "icons/svg/item-bag.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-accent);" />
+                  <img src="${data.selectedBaseItem.img || "icons/svg/item-bag.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-accent);" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg';" />
                   <div style="min-width:0; flex:1;">
                     <strong style="font-size:1.05em; color:var(--aeris-accent-strong); display:block;">${data.selectedBaseItem.name}</strong>
                     <span style="color:var(--aeris-text-muted); font-size:0.9em;">Base Price: ${formatGp(selectedBaseGp)} GP &nbsp;|&nbsp; Target Goal: ${formatGp(selectedGoalGp)} GP</span>
                   </div>
+                  ${data.isGM && !data.selectedBaseItem.isRefiningRecipe && !data.selectedBaseItem.isToolBlueprint ? `
+                    <button type="button" id="workshop-edit-selected-recipe-btn" class="aeris-btn-mini" style="flex-shrink:0;" title="GM: Customize this item's materials, DC, price & disciplines">✏️ Edit Recipe</button>
+                  ` : ""}
                 </div>
 
                 ${(!data.selectedBaseItem.isRefiningRecipe && !data.selectedBaseItem.isToolBlueprint && !data.isSelectedBaseWondrous) ? `
                   <div style="display:flex; gap:8px;">
-                    <div style="flex:1;">
-                      <label class="aeris-field-label">Special Material</label>
-                      <select id="workshop-material-select" style="width:100%;">${matOpts}</select>
-                    </div>
+                    ${selectedBaseSupportsMw ? `
+                      <div style="flex:1;">
+                        <label class="aeris-field-label">Special Material</label>
+                        <select id="workshop-material-select" style="width:100%;">${matOpts}</select>
+                      </div>
+                    ` : ""}
                     <div style="flex:1;">
                       <label class="aeris-field-label">Pacing (Accelerated DC)</label>
                       <select id="workshop-acc-dc" style="width:100%;">
@@ -1765,10 +1993,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     </div>
                   </div>
 
-                  <label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
-                    <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
-                    <span>Masterwork Quality (Requires Masterwork Tool &amp; Refined Stock, +300 GP)</span>
-                  </label>
+                  ${selectedBaseSupportsMw ? `
+                    <label style="display:flex; align-items:center; gap:6px; font-weight:600; cursor:pointer;">
+                      <input type="checkbox" id="workshop-is-masterwork" ${data.isMasterwork ? "checked" : ""}>
+                      <span>Masterwork Quality (Requires Masterwork Tool &amp; Refined Stock, +300 GP)</span>
+                    </label>
+                  ` : `<div style="font-size:0.8em; color:var(--aeris-text-muted);">Consumable / Trade Item — Standard craftsmanship (Masterwork steel surcharges do not apply).</div>`}
                 ` : data.isSelectedBaseWondrous ? `
                   <div class="aeris-callout callout-magic">
                     <div><strong>✨ High-Rank Craft Crossover (Wondrous Item · CL ${data.baseItemMetrics.cl || 1}):</strong> Unlocked because your <strong>${data.currentDiscipline.label}</strong> reached ${data.gmConfig.wondrousCrossoverMinRank ?? 50}+ ranks!</div>
@@ -2053,11 +2283,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             ${data.selectedWondrousItem && data.wondrousMetrics ? `
               <div style="display:flex; flex-direction:column; gap:8px; font-size:0.84em;">
                 <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
-                  <img src="${data.selectedWondrousItem.img || "icons/svg/item-bag.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-magic);" />
+                  <img src="${data.selectedWondrousItem.img || "icons/svg/item-bag.svg"}" width="36" height="36" style="border-radius:5px; border:1px solid var(--aeris-magic);" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg';" />
                   <div style="min-width:0; flex:1;">
                     <strong style="font-size:1.05em; color:var(--aeris-accent-strong); display:block;">${data.selectedWondrousItem.name}</strong>
-                    <span style="color:var(--aeris-text-muted); font-size:0.9em;">Market Value: ${formatGp(data.wondrousMetrics.priceGp)} GP · Caster Level ${data.wondrousMetrics.cl} · Category: ${data.wondrousMetrics.category}</span>
+                    <span style="color:var(--aeris-text-muted); font-size:0.9em;">Market Value: ${formatGp(data.wondrousMetrics.priceGp)} GP · Caster Level ${data.wondrousMetrics.cl} · Crafters: <strong style="color:var(--aeris-accent-strong);">${getRecommendedCraftersForWondrous(data.selectedWondrousItem).join(" / ")}</strong></span>
                   </div>
+                  ${data.isGM ? `<button type="button" id="workshop-edit-wondrous-recipe-btn" class="aeris-btn-mini" style="flex-shrink:0;" title="GM: Customize this wondrous item's unique materials & crafters">✏️ Edit Recipe</button>` : ""}
                 </div>
 
                 <div style="display:flex; gap:8px; align-items:end;">
@@ -2223,6 +2454,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    root.querySelector("#workshop-recipe-editor-btn")?.addEventListener("click", () => {
+      openWorkshopRecipeEditor({ onSaved: () => this.render() });
+    });
+
+    root.querySelector("#workshop-edit-selected-recipe-btn")?.addEventListener("click", () => {
+      if (!this.selectedBaseItem) return;
+      openWorkshopRecipeEditor({ seedItem: this.selectedBaseItem, onSaved: () => this.render() });
+    });
+
+    root.querySelector("#workshop-edit-wondrous-recipe-btn")?.addEventListener("click", () => {
+      if (!this.selectedWondrousItem) return;
+      openWorkshopRecipeEditor({ seedItem: this.selectedWondrousItem, onSaved: () => this.render() });
+    });
 
     root.querySelector("#workshop-reference-btn")?.addEventListener("click", () => {
       this._openWorkshopReferenceDialog();
@@ -2446,8 +2691,13 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const id = row.dataset.id;
       const isRefining = row.dataset.refining === "true";
       const isTool = row.dataset.tool === "true";
+      const isCustom = row.dataset.custom === "true";
 
-      if (isTool) {
+      if (isCustom) {
+        const found = (this.combinedItems || []).find(i => i._id === id && i.isCustomRecipe);
+        if (found) this.selectedBaseItem = found;
+        this.render();
+      } else if (isTool) {
         const found = (this.combinedItems || []).find(i => i._id === id && i.isToolBlueprint);
         if (found) this.selectedBaseItem = found;
         this.render();
@@ -2616,7 +2866,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
       const isRefining = this.selectedBaseItem.isRefiningRecipe === true;
       const isToolBp = this.selectedBaseItem.isToolBlueprint === true;
+      const isCustomRec = this.selectedBaseItem.isCustomRecipe === true;
       const isWondrousCross = Boolean(this.selectedBaseItem.isWondrousCrossover || isMagicOrWondrousItem(this.selectedBaseItem));
+      const effectiveMw = this._supportsMasterwork(this.selectedBaseItem) && this.isMasterwork;
       const disciplinesPre = this._getAvailableCraftDisciplines();
       const currentDiscPre = disciplinesPre.find(d => d.key === this.selectedDiscipline) || disciplinesPre[0];
 
@@ -2626,7 +2878,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       }
 
       const requireTools = getSafeSetting("requireTradeTools", true) !== false;
-      const reqToolTier = this._getRequiredToolTierForRecipe(this.selectedBaseItem, isWondrousCross ? true : this.isMasterwork);
+      const reqToolTier = this._getRequiredToolTierForRecipe(this.selectedBaseItem, isWondrousCross ? true : effectiveMw);
       const toolTradeTarget = isToolBp
         ? (this.selectedBaseItem.toolTradeKey === "magic" ? currentDiscPre.type : this.selectedBaseItem.toolTradeKey)
         : currentDiscPre.type;
@@ -2637,7 +2889,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         }
       }
 
-      const ingredientsInfo = this._calculateRequiredIngredients(this.selectedBaseItem, this.selectedMaterial, this.isMasterwork);
+      const ingredientsInfo = this._calculateRequiredIngredients(this.selectedBaseItem, this.selectedMaterial, effectiveMw);
       if (!ingredientsInfo.allSatisfied) {
         return ui.notifications.error("You do not have all required ingredients in inventory!");
       }
@@ -2645,8 +2897,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const gmSettings = getWorkshopGmConfig();
       const buffPre = this._getActorBuffModifiers(currentDiscPre.type);
       const baseMetrics = isWondrousCross ? this._computeWondrousMetrics(this.selectedBaseItem) : this._computeItemCraftMetrics(this.selectedBaseItem);
-      const basePrice = (isRefining || isToolBp || isWondrousCross) ? (this.selectedBaseItem.targetPrice || getItemPrice(this.selectedBaseItem) || 50) : (getItemPrice(this.selectedBaseItem) || 10);
-      const targetGp = (isRefining || isToolBp || isWondrousCross) ? basePrice : basePrice + (this.isMasterwork ? 300 : 0);
+      const overrideObj = findRecipeOverride(this.selectedBaseItem);
+      const basePrice = overrideObj?.basePrice ?? ((isRefining || isToolBp || isWondrousCross || isCustomRec) ? (this.selectedBaseItem.targetPrice || getItemPrice(this.selectedBaseItem) || 50) : (getItemPrice(this.selectedBaseItem) || 10));
+      const targetGp = (isRefining || isToolBp || isWondrousCross || !effectiveMw) ? basePrice : basePrice + 300;
 
       if (gmSettings.deductCraftingGold && !isRefining) {
         const rawGpCost = Math.max(1, Math.round(targetGp * (isWondrousCross ? 0.5 : (1 / 3))));
@@ -2688,9 +2941,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const estSpeedMult = Math.min(maxMastery, 1.0 + ((currentDisc.rank || 0) / 60)) * buffPre.totalSpeedMult;
       const estGpPerHr = Math.max(10, ((Math.max(dc, currentDisc.mod + 100) * dc) / speedDiv) * estSpeedMult);
       const requiredRolls = Math.max(1, Math.ceil(targetGp / estGpPerHr));
-      const prefixLabel = (isRefining || isToolBp || isWondrousCross) ? "" : this.isMasterwork ? "Masterwork " : "";
+      const prefixLabel = (isRefining || isToolBp || isWondrousCross || !effectiveMw) ? "" : "Masterwork ";
 
-      const rawBaseData = (isRefining || isToolBp) ? { ...this.selectedBaseItem } : (typeof this.selectedBaseItem.toObject === "function" ? this.selectedBaseItem.toObject() : foundry.utils.deepClone(this.selectedBaseItem));
+      const rawBaseData = (isRefining || isToolBp || isCustomRec) ? { ...this.selectedBaseItem } : (typeof this.selectedBaseItem.toObject === "function" ? this.selectedBaseItem.toObject() : foundry.utils.deepClone(this.selectedBaseItem));
 
       const baseStrikes = gmSettings.strikeThresholdType === "dynamic"
         ? Math.max(2, Math.floor(requiredRolls / 3))
@@ -2734,9 +2987,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         disciplineKey: currentDisc.key,
         disciplineType: currentDisc.type,
         material: this.selectedMaterial,
-        isMasterwork: isToolBp ? (this.selectedBaseItem.toolTier !== "standard") : this.isMasterwork,
+        isMasterwork: isToolBp ? (this.selectedBaseItem.toolTier !== "standard") : effectiveMw,
         isRefining,
         isToolBlueprint: isToolBp,
+        isCustomRecipe: isCustomRec,
         isWondrous: isWondrousCross,
         isWondrousCrossover: isWondrousCross,
         isMagic: false,
@@ -3269,6 +3523,34 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const projectItemDoc = this.actor.items.find(i => i.id === proj.projectItemId || i.flags?.[MODULE_ID]?.projectId === proj.id);
     if (projectItemDoc) {
       await projectItemDoc.delete();
+    }
+
+    if (proj.isCustomRecipe) {
+      const bp = proj.baseItemData || {};
+      const cleanName = String(bp.name || proj.name || "Crafted Item").replace(/^📖\s*/, "").trim();
+      const createdCustom = {
+        name: cleanName,
+        type: bp.itemType || bp.type || "loot",
+        img: bp.img || "icons/svg/item-bag.svg",
+        system: {
+          subType: bp.subType || "gear",
+          quantity: 1,
+          price: { base: Number(bp.basePrice || bp.targetPrice || proj.targetGp || 10), unit: "gp" },
+          weight: { value: Number(bp.weight || 1) },
+          identified: true,
+          description: { value: `<p>${bp.description || `Custom artisan creation crafted by ${this.actor.name}.`}</p>` }
+        }
+      };
+      await this.actor.createEmbeddedDocuments("Item", [createdCustom]);
+      projects.splice(idx, 1);
+      await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+      await ChatMessage.create({
+        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+        content: `<div class="pf1 chat-card" style="padding:8px;"><strong>📖 Custom Recipe Completed:</strong> ${this.actor.name} finished crafting <strong>${cleanName}</strong> (${formatGp(createdCustom.system.price.base)} GP)!</div>`
+      });
+      ui.notifications.info(`Completed custom recipe: ${cleanName}!`);
+      this.render();
+      return;
     }
 
     if (proj.isRefining) {

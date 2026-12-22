@@ -10,6 +10,7 @@
 import { CompendiumCache } from "./compendium-cache.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
+import { PAIZO_TRAITS_LIBRARY } from "./packs/pack-paizo-traits.mjs";
 import {
   ALL_BUILTIN_PACKS,
   POWER_SYSTEM_META,
@@ -93,6 +94,8 @@ export const DEFAULT_CREATOR_GM_CONFIG = {
   standardArrayCsv: "15, 14, 13, 12, 10, 8",
   // Progression & Optional PF1e Rules
   hpRule: "max", // "max" | "half_plus_one" | "average" | "rolled"
+  requireXpToLevelUp: true,
+  maxLevelUpHpRerolls: 0,
   enableBackgroundSkills: false,
   extraStartingFeats: 0,
   startingTraitsCount: 2,
@@ -771,8 +774,12 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
   const gmCfg = getCreatorGmConfig();
   const targetUser = game.users.get(ownerUserId);
 
-  // Use base+ASI scores so embedded Race `system.changes` are not double-counted by PF1e!
+  // Use exact native base+ASI scores so granular D200 rolls (e.g. 148, 133) are preserved with ZERO rounding!
+  const abNative = payload.basePlusAsiNative || null;
   const abSource = payload.basePlusAsiAbilities || payload.finalAbilities || {};
+  const resolveAbVal = (k) => abNative && abNative[k] !== undefined
+    ? Math.round(Number(abNative[k]))
+    : Math.round(Number(abSource[k] || 10) * scale);
 
   const actorData = {
     name: payload.identity?.name?.trim() || "New Adventurer",
@@ -792,12 +799,12 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     },
     system: {
       abilities: {
-        str: { value: Number(abSource.str || 10) * scale },
-        dex: { value: Number(abSource.dex || 10) * scale },
-        con: { value: Number(abSource.con || 10) * scale },
-        int: { value: Number(abSource.int || 10) * scale },
-        wis: { value: Number(abSource.wis || 10) * scale },
-        cha: { value: Number(abSource.cha || 10) * scale }
+        str: { value: resolveAbVal("str") },
+        dex: { value: resolveAbVal("dex") },
+        con: { value: resolveAbVal("con") },
+        int: { value: resolveAbVal("int") },
+        wis: { value: resolveAbVal("wis") },
+        cha: { value: resolveAbVal("cha") }
       },
       details: {
         alignment: payload.identity?.alignment || "n",
@@ -918,7 +925,10 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     }
     const agg = classSummaryMap.get(cKey);
     agg.levels += 1;
-    agg.hpTotal += Number(lvl.hpGained || Math.ceil((lvl.classDef.hd || 8) / 2));
+    const lvlHpNat = Number(lvl.hpGainedNative) > 0
+      ? Math.round(Number(lvl.hpGainedNative))
+      : Math.round(Number(lvl.hpGained || Math.ceil((lvl.classDef.hd || 8) / 2)) * scale);
+    agg.hpTotal += lvlHpNat;
     if (lvl.favoredBonus === "hp") agg.fcHp += 1;
     else if (lvl.favoredBonus === "skill") agg.fcSkill += 1;
     else if (String(lvl.favoredBonus || "").startsWith("alt:")) {
@@ -950,7 +960,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           delete obj._id;
           obj.system = obj.system || {};
           obj.system.level = agg.levels;
-          obj.system.hp = agg.hpTotal * scale;
+          obj.system.hp = agg.hpTotal;
           if (classArchObjs.length > 0) {
             obj.system.hd = Number(def.hd || obj.system.hd || 8);
             obj.system.bab = def.bab || obj.system.bab || "med";
@@ -985,7 +995,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         subType: def.isPrestige ? "prestige" : "base",
         level: agg.levels,
         hd: Number(def.hd || 8),
-        hp: agg.hpTotal * scale,
+        hp: agg.hpTotal,
         bab: def.bab || "med",
         skillsPerLevel: Number(def.skillsPerLevel ?? 2),
         savingThrows: {
@@ -1060,16 +1070,19 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
       } catch (e) {}
     }
     const packFeatObj = isPackFeat ? getPackFeatById(ft.id) : null;
+    const packTraitObj = ft.isTrait ? PAIZO_TRAITS_LIBRARY.find(t => t.id === ft.id) : null;
     embeddedToCreate.push({
-      name: ft.name || packFeatObj?.name || "Custom Feat",
+      name: ft.name || packFeatObj?.name || packTraitObj?.name || "Custom Feat",
       type: "feat",
-      img: ft.img || "icons/sundries/books/book-red-exclamation.webp",
+      img: ft.img || "icons/svg/book.svg",
       system: {
         subType: ft.isTrait ? "trait" : "feat",
         description: {
-          value: packFeatObj
-            ? `<p><strong>Source Pack:</strong> ${packFeatObj._packShortName} · <strong>Category:</strong> ${packFeatObj.category || "general"}</p>${packFeatObj.prereqs ? `<p><strong>Prerequisites:</strong> ${packFeatObj.prereqs}</p>` : ""}<p>${packFeatObj.summary || ""}</p>`
-            : `<p>${ft.desc || "Custom feat/trait created in Character Creator."}</p>`
+          value: packTraitObj
+            ? `<p><strong>Trait Category:</strong> ${packTraitObj.traitCategory}</p><p>${packTraitObj.summary}</p>`
+            : packFeatObj
+              ? `<p><strong>Source Pack:</strong> ${packFeatObj._packShortName} · <strong>Category:</strong> ${packFeatObj.category || "general"}</p>${packFeatObj.prereqs ? `<p><strong>Prerequisites:</strong> ${packFeatObj.prereqs}</p>` : ""}<p>${packFeatObj.summary || ""}</p>`
+              : `<p>${ft.desc || "Custom feat/trait created in Character Creator."}</p>`
         }
       }
     });
@@ -1537,6 +1550,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
     this.optSearch = "";
     this.featSearch = "";
     this.featSourceFilter = "all";
+    this.featKindFilter = "all"; // "all" | "feats" | "traits"
+    this.traitCategoryFilter = "all";
     this.spellSearch = "";
     this.spellLevelFilter = "all";
     this.powerDisciplineFilter = "all";
@@ -1551,6 +1566,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     this.compendiumRaces = [];
     this.compendiumClasses = [];
     this.compendiumFeats = [];
+    this.compendiumTraits = [];
     this.compendiumSpells = [];
     this._packsLoaded = false;
   }
@@ -1691,18 +1707,21 @@ export class CharacterCreatorApp extends ApplicationV2 {
     const racePacks = CompendiumCache.resolvePacks(["pf1.races"], p => allowPack(p) && /race/i.test(`${p.collection} ${p.metadata.label}`));
     const classPacks = CompendiumCache.resolvePacks(["pf1.classes"], p => allowPack(p) && /class/i.test(`${p.collection} ${p.metadata.label}`) && !/abilit/i.test(p.collection));
     const featPacks = CompendiumCache.resolvePacks(["pf1.feats"], p => allowPack(p) && /feat/i.test(`${p.collection} ${p.metadata.label}`));
+    const traitPacks = CompendiumCache.resolvePacks(["pf1.traits"], p => allowPack(p) && /trait/i.test(`${p.collection} ${p.metadata.label}`));
     const spellPacks = CompendiumCache.resolvePacks(["pf1.spells"], p => allowPack(p) && /spell/i.test(`${p.collection} ${p.metadata.label}`));
 
-    const [races, classes, feats, spells] = await Promise.all([
+    const [races, classes, feats, traits, spells] = await Promise.all([
       CompendiumCache.getFilteredItems("creator:races", racePacks, e => e.type === "race"),
       CompendiumCache.getFilteredItems("creator:classes", classPacks, e => e.type === "class"),
-      CompendiumCache.getFilteredItems("creator:feats", featPacks, e => e.type === "feat"),
+      CompendiumCache.getFilteredItems("creator:feats", featPacks, e => e.type === "feat" && String(e.system?.subType || "").toLowerCase() !== "trait"),
+      CompendiumCache.getFilteredItems("creator:traits", traitPacks, e => e.type === "feat"),
       CompendiumCache.getFilteredItems("creator:spells", spellPacks, e => e.type === "spell")
     ]);
 
     this.compendiumRaces = races.sort((a, b) => a.name.localeCompare(b.name));
     this.compendiumClasses = classes.sort((a, b) => a.name.localeCompare(b.name));
     this.compendiumFeats = feats.sort((a, b) => a.name.localeCompare(b.name));
+    this.compendiumTraits = traits.map(t => ({ ...t, isTrait: true })).sort((a, b) => a.name.localeCompare(b.name));
     this.compendiumSpells = spells.sort((a, b) => a.name.localeCompare(b.name));
     this._packsLoaded = true;
   }
@@ -1749,14 +1768,37 @@ export class CharacterCreatorApp extends ApplicationV2 {
       st.statMethod = allowedMethods.includes(gmCfg.defaultStatMethod) ? gmCfg.defaultStatMethod : allowedMethods[0];
     }
     const base = { ...st.baseAbilities };
+    const baseNative = {};
+    const isPoolNative = (val) => isD200 && Number(val) > 25;
+
     if (["roll_4d6_drop", "roll_3d6", "roll_2d6_plus_6", "custom_roll", "standard_array"].includes(st.statMethod)) {
       const pool = st.statMethod === "standard_array"
-        ? String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite)
+        ? String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite).map(v => v * scale)
         : (st.rolledPools?.[st.statMethod] || []);
       const methodAssign = st.poolAssignmentsByMethod?.[st.statMethod] || {};
       for (const ab of ABILITIES) {
         const idx = methodAssign[ab.key];
-        base[ab.key] = (idx !== "" && idx !== undefined && pool[Number(idx)] !== undefined) ? Number(pool[Number(idx)]) : 10;
+        if (idx !== "" && idx !== undefined && pool[Number(idx)] !== undefined) {
+          const rawV = Number(pool[Number(idx)]);
+          // Support both new true-granular native D200 rolls (e.g. 157) AND legacy 1x pools (e.g. 15)
+          baseNative[ab.key] = isD200 ? (rawV > 25 ? rawV : rawV * 10) : (rawV > 25 ? Math.round(rawV / 10) : rawV);
+          base[ab.key] = baseNative[ab.key] / scale;
+        } else {
+          baseNative[ab.key] = 10 * scale;
+          base[ab.key] = 10;
+        }
+      }
+    } else if (st.statMethod === "manual") {
+      for (const ab of ABILITIES) {
+        const rawV = Number(st.baseAbilitiesNative?.[ab.key] ?? (Number(st.baseAbilities?.[ab.key] ?? 10) * scale));
+        baseNative[ab.key] = isD200 ? rawV : (rawV > 30 ? Math.round(rawV / 10) : rawV);
+        base[ab.key] = baseNative[ab.key] / scale;
+      }
+    } else {
+      for (const ab of ABILITIES) {
+        const v1x = Number(st.baseAbilities?.[ab.key] ?? 10);
+        base[ab.key] = v1x;
+        baseNative[ab.key] = v1x * scale;
       }
     }
 
@@ -1776,12 +1818,18 @@ export class CharacterCreatorApp extends ApplicationV2 {
     }
 
     const basePlusAsi = {};
+    const basePlusAsiNative = {};
     const finalAbilities = {};
+    const finalAbilitiesNative = {};
     const finalMods = {};
     for (const ab of ABILITIES) {
-      basePlusAsi[ab.key] = base[ab.key] + asi[ab.key];
-      finalAbilities[ab.key] = base[ab.key] + racial[ab.key] + asi[ab.key];
-      finalMods[ab.key] = abilityMod(finalAbilities[ab.key], isD200);
+      basePlusAsiNative[ab.key] = Math.round(baseNative[ab.key] + (asi[ab.key] * scale));
+      finalAbilitiesNative[ab.key] = Math.round(baseNative[ab.key] + (racial[ab.key] * scale) + (asi[ab.key] * scale));
+      basePlusAsi[ab.key] = basePlusAsiNative[ab.key] / scale;
+      finalAbilities[ab.key] = finalAbilitiesNative[ab.key] / scale;
+      finalMods[ab.key] = isD200
+        ? Math.floor((finalAbilitiesNative[ab.key] - 100) / 2)
+        : Math.floor((finalAbilitiesNative[ab.key] - 10) / 2);
     }
 
     // Point buy spent
@@ -1818,8 +1866,10 @@ export class CharacterCreatorApp extends ApplicationV2 {
         if (ok) classSkills.add(sk);
       }
 
-      const hdRoll1x = Number(lvl.hpGained || this._calcDefaultHpForLevel(effDef.hd || 8, lvl.level, gmCfg.hpRule));
-      const hpThis = Math.max(scale, (hdRoll1x * scale) + finalMods.con + (lvl.favoredBonus === "hp" ? scale : 0));
+      const hdRollNative = Number(lvl.hpGainedNative) > 0
+        ? Math.round(Number(lvl.hpGainedNative))
+        : Math.round(Number(lvl.hpGained || this._calcDefaultHpForLevel(effDef.hd || 8, lvl.level, gmCfg.hpRule)) * scale);
+      const hpThis = Math.max(scale, hdRollNative + finalMods.con + (lvl.favoredBonus === "hp" ? scale : 0));
       totalHpScaled += hpThis;
 
       const skThis = Math.max(1, Number(effDef.skillsPerLevel ?? 2) + intMod1x)
@@ -1883,10 +1933,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
     return {
       scale,
       base,
+      baseNative,
       racial,
       asi,
       basePlusAsi,
+      basePlusAsiNative,
       finalAbilities,
+      finalAbilitiesNative,
       finalMods,
       pbSpent,
       pbRemaining: Number(gmCfg.pointBuyBudget || 20) - pbSpent,
@@ -1943,6 +1996,20 @@ export class CharacterCreatorApp extends ApplicationV2 {
     const mergedFeats = [...this.compendiumFeats, ...packFeats].sort((a, b) => a.name.localeCompare(b.name));
     const allowedFeats = mergedFeats.filter(f => isFeatAllowedByGm(f, gmCfg));
 
+    // Merge Core PF1e Traits Compendium + Built-in 115+ Official Paizo Traits Library (deduping exact names)
+    const compTraitNames = new Set((this.compendiumTraits || []).map(t => normalizeEntityKey(t.name)));
+    const builtinTraits = PAIZO_TRAITS_LIBRARY
+      .filter(t => !compTraitNames.has(normalizeEntityKey(t.name)))
+      .map(t => ({
+        ...t,
+        _id: t.id,
+        _packCollection: "pack:paizo-traits",
+        _isPackEntry: true,
+        _packId: "paizo-traits",
+        _packShortName: `Trait · ${t.traitCategory.toUpperCase()}`
+      }));
+    const mergedTraits = [...(this.compendiumTraits || []), ...builtinTraits].sort((a, b) => a.name.localeCompare(b.name));
+
     return {
       gmCfg,
       isGM: game.user.isGM,
@@ -1955,6 +2022,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       classes: allowedClasses,
       totalCompendiumClasses: mergedClasses.length,
       feats: allowedFeats,
+      traits: mergedTraits,
       totalCompendiumFeats: mergedFeats.length,
       spells: this.compendiumSpells,
       packSummaries: getPackSummaries(gmCfg),
@@ -2057,29 +2125,30 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const stdArrayDisplay = stdArrayNums.map(n => n * scale).join(", ");
       const methodLabels = {
         point_buy: `Point Buy (${gmCfg.pointBuyBudget} pts)`,
-        roll_4d6_drop: "Roll 4d6 Drop Lowest",
-        roll_2d6_plus_6: "Roll 2d6 + 6 (Heroic)",
-        roll_3d6: "Roll 3d6 (Classic)",
-        custom_roll: `GM Custom Formula (${gmCfg.customRollFormula || "4d6r1kh3"})`,
+        roll_4d6_drop: st.isD200 ? "Roll 4d60 Drop Lowest (Granular)" : "Roll 4d6 Drop Lowest",
+        roll_2d6_plus_6: st.isD200 ? "Roll 2d60 + 60 (Heroic Granular)" : "Roll 2d6 + 6 (Heroic)",
+        roll_3d6: st.isD200 ? "Roll 3d60 (Classic Granular)" : "Roll 3d6 (Classic)",
+        custom_roll: `GM Custom Formula (${gmCfg.customRollFormula || "4d60kh3"})`,
         standard_array: `Standard Array (${stdArrayDisplay})`,
-        manual: "Manual / Custom Entry"
+        manual: "Manual / Granular Entry"
       };
       const isRollMethod = ["roll_4d6_drop", "roll_2d6_plus_6", "roll_3d6", "custom_roll"].includes(st.statMethod);
       const isPoolMethod = isRollMethod || st.statMethod === "standard_array";
-      const methodPool = st.statMethod === "standard_array"
-        ? stdArrayNums
+      const rawPool = st.statMethod === "standard_array"
+        ? stdArrayNums.map(v => v * scale)
         : (st.rolledPools?.[st.statMethod] || []);
+      const methodPoolNative = rawPool.map(v => st.isD200 ? (v > 25 ? Math.round(v) : v * 10) : (v > 25 ? Math.round(v / 10) : v));
       const methodAssign = st.poolAssignmentsByMethod?.[st.statMethod] || {};
       const methodRerolls = Number(st.rerollsByMethod?.[st.statMethod] || 0);
-      const highestRolled = methodPool.length ? Math.max(...methodPool) : 0;
-      const totalMod1x = methodPool.reduce((acc, v) => acc + Math.floor((v - 10) / 2), 0);
-      const lowRollQualifies = !gmCfg.rerollOnlyIfLow || methodPool.length === 0
-        || highestRolled <= Number(gmCfg.rerollMinHighestStat ?? 14) || totalMod1x <= 0;
+      const highestRolled1x = methodPoolNative.length ? Math.max(...methodPoolNative) / scale : 0;
+      const totalMod1x = methodPoolNative.reduce((acc, v) => acc + Math.floor(((v / scale) - 10) / 2), 0);
+      const lowRollQualifies = !gmCfg.rerollOnlyIfLow || methodPoolNative.length === 0
+        || highestRolled1x <= Number(gmCfg.rerollMinHighestStat ?? 14) || totalMod1x <= 0;
       const canRoll = isRollMethod
-        && (methodPool.length === 0 || (methodRerolls < Number(gmCfg.maxStatRerolls ?? 2) && lowRollQualifies) || isGM);
+        && (methodPoolNative.length === 0 || (methodRerolls < Number(gmCfg.maxStatRerolls ?? 2) && lowRollQualifies) || isGM);
 
       bodyHtml = `
-        <div class="aeris-section-title">Step 2: Ability Score Generation (${st.isD200 ? "D200 10x — Base 100 Scale" : "Classic PF1e — Base 10 Scale"})</div>
+        <div class="aeris-section-title">Step 2: Ability Score Generation (${st.isD200 ? "D200 10x — True Granular Base 100 Scale" : "Classic PF1e — Base 10 Scale"})</div>
         <div class="aeris-card" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
           <div style="min-width:260px;">
             <label class="aeris-field-label">Generation Method (GM Approved)</label>
@@ -2094,29 +2163,25 @@ export class CharacterCreatorApp extends ApplicationV2 {
           ` : isRollMethod ? `
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <button type="button" id="cc-roll-stats-btn" class="aeris-btn-primary" style="padding:7px 14px;" ${!canRoll ? "disabled" : ""}>
-                🎲 ${methodPool.length ? `Reroll ${methodLabels[st.statMethod]} (${methodRerolls}/${gmCfg.maxStatRerolls})` : `Roll ${methodLabels[st.statMethod]}`}
+                🎲 ${methodPoolNative.length ? `Reroll ${methodLabels[st.statMethod]} (${isGM ? "GM Unlimited" : `${methodRerolls}/${gmCfg.maxStatRerolls}`})` : `Roll ${methodLabels[st.statMethod]}`}
               </button>
-              ${methodPool.length ? `<span class="aeris-count-pill">Rolled${st.isD200 ? " (10x)" : ""}: ${methodPool.map(v => v * scale).join(", ")}</span>` : ""}
-              ${methodPool.length && gmCfg.rerollOnlyIfLow && !lowRollQualifies && !isGM ? `<span style="font-size:0.78em; color:var(--aeris-text-muted);">Rerolls locked (highest roll &gt; ${Number(gmCfg.rerollMinHighestStat ?? 14) * scale})</span>` : ""}
+              ${methodPoolNative.length ? `<span class="aeris-count-pill">Rolled: ${methodPoolNative.join(", ")}</span>` : ""}
+              ${methodPoolNative.length && gmCfg.rerollOnlyIfLow && !lowRollQualifies && !isGM ? `<span style="font-size:0.78em; color:var(--aeris-text-muted);">Rerolls locked (highest roll &gt; ${Number(gmCfg.rerollMinHighestStat ?? 14) * scale})</span>` : ""}
             </div>
           ` : ""}
         </div>
 
         <div class="aeris-card">
           <div style="display:grid; grid-template-columns: 1.3fr 1.25fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--aeris-border); font-size:0.78em; font-weight:700; color:var(--aeris-text-muted); text-transform:uppercase;">
-            <div>Ability</div><div>Base Score${st.isD200 ? " (10x)" : ""}</div><div>Racial</div><div>Level ASI</div><div>Total${st.isD200 ? " (10x)" : ""}</div><div>${st.isD200 ? "D200 Mod" : "PF1e Mod"}</div>
+            <div>Ability</div><div>Base Score${st.isD200 ? " (Granular)" : ""}</div><div>Racial</div><div>Level ASI</div><div>Total${st.isD200 ? " (D200)" : ""}</div><div>${st.isD200 ? "D200 Mod" : "PF1e Mod"}</div>
           </div>
           ${ABILITIES.map(ab => {
             const baseVal = derived.base[ab.key];
-            const racVal = derived.racial[ab.key];
-            const asiVal = derived.asi[ab.key];
-            const totVal = derived.finalAbilities[ab.key];
+            const baseDisp = Math.round(derived.baseNative[ab.key]);
+            const racDisp = derived.racial[ab.key] * scale;
+            const asiDisp = derived.asi[ab.key] * scale;
+            const totDisp = Math.round(derived.finalAbilitiesNative[ab.key]);
             const modVal = derived.finalMods[ab.key];
-
-            const baseDisp = baseVal * scale;
-            const racDisp = racVal * scale;
-            const asiDisp = asiVal * scale;
-            const totDisp = totVal * scale;
 
             let baseControl = "";
             if (st.statMethod === "point_buy") {
@@ -2133,14 +2198,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
               baseControl = `
                 <select class="cc-pool-assign" data-ab="${ab.key}" style="width:100%;">
                   <option value="">-- Assign --</option>
-                  ${methodPool.map((val, idx) => {
+                  ${methodPoolNative.map((val, idx) => {
                     const usedByOther = Object.entries(methodAssign).some(([k, v]) => k !== ab.key && String(v) === String(idx));
-                    return `<option value="${idx}" ${String(assignedIdx) === String(idx) ? "selected" : ""} ${usedByOther ? "disabled" : ""}>${val * scale}${usedByOther ? " (Used)" : ""}</option>`;
+                    return `<option value="${idx}" ${String(assignedIdx) === String(idx) ? "selected" : ""} ${usedByOther ? "disabled" : ""}>${val}${usedByOther ? " (Used)" : ""}</option>`;
                   }).join("")}
                 </select>
               `;
             } else {
-              baseControl = `<input type="number" class="cc-manual-stat" data-ab="${ab.key}" value="${baseDisp}" min="${3 * scale}" max="${30 * scale}" step="${scale}" style="width:88px;">`;
+              baseControl = `<input type="number" class="cc-manual-stat" data-ab="${ab.key}" value="${baseDisp}" min="${3 * scale}" max="${30 * scale}" step="1" style="width:88px;">`;
             }
 
             return `
@@ -2443,9 +2508,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
                     <div>
                       <label class="aeris-field-label">Level ${curLvl.level} Hit Die Gain (Rule: ${gmCfg.hpRule})</label>
                       <div style="display:flex; align-items:center; gap:8px;">
-                        <strong style="font-size:1.15em; color:var(--aeris-success);">+${curLvl.hpGained * scale} HP</strong>
-                        ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || isGM) ? `
-                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 Roll 1d${effCurDef.hd * scale}</button>
+                        <strong style="font-size:1.15em; color:var(--aeris-success);">+${Number(curLvl.hpGainedNative) > 0 ? Math.round(curLvl.hpGainedNative) : Math.round((curLvl.hpGained || 0) * scale)} HP</strong>
+                        ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || (curLvl.hpRerollsUsed || 0) < Number(gmCfg.maxLevelUpHpRerolls ?? 0) || isGM) ? `
+                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 ${curLvl.hpRolled ? "Reroll" : "Roll"} 1d${effCurDef.hd * scale}</button>
                         ` : ""}
                       </div>
                     </div>
@@ -2615,49 +2680,78 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 6: FEATS & TRAITS (PF1e COMPENDIUM + ENABLED EXPANSION PACKS) ──
+    // ── STEP 6: FEATS & TRAITS (PF1e COMPENDIUM + 115+ TRAITS + ENABLED EXPANSION PACKS) ──
     else if (step === 6) {
       const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
       const term = (this.featSearch || "").trim().toLowerCase();
-      const sourceMatched = data.feats.filter(f => {
+      const allTraits = data.traits || [];
+      const baseList = this.featKindFilter === "traits"
+        ? allTraits
+        : this.featKindFilter === "feats"
+          ? data.feats
+          : [...data.feats, ...allTraits].sort((a, b) => a.name.localeCompare(b.name));
+
+      const sourceMatched = baseList.filter(f => {
+        if (this.featKindFilter === "traits") {
+          if (this.traitCategoryFilter !== "all" && String(f.traitCategory || "general") !== this.traitCategoryFilter) return false;
+          return true;
+        }
         if (this.featSourceFilter === "compendium") return !f._isPackEntry;
+        if (this.featSourceFilter === "traits") return Boolean(f.isTrait);
         if (this.featSourceFilter !== "all") return f._packId === this.featSourceFilter;
         return true;
       });
       const filteredFeats = (term
-        ? sourceMatched.filter(f => f.name.toLowerCase().includes(term) || String(f.summary || "").toLowerCase().includes(term) || String(f.prereqs || "").toLowerCase().includes(term))
+        ? sourceMatched.filter(f => f.name.toLowerCase().includes(term) || String(f.summary || "").toLowerCase().includes(term) || String(f.prereqs || "").toLowerCase().includes(term) || String(f.traitCategory || "").toLowerCase().includes(term))
         : sourceMatched
-      ).slice(0, 140);
+      ).slice(0, 160);
       const chosenFeats = st.feats.filter(f => !f.isTrait);
       const chosenTraits = st.feats.filter(f => f.isTrait);
       const enabledFeatPacks = (data.packSummaries || []).filter(p => p.enabled && p.counts.feats > 0);
 
       bodyHtml = `
         <div class="aeris-section-title">
-          <span>Step 6: Feats &amp; Traits (Compendium + Enabled Content Packs)</span>
+          <span>Step 6: Feats &amp; Character Traits (Compendium + 115+ Traits + Enabled Packs)</span>
           <span class="aeris-count-pill">Feats: ${chosenFeats.length} / ${derived.totalFeatSlots}${gmCfg.startingTraitsCount > 0 ? ` · Traits: ${chosenTraits.length} / ${gmCfg.startingTraitsCount}` : ""}</span>
         </div>
         <div class="aeris-columns" style="min-height:460px;">
           <div class="aeris-col aeris-panel" style="flex:1.15;">
+            <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+              ${[
+                { id: "all", label: `All (${data.feats.length + allTraits.length})` },
+                { id: "feats", label: `🏅 Feats Only (${data.feats.length})` },
+                { id: "traits", label: `🏷️ Traits Only (${allTraits.length})` }
+              ].map(k => `
+                <button type="button" class="cc-feat-kind-btn aeris-btn-mini ${this.featKindFilter === k.id ? "selected" : ""}" data-kind="${k.id}" style="padding:4px 9px; font-size:0.8em; ${this.featKindFilter === k.id ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:var(--aeris-bg-selected);" : ""}">${k.label}</button>
+              `).join("")}
+            </div>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <input type="text" id="cc-feat-search" value="${esc(this.featSearch)}" placeholder="🔍 Search PF1e, Psionic, Path of War, Spheres, Akashic feats..." style="flex:1;">
-              <select id="cc-feat-source" style="width:175px;">
-                <option value="all" ${this.featSourceFilter === "all" ? "selected" : ""}>All Sources (${data.feats.length})</option>
-                <option value="compendium" ${this.featSourceFilter === "compendium" ? "selected" : ""}>PF1e Core Compendium</option>
-                ${enabledFeatPacks.map(p => `<option value="${esc(p.id)}" ${this.featSourceFilter === p.id ? "selected" : ""}>📦 ${esc(p.shortName)} (${p.counts.feats})</option>`).join("")}
-              </select>
+              <input type="text" id="cc-feat-search" value="${esc(this.featSearch)}" placeholder="🔍 Search feats, traits, drawbacks..." style="flex:1;">
+              ${this.featKindFilter === "traits" ? `
+                <select id="cc-trait-cat" style="width:170px;">
+                  <option value="all" ${this.traitCategoryFilter === "all" ? "selected" : ""}>All Trait Categories</option>
+                  ${["combat", "faith", "magic", "social", "regional", "equipment", "race", "drawback"].map(cat => `<option value="${cat}" ${this.traitCategoryFilter === cat ? "selected" : ""}>${cat.charAt(0).toUpperCase() + cat.slice(1)}</option>`).join("")}
+                </select>
+              ` : `
+                <select id="cc-feat-source" style="width:175px;">
+                  <option value="all" ${this.featSourceFilter === "all" ? "selected" : ""}>All Sources</option>
+                  <option value="compendium" ${this.featSourceFilter === "compendium" ? "selected" : ""}>PF1e Core Compendium</option>
+                  <option value="traits" ${this.featSourceFilter === "traits" ? "selected" : ""}>🏷️ Character Traits (${allTraits.length})</option>
+                  ${enabledFeatPacks.map(p => `<option value="${esc(p.id)}" ${this.featSourceFilter === p.id ? "selected" : ""}>📦 ${esc(p.shortName)} (${p.counts.feats})</option>`).join("")}
+                </select>
+              `}
             </div>
             <div class="aeris-list">
               ${filteredFeats.map(f => `
-                <div class="aeris-list-row cc-add-feat-row" data-id="${esc(f._id)}" data-pack="${esc(f._packCollection)}" data-name="${esc(f.name)}" data-img="${esc(f.img || "")}" data-packentry="${f._isPackEntry ? "1" : "0"}">
-                  <img src="${f.img || "icons/sundries/books/book-red-exclamation.webp"}" width="24" height="24" loading="lazy" />
+                <div class="aeris-list-row cc-add-feat-row" data-id="${esc(f._id)}" data-pack="${esc(f._packCollection)}" data-name="${esc(f.name)}" data-img="${esc(f.img || "")}" data-packentry="${f._isPackEntry ? "1" : "0"}" data-istrait="${f.isTrait ? "1" : "0"}">
+                  <img src="${f.img || "icons/svg/book.svg"}" width="24" height="24" loading="lazy" />
                   <div class="aeris-row-main">
-                    <span class="aeris-row-title">${esc(f.name)}${f._packShortName ? ` <span style="font-size:0.75em; color:var(--aeris-accent-strong);">[${esc(f._packShortName)}]</span>` : ""}</span>
+                    <span class="aeris-row-title">${f.isTrait ? `<span style="color:#4cd98a; font-size:0.78em;">[Trait]</span> ` : ""}${esc(f.name)}${f._packShortName ? ` <span style="font-size:0.75em; color:var(--aeris-accent-strong);">[${esc(f._packShortName)}]</span>` : ""}</span>
                     ${f.summary ? `<span class="aeris-row-sub">${f.prereqs ? `Req: ${esc(f.prereqs)} · ` : ""}${esc(f.summary)}</span>` : ""}
                   </div>
                   <span class="aeris-price-badge">+ Add</span>
                 </div>
-              `).join("") || '<div class="aeris-empty-state">No feats match your search / source filter.</div>'}
+              `).join("") || '<div class="aeris-empty-state">No feats or traits match your filter.</div>'}
             </div>
           </div>
 
@@ -2669,7 +2763,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   <span><strong>${esc(f.name)}</strong> <span style="color:var(--aeris-text-muted); font-size:0.85em;">(${f.isTrait ? "Trait" : f.isCustom ? "Custom Feat" : f._isPackEntry ? "Pack Feat" : "Feat"})</span></span>
                   <button type="button" class="cc-del-feat-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>
                 </div>
-              `).join("") || '<div class="aeris-empty-state">Click feats on the left to add them, or create a custom feat/trait below.</div>'}
+              `).join("") || '<div class="aeris-empty-state">Click feats or traits on the left to add them, or create a custom entry below.</div>'}
             </div>
 
             ${gmCfg.allowCustomFeats !== false ? `
@@ -3011,7 +3105,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
           ${ABILITIES.map(ab => `
             <div style="background:#11141c; padding:6px; border-radius:5px; border:1px solid var(--aeris-border);">
               <div class="aeris-field-label">${ab.key.toUpperCase()}</div>
-              <strong style="font-size:1.2em;">${derived.finalAbilities[ab.key] * scale}</strong>
+              <strong style="font-size:1.2em;">${Math.round(derived.finalAbilitiesNative[ab.key])}</strong>
               <div style="font-size:0.82em; color:var(--aeris-accent-strong);">${derived.finalMods[ab.key] >= 0 ? `+${derived.finalMods[ab.key]}` : derived.finalMods[ab.key]}</div>
             </div>
           `).join("")}
@@ -3227,9 +3321,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
     root.querySelectorAll(".cc-manual-stat").forEach(inp => inp.addEventListener("change", () => {
-      const raw = parseInt(inp.value, 10) || (this.draft.isD200 ? 100 : 10);
-      const val1x = this.draft.isD200 ? Math.round(raw / 10) : raw;
-      this.draft.baseAbilities[inp.dataset.ab] = Math.max(3, Math.min(30, val1x));
+      const isD200 = Boolean(this.draft.isD200);
+      const raw = parseInt(inp.value, 10) || (isD200 ? 100 : 10);
+      const clampedNative = Math.max(isD200 ? 30 : 3, Math.min(isD200 ? 300 : 30, raw));
+      this.draft.baseAbilitiesNative = this.draft.baseAbilitiesNative || {};
+      this.draft.baseAbilitiesNative[inp.dataset.ab] = clampedNative;
+      this.draft.baseAbilities[inp.dataset.ab] = isD200 ? (clampedNative / 10) : clampedNative;
       this.render();
     }));
     root.querySelectorAll(".cc-pool-assign").forEach(sel => sel.addEventListener("change", () => {
@@ -3242,22 +3339,29 @@ export class CharacterCreatorApp extends ApplicationV2 {
     root.querySelector("#cc-roll-stats-btn")?.addEventListener("click", async () => {
       this._normalizeDraftStructure();
       const m = this.draft.statMethod;
-      const formula = m === "roll_4d6_drop" ? "4d6kh3"
-        : m === "roll_2d6_plus_6" ? "2d6 + 6"
-          : m === "custom_roll" ? (String(gmCfg.customRollFormula || "4d6kh3").trim() || "4d6kh3")
-            : "3d6";
+      const isD200 = Boolean(this.draft.isD200);
+      // TRUE granular D200 dice (4d60kh3, 2d60 + 60, 3d60) — NEVER roll 1d6 and multiply by 10!
+      const formula = isD200
+        ? (m === "roll_4d6_drop" ? "4d60kh3"
+          : m === "roll_2d6_plus_6" ? "2d60 + 60"
+            : m === "custom_roll" ? (String(gmCfg.customRollFormula || "4d60kh3").trim() || "4d60kh3")
+              : "3d60")
+        : (m === "roll_4d6_drop" ? "4d6kh3"
+          : m === "roll_2d6_plus_6" ? "2d6 + 6"
+            : m === "custom_roll" ? (String(gmCfg.customRollFormula || "4d6kh3").trim() || "4d6kh3")
+              : "3d6");
       const results = [];
       for (let i = 0; i < 6; i++) {
         try {
           const r = await new Roll(formula).evaluate();
-          const val = r.total > 25 ? Math.round(r.total / 10) : r.total;
-          results.push(Math.max(3, Math.min(20, val)));
+          const val = Math.round(r.total);
+          results.push(Math.max(isD200 ? 30 : 3, Math.min(isD200 ? 200 : 20, val)));
         } catch (err) {
           ui.notifications.error(`Invalid roll formula "${formula}": ${err.message}`);
           return;
         }
       }
-      if ((this.draft.rolledPools[m] || []).length > 0) {
+      if ((this.draft.rolledPools[m] || []).length > 0 && !game.user.isGM) {
         this.draft.rerollsByMethod[m] = Number(this.draft.rerollsByMethod[m] || 0) + 1;
       }
       this.draft.rolledPools[m] = results.sort((a, b) => b - a);
@@ -3444,10 +3548,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
     root.querySelector("#cc-roll-lvl-hp-btn")?.addEventListener("click", async () => {
       const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur?.classDef) return;
+      const isD200 = Boolean(this.draft.isD200);
       const hd = Number(cur.classDef.hd || 8);
-      const r = await new Roll(`1d${hd}`).evaluate();
-      const val = r.total > hd ? Math.max(1, Math.ceil(r.total / 10)) : r.total;
-      cur.hpGained = Math.max(1, Math.min(hd, val));
+      const dieFaces = isD200 ? hd * 10 : hd;
+      // TRUE granular D200 Hit Die roll (1d60, 1d80, 1d100, 1d120)!
+      const r = await new Roll(`1d${dieFaces}`).evaluate();
+      const rolledNative = Math.max(1, Math.min(dieFaces, Math.round(r.total)));
+      if (cur.hpRolled && !game.user.isGM) {
+        cur.hpRerollsUsed = Number(cur.hpRerollsUsed || 0) + 1;
+      }
+      cur.hpGainedNative = rolledNative;
+      cur.hpGained = isD200 ? (rolledNative / 10) : rolledNative;
       cur.hpRolled = true;
       this.render();
     });
@@ -3511,7 +3622,15 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
 
-    // ── Step 6 Listeners (Feats & Traits + Pack Filter) ──
+    // ── Step 6 Listeners (Feats & Traits + Dedicated Trait Filter) ──
+    root.querySelectorAll(".cc-feat-kind-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.featKindFilter = btn.dataset.kind || "all";
+      this.render();
+    }));
+    root.querySelector("#cc-trait-cat")?.addEventListener("change", e => {
+      this.traitCategoryFilter = e.target.value;
+      this.render();
+    });
     root.querySelector("#cc-feat-search")?.addEventListener("input", e => {
       this.featSearch = e.target.value;
       this.render();
@@ -3529,7 +3648,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
         img: row.dataset.img,
         _isPackEntry: row.dataset.packentry === "1",
         isCustom: false,
-        isTrait: false
+        isTrait: row.dataset.istrait === "1"
       });
       this.render();
     }));
@@ -3666,6 +3785,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const payload = {
         ...foundry.utils.deepClone(this.draft),
         basePlusAsiAbilities: derived.basePlusAsi,
+        basePlusAsiNative: derived.basePlusAsiNative,
         finalAbilities: derived.finalAbilities,
         remainingGold: derived.remainingGold
       };
@@ -3840,10 +3960,12 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             <label><input type="checkbox" data-cfg-bool="allowCustomClass" ${cfg.allowCustomClass !== false ? "checked" : ""}> Allow Custom Classes</label>
             <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Feats &amp; Traits</label>
             <label><input type="checkbox" data-cfg-bool="enableBackgroundSkills" ${cfg.enableBackgroundSkills ? "checked" : ""}> Enable Background Skills (+2 / +20 per lvl)</label>
+            <label><input type="checkbox" data-cfg-bool="requireXpToLevelUp" ${cfg.requireXpToLevelUp !== false ? "checked" : ""}> Require Enough XP to Level Up &amp; Roll Level-Up HP</label>
           </div>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px;">
             <div><label class="aeris-field-label">Min Starting Level</label><input type="number" data-cfg-int="minStartingLevel" value="${cfg.minStartingLevel ?? 1}" min="1" max="20"></div>
             <div><label class="aeris-field-label">Max Starting Level</label><input type="number" data-cfg-int="maxStartingLevel" value="${cfg.maxStartingLevel ?? 1}" min="1" max="20"></div>
+            <div><label class="aeris-field-label">Max Level-Up HP Rerolls</label><input type="number" data-cfg-int="maxLevelUpHpRerolls" value="${cfg.maxLevelUpHpRerolls ?? 0}" min="0" max="5"></div>
             <div>
               <label class="aeris-field-label">HP Progression After Level 1</label>
               <select data-cfg-str="hpRule" style="width:100%;">

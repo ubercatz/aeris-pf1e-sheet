@@ -219,13 +219,19 @@ export class LevelUpWizardApp extends ApplicationV2 {
 
     // Default choice: advance the actor's primary (highest-level) class, or let them switch freely!
     const primaryCls = [...this.existingClasses].sort((a, b) => Number(b.system?.level || 0) - Number(a.system?.level || 0))[0] || null;
+    const scale = this.isD200 ? 10 : 1;
+    const savedRoll = actor.getFlag?.(MODULE_ID, "pendingLevelUpHp");
+    const matchingSavedRoll = (savedRoll && Number(savedRoll.targetLevel) === this.newTotalLevel) ? savedRoll : null;
+    const defaultHp1x = primaryCls ? this._defaultHpForRule(primaryCls.system?.hd || 8, gmCfg.hpRule) : 8;
 
     this.plan = {
       mode: primaryCls ? "advance" : "new", // "advance" | "new"
       existingClassId: primaryCls?.id || "",
       classDef: primaryCls ? this._classDefFromExisting(primaryCls) : null,
-      hpGained1x: primaryCls ? this._defaultHpForRule(primaryCls.system?.hd || 8, gmCfg.hpRule) : 8,
-      hpRolled: false,
+      hpGained1x: matchingSavedRoll ? (matchingSavedRoll.rolledNative / scale) : defaultHp1x,
+      hpGainedNative: matchingSavedRoll ? Math.round(matchingSavedRoll.rolledNative) : Math.round(defaultHp1x * scale),
+      hpRolled: Boolean(matchingSavedRoll),
+      hpRerollsUsed: Number(matchingSavedRoll?.rerollsUsed || 0),
       favoredBonus: "hp",
       asiAbility: (this.newTotalLevel % 4 === 0) ? "str" : "",
       grantExtraAsi: false,
@@ -394,9 +400,19 @@ export class LevelUpWizardApp extends ApplicationV2 {
       ? Math.floor(((this.isD200 ? Math.round(curIntVal / 10) : curIntVal) + 1 - 10) / 2)
       : snap.intMod1x;
 
+    const hpRawNative = Number(this.plan.hpGainedNative) > 0
+      ? Math.round(Number(this.plan.hpGainedNative))
+      : Math.round(Number(this.plan.hpGained1x || 1) * scale);
     const hpGainScaled = effClass
-      ? Math.max(scale, (Number(this.plan.hpGained1x || 1) * scale) + effConMod + (this.plan.favoredBonus === "hp" ? scale : 0))
+      ? Math.max(scale, hpRawNative + effConMod + (this.plan.favoredBonus === "hp" ? scale : 0))
       : 0;
+
+    // GM-toggleable XP gate check
+    const xpVal = Number(this.actor.system?.details?.xp?.value ?? 0);
+    const xpMax = Number(this.actor.system?.details?.xp?.max ?? 0);
+    const xpGateEnabled = gmCfg.requireXpToLevelUp !== false;
+    const hasEnoughXp = !xpGateEnabled || xpMax <= 0 || xpVal >= xpMax;
+    const xpBlockedForUser = !hasEnoughXp && !game.user.isGM;
 
     const skillPointsEarned1x = effClass
       ? Math.max(1, Number(effClass.skillsPerLevel ?? 2) + effIntMod1x)
@@ -458,7 +474,13 @@ export class LevelUpWizardApp extends ApplicationV2 {
       nextClassLevel,
       asiActive,
       asiKey,
+      hpRawNative,
       hpGainScaled,
+      xpVal,
+      xpMax,
+      xpGateEnabled,
+      hasEnoughXp,
+      xpBlockedForUser,
       skillPointsEarned1x,
       skillPointsSpent1x,
       getsStandardFeat,
@@ -700,16 +722,29 @@ export class LevelUpWizardApp extends ApplicationV2 {
         ? getAlternateFavoredClassOptions(snap.raceName, effCls.name, { allow3pp: gmCfg.allow3ppFavoredClass !== false })
         : [];
       const selectedAlt = altFcOpts.find(o => o.id === this.plan.favoredBonus);
+      const maxHpRerolls = Math.max(0, Number(gmCfg.maxLevelUpHpRerolls ?? 0));
+      const canRollHp = !derived.xpBlockedForUser && (!this.plan.hpRolled || this.plan.hpRerollsUsed < maxHpRerolls || isGM);
+      const canManualHp = isGM || gmCfg.hpRule !== "rolled";
+      const dieFaces = (effCls?.hd || 8) * scale;
 
       bodyHtml = `
         <div class="aeris-section-title">Step 2: Hit Points, Favored Class Bonus &amp; Ability Score Increase</div>
+        ${derived.xpGateEnabled && !derived.hasEnoughXp ? `
+          <div class="aeris-callout" style="border-left-color:${isGM ? "#f5c542" : "var(--aeris-danger)"}; background:${isGM ? "rgba(245,197,66,0.12)" : "rgba(242,108,108,0.12)"}; font-size:0.85em;">
+            <strong style="color:${isGM ? "#f5c542" : "var(--aeris-danger)"};">⚠️ Insufficient XP for Level ${this.newTotalLevel}:</strong>
+            Current XP: <strong>${derived.xpVal.toLocaleString()}</strong> / <strong>${derived.xpMax.toLocaleString()} XP</strong> (Needs <strong>${Math.max(0, derived.xpMax - derived.xpVal).toLocaleString()}</strong> more XP).
+            ${isGM ? " <em>(GM Override active — you can still roll/level freely, or toggle 'Require Enough XP to Level Up' in Creator Rules.)</em>" : " Rolling HP and finalizing Level-Up are locked until you earn enough XP."}
+          </div>
+        ` : ""}
         <div class="aeris-card" style="display:grid; grid-template-columns: 1fr 1fr; gap:14px;">
           <div>
-            <label class="aeris-field-label">Hit Die Gain (${effCls ? `d${effCls.hd * scale}` : "d8"} · GM Rule: ${gmCfg.hpRule})</label>
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
-              <input type="number" id="lu-hp-raw" value="${this.plan.hpGained1x * scale}" min="${scale}" max="${(effCls?.hd || 12) * scale}" step="${scale}" style="width:95px; font-size:1.1em; font-weight:700;">
-              <button type="button" id="lu-roll-hp-btn" class="aeris-btn-primary" style="padding:6px 12px;">🎲 Roll 1d${(effCls?.hd || 8) * scale}</button>
-              <button type="button" id="lu-max-hp-btn" class="aeris-btn-mini" style="padding:6px 10px;">Max (${(effCls?.hd || 8) * scale})</button>
+            <label class="aeris-field-label">Hit Die Gain (${effCls ? `1d${dieFaces}` : `1d${8 * scale}`} · GM Rule: ${gmCfg.hpRule}${gmCfg.hpRule === "rolled" ? ` · Rerolls: ${isGM ? "GM Unlimited" : `${this.plan.hpRerollsUsed}/${maxHpRerolls}`}` : ""})</label>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+              <input type="number" id="lu-hp-raw" value="${derived.hpRawNative}" min="1" max="${dieFaces}" step="1" ${!canManualHp ? "disabled" : ""} style="width:95px; font-size:1.1em; font-weight:700;">
+              <button type="button" id="lu-roll-hp-btn" class="aeris-btn-primary" style="padding:6px 12px;" ${!canRollHp ? "disabled" : ""}>
+                🎲 ${this.plan.hpRolled ? (canRollHp ? `Reroll 1d${dieFaces}` : `Rolled (${derived.hpRawNative}) — Locked`) : `Roll 1d${dieFaces}`}
+              </button>
+              ${canManualHp ? `<button type="button" id="lu-max-hp-btn" class="aeris-btn-mini" style="padding:6px 10px;">Max (${dieFaces})</button>` : ""}
             </div>
             <div style="font-size:0.85em; color:var(--aeris-text-muted);">
               Total HP Gain This Level (incl. CON mod ${snap.conMod >= 0 ? `+${snap.conMod}` : snap.conMod}${this.plan.favoredBonus === "hp" ? ` + ${scale} FCB` : ""}):
@@ -1002,7 +1037,12 @@ export class LevelUpWizardApp extends ApplicationV2 {
           <div><strong>New Feats (${this.plan.addedFeats.length}):</strong> ${escHtml(this.plan.addedFeats.map(f => f.name).join(", ") || "None")}</div>
           <div><strong>New Spells / Powers / Talents (${this.plan.addedPowers.length}):</strong> ${escHtml(this.plan.addedPowers.map(p => p.name).join(", ") || "None")}</div>
         </div>
-        <button type="button" id="lu-apply-btn" class="aeris-btn-primary" style="padding:12px; font-size:1.05em;" ${!effCls ? "disabled" : ""}>
+        ${derived.xpBlockedForUser ? `
+          <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12); font-size:0.86em;">
+            <strong style="color:var(--aeris-danger);">⚠️ Cannot Finalize Level ${this.newTotalLevel} Yet:</strong> Need ${derived.xpMax.toLocaleString()} XP (currently ${derived.xpVal.toLocaleString()} XP).
+          </div>
+        ` : ""}
+        <button type="button" id="lu-apply-btn" class="aeris-btn-primary" style="padding:12px; font-size:1.05em;" ${(!effCls || derived.xpBlockedForUser) ? "disabled" : ""}>
           ⬆️ Confirm &amp; Apply Level ${this.newTotalLevel} to ${escHtml(actor.name)}
         </button>
       `;
@@ -1093,7 +1133,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
         }
         await clsItem.update({
           "system.level": curLvl + 1,
-          "system.hp": curHp + (Number(this.plan.hpGained1x || 1) * scale),
+          "system.hp": curHp + derived.hpRawNative,
           "system.fc.hp.value": curFcHp + (this.plan.favoredBonus === "hp" ? scale : 0),
           "system.fc.skill.value": curFcSk + (this.plan.favoredBonus === "skill" ? scale : 0),
           "system.fc.alt.value": curFcAlt + (String(this.plan.favoredBonus || "").startsWith("alt:") ? 1 : 0),
@@ -1112,7 +1152,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
             delete obj._id;
             obj.system = obj.system || {};
             obj.system.level = 1;
-            obj.system.hp = Number(this.plan.hpGained1x || 1) * scale;
+            obj.system.hp = derived.hpRawNative;
             obj.system.fc = {
               hp: { value: this.plan.favoredBonus === "hp" ? scale : 0 },
               skill: { value: this.plan.favoredBonus === "skill" ? scale : 0 },
@@ -1133,7 +1173,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
             subType: effCls.isPrestige ? "prestige" : "base",
             level: 1,
             hd: Number(effCls.hd || 8),
-            hp: Number(this.plan.hpGained1x || 1) * scale,
+            hp: derived.hpRawNative,
             bab: effCls.bab || "med",
             skillsPerLevel: Number(effCls.skillsPerLevel ?? 2),
             savingThrows: {
@@ -1257,6 +1297,9 @@ export class LevelUpWizardApp extends ApplicationV2 {
       await this.actor.updateEmbeddedDocuments("Item", skillUpdates);
     }
 
+    // Clear the locked pending HP roll flag now that this level has been applied!
+    try { await this.actor.unsetFlag(MODULE_ID, "pendingLevelUpHp"); } catch (e) {}
+
     // 5. Post Celebration Chat Card
     await ChatMessage.create({
       user: game.user.id,
@@ -1304,7 +1347,11 @@ export class LevelUpWizardApp extends ApplicationV2 {
       this.plan.mode = "advance";
       this.plan.existingClassId = clsItem.id;
       this.plan.classDef = this._classDefFromExisting(clsItem);
-      this.plan.hpGained1x = this._defaultHpForRule(this.plan.classDef.hd, gmCfg.hpRule);
+      if (!this.plan.hpRolled) {
+        const d1x = this._defaultHpForRule(this.plan.classDef.hd, gmCfg.hpRule);
+        this.plan.hpGained1x = d1x;
+        this.plan.hpGainedNative = Math.round(d1x * (this.isD200 ? 10 : 1));
+      }
       this.plan.selectedArchetypeIds = [];
       this.render();
     }));
@@ -1329,7 +1376,11 @@ export class LevelUpWizardApp extends ApplicationV2 {
         if (!doc) return;
         this.plan.classDef = { ...estimateClassInfoFromDoc(doc), pack: row.dataset.pack };
       }
-      this.plan.hpGained1x = this._defaultHpForRule(this.plan.classDef.hd, gmCfg.hpRule);
+      if (!this.plan.hpRolled) {
+        const d1x = this._defaultHpForRule(this.plan.classDef.hd, gmCfg.hpRule);
+        this.plan.hpGained1x = d1x;
+        this.plan.hpGainedNative = Math.round(d1x * (this.isD200 ? 10 : 1));
+      }
       this.render();
     }));
     root.querySelector("#lu-custom-cls-btn")?.addEventListener("click", () => {
@@ -1358,23 +1409,44 @@ export class LevelUpWizardApp extends ApplicationV2 {
       this.render();
     }));
 
-    // Step 2
+    // Step 2 (True Granular 1d80/1d100/1d120 HP Rolls + XP Gate + Anti-Reroll Lock!)
     root.querySelector("#lu-hp-raw")?.addEventListener("change", e => {
-      const raw = parseInt(e.target.value, 10) || (this.isD200 ? 10 : 1);
-      this.plan.hpGained1x = Math.max(1, this.isD200 ? Math.round(raw / 10) : raw);
+      const scale = this.isD200 ? 10 : 1;
+      const maxDie = Number(this.plan.classDef?.hd || 8) * scale;
+      const raw = Math.max(1, Math.min(maxDie, parseInt(e.target.value, 10) || scale));
+      this.plan.hpGainedNative = raw;
+      this.plan.hpGained1x = raw / scale;
       this.render();
     });
     root.querySelector("#lu-roll-hp-btn")?.addEventListener("click", async () => {
+      const scale = this.isD200 ? 10 : 1;
       const hd = Number(this.plan.classDef?.hd || 8);
-      const r = await new Roll(`1d${hd}`).evaluate();
-      const val = r.total > hd ? Math.max(1, Math.ceil(r.total / 10)) : r.total;
-      this.plan.hpGained1x = Math.max(1, Math.min(hd, val));
+      const dieFaces = hd * scale;
+      const r = await new Roll(`1d${dieFaces}`).evaluate();
+      const rolledNative = Math.max(1, Math.min(dieFaces, Math.round(r.total)));
+      if (this.plan.hpRolled && !game.user.isGM) {
+        this.plan.hpRerollsUsed = Number(this.plan.hpRerollsUsed || 0) + 1;
+      }
+      this.plan.hpGainedNative = rolledNative;
+      this.plan.hpGained1x = rolledNative / scale;
       this.plan.hpRolled = true;
-      ui.notifications.info(`🎲 Rolled +${this.plan.hpGained1x * (this.isD200 ? 10 : 1)} base Hit Die HP!`);
+      // Persist locked HP roll on Actor flags so closing & reopening the wizard cannot fish for rerolls!
+      try {
+        await this.actor.setFlag(MODULE_ID, "pendingLevelUpHp", {
+          targetLevel: this.newTotalLevel,
+          hd,
+          rolledNative,
+          rerollsUsed: this.plan.hpRerollsUsed
+        });
+      } catch (e) {}
+      ui.notifications.info(`🎲 Rolled 1d${dieFaces} → +${rolledNative} base Hit Die HP!`);
       this.render();
     });
     root.querySelector("#lu-max-hp-btn")?.addEventListener("click", () => {
-      this.plan.hpGained1x = Number(this.plan.classDef?.hd || 8);
+      const scale = this.isD200 ? 10 : 1;
+      const hd = Number(this.plan.classDef?.hd || 8);
+      this.plan.hpGained1x = hd;
+      this.plan.hpGainedNative = hd * scale;
       this.render();
     });
     root.querySelector("#lu-fcb-sel")?.addEventListener("change", e => { this.plan.favoredBonus = e.target.value; this.render(); });

@@ -330,6 +330,63 @@ export function buildSimulatedPartyProfiles({ partySize = 4, avgLevel = 4, optTi
   return out;
 }
 
+/**
+ * Generates a Bestiary-calibrated quick stub enemy profile (Brute / Skirmisher / Caster / Boss)
+ * so GMs can test encounter math in 1 click without pre-building sheets.
+ */
+export function buildQuickStubEnemyProfile({ cr = 4, role = "brute", isD200 = true, qty = 1 } = {}) {
+  const scale = isD200 ? 10 : 1;
+  const numCr = Math.max(0.25, Number(cr || 4));
+  const b = getCrBenchmark(numCr);
+  const roleMap = {
+    brute:      { label: "Brute",       hpM: 1.2, acOff: -1, atkOff: 1,  dprM: 1.15, dcOff: -1, acts: 1,   img: "icons/svg/combat.svg" },
+    skirmisher: { label: "Skirmisher",  hpM: 0.9, acOff: 1,  atkOff: 1,  dprM: 1.0,  dcOff: 0,  acts: 1,   img: "icons/svg/sword.svg" },
+    caster:     { label: "Spellcaster", hpM: 0.75,acOff: -1, atkOff: -2, dprM: 1.1,  dcOff: 2,  acts: 1,   img: "icons/svg/aura.svg" },
+    boss:       { label: "Elite Boss",  hpM: 1.45,acOff: 2,  atkOff: 2,  dprM: 1.25, dcOff: 2,  acts: 2,   img: "icons/svg/fire.svg" }
+  };
+  const r = roleMap[role] || roleMap.brute;
+  const ac = Math.max(scale * 10, Math.round((b.ac + r.acOff) * scale));
+  const hpMax = Math.max(scale * 4, Math.round(b.hp * r.hpM * scale));
+  const bestAtk = Math.round(((role === "caster" ? b.lowAtk : b.highAtk) + r.atkOff) * scale);
+  const estDpr = Math.max(scale * 3, Math.round((((b.highDmg + b.lowDmg) / 2) * r.dprM) * scale));
+  const primaryDc = Math.round((b.primaryDc + r.dcOff) * scale);
+  const fort = Math.round((role === "brute" || role === "boss" ? b.goodSave : b.poorSave) * scale);
+  const ref = Math.round((role === "skirmisher" ? b.goodSave : b.poorSave) * scale);
+  const will = Math.round((role === "caster" || role === "boss" ? b.goodSave : b.poorSave) * scale);
+  return {
+    uid: `stub_${role}_${numCr}_${Math.random().toString(36).slice(2, 6)}`,
+    actorId: "",
+    uuid: "",
+    isStub: true,
+    stubRole: role,
+    name: `CR ${formatCrLabel(numCr)} ${r.label} (Stub)`,
+    img: r.img,
+    isPc: false,
+    hasMonsterDraft: false,
+    level: Math.max(1, Math.round(numCr)),
+    cr: numCr,
+    xp: getXpForCr(numCr),
+    ac,
+    touchAc: Math.round(ac * 0.72),
+    flatAc: Math.round(ac * 0.88),
+    hpMax,
+    hpCur: hpMax,
+    effectiveHp: hpMax,
+    fort,
+    ref,
+    will,
+    init: Math.round((1 + Math.floor(numCr / 3)) * scale),
+    bab: Math.round(Math.max(1, numCr) * scale),
+    bestAtk,
+    estDpr,
+    primaryDc,
+    drVal: 0,
+    fhVal: 0,
+    actionsPerRound: r.acts,
+    qty: Math.max(1, Math.min(30, Number(qty || 1)))
+  };
+}
+
 // ─── MULTI-CREATURE ENCOUNTER EVALUATION ENGINE ─────────────────────────────
 
 /**
@@ -613,6 +670,9 @@ export class EncounterEstimatorApp extends ApplicationV2 {
 
     this.actorSearch = "";
     this.compendiumSearch = "";
+    this.compCrFilter = "all";
+    this.stubCr = 4;
+    this.stubRole = "brute";
     this.compendiumMonsters = [];
     this._compendiumsLoaded = false;
 
@@ -678,14 +738,29 @@ export class EncounterEstimatorApp extends ApplicationV2 {
     }
   }
 
-  _addActorToRoster(actor, side = "enemy") {
+  _addActorToRoster(actor, side = "enemy", qtyAdd = 1) {
     if (!actor) return;
+    const addCount = Math.max(1, Math.min(20, Number(qtyAdd || 1)));
     const roster = side === "party" ? this.partyRoster : this.enemyRoster;
-    const existing = roster.find(r => r.actorId && r.actorId === actor.id);
+    const matchKey = actor.uuid || actor.id;
+    const existing = roster.find(r => (r.uuid && r.uuid === matchKey) || (r.actorId && actor.id && r.actorId === actor.id));
     if (existing) {
-      existing.qty = Math.min(30, (existing.qty || 1) + 1);
+      existing.qty = Math.min(30, (existing.qty || 1) + addCount);
     } else {
-      roster.push(extractCombatantProfile(actor, this.isD200));
+      const prof = extractCombatantProfile(actor, this.isD200);
+      prof.qty = addCount;
+      roster.push(prof);
+    }
+  }
+
+  _addQuickStubEnemy(cr, role, qtyAdd = 1) {
+    const numCr = Math.max(0.25, Number(cr || 4));
+    const addCount = Math.max(1, Math.min(20, Number(qtyAdd || 1)));
+    const existing = this.enemyRoster.find(r => r.isStub && r.stubRole === role && Math.abs(Number(r.cr) - numCr) < 0.01);
+    if (existing) {
+      existing.qty = Math.min(30, (existing.qty || 1) + addCount);
+    } else {
+      this.enemyRoster.push(buildQuickStubEnemyProfile({ cr: numCr, role, isD200: this.isD200, qty: addCount }));
     }
   }
 
@@ -716,6 +791,9 @@ export class EncounterEstimatorApp extends ApplicationV2 {
   _refreshProfilesScale() {
     // Re-extract live world actors when toggling D200 <-> PF1e 1x
     const reextract = (list) => list.map(entry => {
+      if (entry.isStub) {
+        return buildQuickStubEnemyProfile({ cr: entry.cr, role: entry.stubRole || "brute", isD200: this.isD200, qty: entry.qty || 1 });
+      }
       if (entry.actorId) {
         const a = game.actors.get(entry.actorId);
         if (a) return { ...extractCombatantProfile(a, this.isD200), qty: entry.qty || 1 };
@@ -783,10 +861,18 @@ export class EncounterEstimatorApp extends ApplicationV2 {
       ? worldActors.filter(a => a.name.toLowerCase().includes(term))
       : worldActors;
     const compTerm = (this.compendiumSearch || "").trim().toLowerCase();
-    const filteredComp = (compTerm
-      ? compendiumMonsters.filter(m => m.name.toLowerCase().includes(compTerm) || m.packLabel.toLowerCase().includes(compTerm))
-      : compendiumMonsters
-    ).slice(0, 60);
+    const matchesCrFilter = (cr) => {
+      const n = Number(cr || 0);
+      if (this.compCrFilter === "low") return n <= 1;
+      if (this.compCrFilter === "mid1") return n > 1 && n <= 4;
+      if (this.compCrFilter === "mid2") return n > 4 && n <= 8;
+      if (this.compCrFilter === "high") return n > 8 && n <= 14;
+      if (this.compCrFilter === "epic") return n > 14;
+      return true;
+    };
+    const filteredComp = compendiumMonsters
+      .filter(m => matchesCrFilter(m.cr) && (!compTerm || m.name.toLowerCase().includes(compTerm) || m.packLabel.toLowerCase().includes(compTerm)))
+      .slice(0, 60);
 
     wrapper.innerHTML = `
       <!-- TOP ACTION BAR -->
@@ -859,7 +945,7 @@ export class EncounterEstimatorApp extends ApplicationV2 {
       <!-- MAIN 3-COLUMN WORKSPACE -->
       <div class="aeris-columns" style="flex:1; min-height:0; gap:10px;">
         <!-- COLUMN 1: SIDE A (PARTY) -->
-        <div class="aeris-col aeris-panel" style="flex:1; min-width:0;">
+        <div class="aeris-col aeris-panel ee-drop-zone" data-side="party" style="flex:1; min-width:0; transition:border-color 0.15s, background 0.15s;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <strong style="color:var(--aeris-success);">🛡️ Side A: Party (${ev.partyCount})</strong>
             <div style="display:flex; gap:4px;">
@@ -867,6 +953,10 @@ export class EncounterEstimatorApp extends ApplicationV2 {
               <button type="button" class="ee-party-mode aeris-btn-mini ${data.partyMode === "simulated" ? "selected" : ""}" data-mode="simulated" style="padding:3px 7px; font-size:0.76em; ${data.partyMode === "simulated" ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong);" : ""}">Simulated</button>
               ${data.partyMode === "actors" && activeParty.length > 0 ? `<button type="button" id="ee-clear-party" class="aeris-btn-mini" style="padding:3px 7px; font-size:0.76em; color:var(--aeris-danger);">Clear</button>` : ""}
             </div>
+          </div>
+
+          <div class="ee-drop-banner" style="border:1px dashed rgba(46,204,113,0.45); border-radius:6px; padding:5px 8px; text-align:center; font-size:0.76em; color:var(--aeris-text-muted); background:rgba(46,204,113,0.06);">
+            📥 Drag &amp; Drop PCs / Allies here from Sidebar or Compendiums
           </div>
 
           ${data.partyMode === "simulated" ? `
@@ -907,10 +997,14 @@ export class EncounterEstimatorApp extends ApplicationV2 {
         </div>
 
         <!-- COLUMN 2: SIDE B (ENEMIES / MONSTER GROUP) -->
-        <div class="aeris-col aeris-panel" style="flex:1.1; min-width:0;">
+        <div class="aeris-col aeris-panel ee-drop-zone" data-side="enemy" style="flex:1.1; min-width:0; transition:border-color 0.15s, background 0.15s;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
             <strong style="color:var(--aeris-danger);">🐉 Side B: Enemy Group (${ev.enemyCount})</strong>
             ${enemyRoster.length > 0 ? `<button type="button" id="ee-clear-enemies" class="aeris-btn-mini" style="padding:3px 7px; font-size:0.76em; color:var(--aeris-danger);">Clear All</button>` : ""}
+          </div>
+
+          <div class="ee-drop-banner" style="border:1px dashed rgba(231,76,60,0.55); border-radius:6px; padding:6px 8px; text-align:center; font-size:0.78em; color:var(--aeris-text-muted); background:rgba(231,76,60,0.08);">
+            📥 Drag &amp; Drop Monsters / NPCs here from Actors Sidebar or Bestiary Compendiums
           </div>
 
           <div class="aeris-list" style="flex:1;">
@@ -956,38 +1050,71 @@ export class EncounterEstimatorApp extends ApplicationV2 {
           ` : ""}
         </div>
 
-        <!-- COLUMN 3: CREATURE & ACTOR PICKER (WORLD ACTORS + COMPENDIUM BESTIARIES) -->
-        <div class="aeris-col aeris-panel" style="flex:0.95; min-width:0;">
+        <!-- COLUMN 3: CREATURE & ACTOR PICKER (QUICK STUBS + WORLD ACTORS + COMPENDIUM BESTIARIES) -->
+        <div class="aeris-col aeris-panel" style="flex:1; min-width:0;">
+          <div class="aeris-card" style="padding:7px 8px; margin-bottom:2px;">
+            <div class="aeris-field-label" style="color:var(--aeris-accent-strong); margin-bottom:4px;">⚡ Quick Add Calibrated CR Stub Enemy</div>
+            <div style="display:flex; gap:4px; align-items:center;">
+              <select id="ee-stub-cr" style="width:76px; font-size:0.78em;">
+                ${[0.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20].map(c => `<option value="${c}" ${Math.abs(this.stubCr - c) < 0.01 ? "selected" : ""}>CR ${formatCrLabel(c)}</option>`).join("")}
+              </select>
+              <select id="ee-stub-role" style="flex:1; font-size:0.78em;">
+                <option value="brute" ${this.stubRole === "brute" ? "selected" : ""}>Brute</option>
+                <option value="skirmisher" ${this.stubRole === "skirmisher" ? "selected" : ""}>Skirmisher</option>
+                <option value="caster" ${this.stubRole === "caster" ? "selected" : ""}>Spellcaster</option>
+                <option value="boss" ${this.stubRole === "boss" ? "selected" : ""}>Elite Boss (2x Act)</option>
+              </select>
+              <button type="button" class="ee-add-stub-btn aeris-btn-mini" data-qty="1" style="padding:3px 7px; font-size:0.76em; color:var(--aeris-danger); font-weight:700;">+1</button>
+              <button type="button" class="ee-add-stub-btn aeris-btn-mini" data-qty="3" style="padding:3px 7px; font-size:0.76em; color:var(--aeris-danger);">+3</button>
+            </div>
+          </div>
+
           <div class="aeris-field-label" style="color:var(--aeris-accent-strong);">➕ Add World Actors (${worldActors.length})</div>
           <input type="text" id="ee-actor-search" value="${escHtml(this.actorSearch)}" placeholder="🔍 Search world PCs & monsters..." style="font-size:0.82em;">
-          <div class="aeris-list" style="max-height:220px;">
+          <div class="aeris-list" style="max-height:175px;">
             ${filteredWorld.map(a => `
               <div class="aeris-list-row" style="justify-content:space-between; padding:4px 6px;">
                 <div style="display:flex; align-items:center; gap:6px; min-width:0;">
                   <img src="${a.img || "icons/svg/mystery-man.svg"}" width="22" height="22" style="border-radius:3px;" />
-                  <span style="font-size:0.82em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(a.name)}</span>
+                  <span style="font-size:0.8em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(a.name)}</span>
                 </div>
-                <div style="display:flex; gap:3px; flex-shrink:0;">
-                  <button type="button" class="ee-add-world-btn aeris-btn-mini" data-aid="${a.id}" data-side="party" style="padding:2px 6px; font-size:0.74em; color:var(--aeris-success);" title="Add to Party">+Party</button>
-                  <button type="button" class="ee-add-world-btn aeris-btn-mini" data-aid="${a.id}" data-side="enemy" style="padding:2px 6px; font-size:0.74em; color:var(--aeris-danger);" title="Add as Enemy">+Foe</button>
+                <div style="display:flex; gap:2px; flex-shrink:0;">
+                  <button type="button" class="ee-add-world-btn aeris-btn-mini" data-aid="${a.id}" data-side="party" data-qty="1" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-success);" title="Add to Party">+PC</button>
+                  <button type="button" class="ee-add-world-btn aeris-btn-mini" data-aid="${a.id}" data-side="enemy" data-qty="1" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-danger);" title="Add 1 Enemy">+1</button>
+                  <button type="button" class="ee-add-world-btn aeris-btn-mini" data-aid="${a.id}" data-side="enemy" data-qty="2" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-danger);" title="Add 2 Enemies">+2</button>
+                  <button type="button" class="ee-add-world-btn aeris-btn-mini" data-aid="${a.id}" data-side="enemy" data-qty="4" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-danger);" title="Add 4 Enemies">+4</button>
                 </div>
               </div>
             `).join("") || '<div class="aeris-empty-state">No matching world actors.</div>'}
           </div>
 
-          <div class="aeris-field-label" style="color:var(--aeris-accent-strong); margin-top:6px;">📚 Add from Compendium Bestiaries (${compendiumMonsters.length})</div>
-          <input type="text" id="ee-comp-search" value="${escHtml(this.compendiumSearch)}" placeholder="🔍 Search Bestiary compendiums..." style="font-size:0.82em;">
+          <div class="aeris-field-label" style="color:var(--aeris-accent-strong); margin-top:4px;">📚 Compendium Bestiaries (${compendiumMonsters.length})</div>
+          <div style="display:flex; gap:4px;">
+            <input type="text" id="ee-comp-search" value="${escHtml(this.compendiumSearch)}" placeholder="🔍 Search Bestiary..." style="flex:1; font-size:0.8em;">
+            <select id="ee-comp-cr-filter" style="width:92px; font-size:0.76em;">
+              <option value="all" ${this.compCrFilter === "all" ? "selected" : ""}>All CR</option>
+              <option value="low" ${this.compCrFilter === "low" ? "selected" : ""}>CR ≤ 1</option>
+              <option value="mid1" ${this.compCrFilter === "mid1" ? "selected" : ""}>CR 2–4</option>
+              <option value="mid2" ${this.compCrFilter === "mid2" ? "selected" : ""}>CR 5–8</option>
+              <option value="high" ${this.compCrFilter === "high" ? "selected" : ""}>CR 9–14</option>
+              <option value="epic" ${this.compCrFilter === "epic" ? "selected" : ""}>CR 15+</option>
+            </select>
+          </div>
           <div class="aeris-list" style="flex:1;">
             ${filteredComp.map(m => `
               <div class="aeris-list-row" style="justify-content:space-between; padding:4px 6px;">
                 <div style="display:flex; align-items:center; gap:6px; min-width:0;">
                   <img src="${m.img}" width="22" height="22" style="border-radius:3px;" loading="lazy" />
                   <div style="min-width:0;">
-                    <div style="font-size:0.8em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(m.name)}</div>
-                    <div style="font-size:0.7em; color:var(--aeris-text-muted);">CR ${formatCrLabel(m.cr)} · ${escHtml(m.packLabel)}</div>
+                    <div style="font-size:0.78em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(m.name)}</div>
+                    <div style="font-size:0.68em; color:var(--aeris-text-muted);">CR ${formatCrLabel(m.cr)} · ${escHtml(m.packLabel)}</div>
                   </div>
                 </div>
-                <button type="button" class="ee-add-comp-btn aeris-btn-mini" data-pack="${escHtml(m.pack)}" data-id="${escHtml(m.id)}" style="padding:2px 7px; font-size:0.74em; color:var(--aeris-danger); flex-shrink:0;">+Foe</button>
+                <div style="display:flex; gap:2px; flex-shrink:0;">
+                  <button type="button" class="ee-add-comp-btn aeris-btn-mini" data-pack="${escHtml(m.pack)}" data-id="${escHtml(m.id)}" data-qty="1" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-danger);">+1</button>
+                  <button type="button" class="ee-add-comp-btn aeris-btn-mini" data-pack="${escHtml(m.pack)}" data-id="${escHtml(m.id)}" data-qty="2" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-danger);">+2</button>
+                  <button type="button" class="ee-add-comp-btn aeris-btn-mini" data-pack="${escHtml(m.pack)}" data-id="${escHtml(m.id)}" data-qty="4" style="padding:2px 5px; font-size:0.72em; color:var(--aeris-danger);">+4</button>
+                </div>
               </div>
             `).join("") || '<div class="aeris-empty-state">No compendium creatures found.</div>'}
           </div>
@@ -1118,7 +1245,60 @@ export class EncounterEstimatorApp extends ApplicationV2 {
       }
     }));
 
-    // Search & Add World / Compendium Actors
+    // Native Drag & Drop for Side A (Party) & Side B (Enemies)
+    root.querySelectorAll(".ee-drop-zone").forEach(zone => {
+      const side = zone.dataset.side || "enemy";
+      zone.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        zone.style.outline = side === "party" ? "2px dashed #2ecc71" : "2px dashed #e74c3c";
+        zone.style.background = side === "party" ? "rgba(46,204,113,0.08)" : "rgba(231,76,60,0.08)";
+      });
+      zone.addEventListener("dragleave", () => {
+        zone.style.outline = "";
+        zone.style.background = "";
+      });
+      zone.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        zone.style.outline = "";
+        zone.style.background = "";
+        let data = null;
+        try {
+          const TE = foundry.applications?.ux?.TextEditor?.implementation || globalThis.TextEditor;
+          if (typeof TE?.getDragEventData === "function") data = TE.getDragEventData(ev);
+        } catch (e) {}
+        if (!data) {
+          try { data = JSON.parse(ev.dataTransfer?.getData("text/plain") || "{}"); } catch (e) {}
+        }
+        if (!data) return;
+
+        let doc = null;
+        if (data.uuid && typeof fromUuid === "function") {
+          try { doc = await fromUuid(data.uuid); } catch (e) {}
+        }
+        if (!doc && data.id && data.type === "Actor") {
+          doc = game.actors?.get(data.id) || null;
+        }
+        if (doc?.documentName === "Token" && doc.actor) doc = doc.actor;
+        if (!doc || doc.documentName !== "Actor") {
+          return ui.notifications.warn("Drop an Actor or Compendium Monster onto Party or Enemy Group.");
+        }
+        if (side === "party") this.partyMode = "actors";
+        this._addActorToRoster(doc, side, 1);
+        ui.notifications.info(`📥 Added "${doc.name}" to ${side === "party" ? "Party" : "Enemy Group"}!`);
+        this.render();
+      });
+    });
+
+    // Quick Stub Enemy Builder
+    root.querySelector("#ee-stub-cr")?.addEventListener("change", e => { this.stubCr = Number(e.target.value) || 4; });
+    root.querySelector("#ee-stub-role")?.addEventListener("change", e => { this.stubRole = e.target.value || "brute"; });
+    root.querySelectorAll(".ee-add-stub-btn").forEach(btn => btn.addEventListener("click", () => {
+      const qty = parseInt(btn.dataset.qty, 10) || 1;
+      this._addQuickStubEnemy(this.stubCr, this.stubRole, qty);
+      this.render();
+    }));
+
+    // Search, CR Filter & Multi-Add World / Compendium Actors
     root.querySelector("#ee-actor-search")?.addEventListener("input", e => {
       this.actorSearch = e.target.value;
       this.render();
@@ -1127,18 +1307,24 @@ export class EncounterEstimatorApp extends ApplicationV2 {
       this.compendiumSearch = e.target.value;
       this.render();
     });
+    root.querySelector("#ee-comp-cr-filter")?.addEventListener("change", e => {
+      this.compCrFilter = e.target.value;
+      this.render();
+    });
     root.querySelectorAll(".ee-add-world-btn").forEach(btn => btn.addEventListener("click", () => {
       const actor = game.actors.get(btn.dataset.aid);
       if (!actor) return;
+      const qty = parseInt(btn.dataset.qty, 10) || 1;
       if (btn.dataset.side === "party") this.partyMode = "actors";
-      this._addActorToRoster(actor, btn.dataset.side);
+      this._addActorToRoster(actor, btn.dataset.side, qty);
       this.render();
     }));
     root.querySelectorAll(".ee-add-comp-btn").forEach(btn => btn.addEventListener("click", async () => {
       const pack = game.packs.get(btn.dataset.pack);
       const doc = pack ? await pack.getDocument(btn.dataset.id) : null;
       if (!doc) return ui.notifications.warn("Could not load creature from compendium.");
-      this._addActorToRoster(doc, "enemy");
+      const qty = parseInt(btn.dataset.qty, 10) || 1;
+      this._addActorToRoster(doc, "enemy", qty);
       this.render();
     }));
 

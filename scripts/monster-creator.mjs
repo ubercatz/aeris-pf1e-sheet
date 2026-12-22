@@ -707,6 +707,9 @@ async function _buildCleanPf1eActorPayload(draft, partyBench = null) {
       name: draft.name?.trim() || "Custom Monster",
       actorLink: Boolean(draft.actorLink),
       disposition: Number(draft.tokenDisposition ?? -1),
+      displayName: Number(draft.tokenDisplayName ?? 20),
+      displayBars: Number(draft.tokenDisplayBars ?? 20),
+      bar1: { attribute: "attributes.hp" },
       width: ev.sizeDef.tokenDim,
       height: ev.sizeDef.tokenDim,
       texture: {
@@ -718,6 +721,11 @@ async function _buildCleanPf1eActorPayload(draft, partyBench = null) {
         enabled: true,
         range: dvVal > 0 ? dvVal : 0,
         visionMode: dvVal > 0 ? "darkvision" : "basic"
+      },
+      light: {
+        dim: Math.max(0, Number(draft.tokenLightDim || 0)),
+        bright: Math.max(0, Number(draft.tokenLightBright || 0)),
+        color: draft.tokenLightColor || "#ffbb55"
       }
     },
     system: {
@@ -817,7 +825,7 @@ async function _applySkillsAndCleanMigrate(actor, draft) {
 
   // Commit any PF1e v12 soft migration automatically so the sheet NEVER shows "Need Migration!"
   try {
-    if (typeof pf1?.migrations?.migrateActor === "function" && (actor.needsMigration || actor.system?._migration?.needsMigration)) {
+    if (typeof pf1?.migrations?.migrateActor === "function") {
       await pf1.migrations.migrateActor(actor);
     } else if (typeof pf1?.migrations?.migrateActorData === "function" && actor.needsMigration) {
       const migData = pf1.migrations.migrateActorData(actor.toObject());
@@ -828,19 +836,82 @@ async function _applySkillsAndCleanMigrate(actor, draft) {
   }
 }
 
+/**
+ * Live-pushes prototypeToken visual & tactical properties onto all matching active canvas tokens
+ * (plus any specifically opened unlinked TokenDocument) so GM edits take effect on the map immediately.
+ */
+export async function syncLiveCanvasTokensForMonster(actor, protoToken, specificTokenDoc = null) {
+  if (!protoToken || !game.user?.isGM) return 0;
+  const targets = new Map();
+  if (specificTokenDoc && typeof specificTokenDoc.update === "function") {
+    targets.set(specificTokenDoc.uuid || specificTokenDoc.id, specificTokenDoc);
+  }
+  const actorId = actor?.isToken ? actor.token?.actorId : actor?.id;
+  if (actorId && canvas?.scene?.tokens) {
+    for (const td of canvas.scene.tokens) {
+      if (td.actorId === actorId) {
+        targets.set(td.uuid || td.id, td);
+      }
+    }
+  }
+  // Also check all loaded scenes if the actor has linked tokens elsewhere
+  if (actorId && game.scenes) {
+    for (const sc of game.scenes) {
+      if (sc.id === canvas?.scene?.id) continue;
+      for (const td of (sc.tokens || [])) {
+        if (td.actorId === actorId && td.actorLink) {
+          targets.set(td.uuid || td.id, td);
+        }
+      }
+    }
+  }
+  const tokenUpdatePayload = {
+    name: protoToken.name,
+    disposition: protoToken.disposition,
+    displayName: protoToken.displayName ?? 20,
+    displayBars: protoToken.displayBars ?? 20,
+    width: protoToken.width,
+    height: protoToken.height,
+    "texture.src": protoToken.texture?.src,
+    "texture.scaleX": protoToken.texture?.scaleX ?? 1,
+    "texture.scaleY": protoToken.texture?.scaleY ?? 1,
+    "sight.enabled": protoToken.sight?.enabled ?? true,
+    "sight.range": protoToken.sight?.range ?? 0,
+    "sight.visionMode": protoToken.sight?.visionMode ?? "basic",
+    "light.dim": protoToken.light?.dim ?? 0,
+    "light.bright": protoToken.light?.bright ?? 0,
+    "light.color": protoToken.light?.color || "#ffbb55"
+  };
+
+  let updatedCount = 0;
+  for (const td of targets.values()) {
+    try {
+      await td.update(tokenUpdatePayload);
+      updatedCount++;
+    } catch (e) {
+      console.warn(`[${MODULE_ID}] Failed syncing live token ${td.name}:`, e);
+    }
+  }
+  return updatedCount;
+}
+
 export async function createOrUpdateMonsterFromDraft(draft, {
   targetPackCollection = "__default__",
   alsoAddToWorldActors = false,
   openSheetAfter = true,
   partyBench = null,
-  updateExistingActor = null
+  updateExistingActor = null,
+  specificTokenDoc = null
 } = {}) {
   if (!game.user.isGM) throw new Error("Only the Gamemaster can create or edit monsters.");
 
   const { actorData, ev, finalCr } = await _buildCleanPf1eActorPayload(draft, partyBench);
 
-  // Update-in-place mode when editing an existing custom monster!
+  // Update-in-place mode when editing an existing monster or live unlinked token!
   if (updateExistingActor) {
+    try {
+      if (typeof pf1?.migrations?.migrateActor === "function") await pf1.migrations.migrateActor(updateExistingActor);
+    } catch (e) {}
     const existingItemIds = updateExistingActor.items.map(i => i.id);
     if (existingItemIds.length) {
       await updateExistingActor.deleteEmbeddedDocuments("Item", existingItemIds);
@@ -853,8 +924,9 @@ export async function createOrUpdateMonsterFromDraft(draft, {
       await updateExistingActor.createEmbeddedDocuments("Item", itemsToCreate);
     }
     await _applySkillsAndCleanMigrate(updateExistingActor, draft);
+    const liveTokensSynced = await syncLiveCanvasTokensForMonster(updateExistingActor, updateBody.prototypeToken, specificTokenDoc || updateExistingActor.token || null);
     if (openSheetAfter) updateExistingActor.sheet?.render(true);
-    return { pack: updateExistingActor.pack ? game.packs.get(updateExistingActor.pack) : null, createdPackActor: updateExistingActor, createdWorldActor: null, finalCr, updated: true };
+    return { pack: updateExistingActor.pack ? game.packs.get(updateExistingActor.pack) : null, createdPackActor: updateExistingActor, createdWorldActor: null, finalCr, updated: true, liveTokensSynced };
   }
 
   // Create-new mode in unlocked World Actor Compendium
@@ -897,6 +969,7 @@ export class MonsterCreatorApp extends ApplicationV2 {
   constructor(options = {}) {
     super(options);
     this.editActor = options.editActor || null;
+    this.editTokenDoc = options.editTokenDoc || options.editActor?.token || null;
     this.step = 1;
     this.abilityCatFilter = "all";
     this.abilitySourceFilter = "all";
@@ -926,6 +999,11 @@ export class MonsterCreatorApp extends ApplicationV2 {
     const savedGmDraft = !this.editActor ? game.user?.getFlag?.(MODULE_ID, "monsterCreatorDraft") : null;
     if (editFlagDraft) {
       this.draft = this._ensureGranularDraft(foundry.utils.deepClone(editFlagDraft));
+      if (this.editTokenDoc) this._overlayTokenDocIntoDraft(this.editTokenDoc);
+    } else if (this.editActor) {
+      this.draft = this._createDefaultDraft();
+      this._hydrateDraftFromActor(this.editActor, { keepExactName: true });
+      if (this.editTokenDoc) this._overlayTokenDocIntoDraft(this.editTokenDoc);
     } else if (savedGmDraft?.draft) {
       this.draft = this._ensureGranularDraft(foundry.utils.deepClone(savedGmDraft.draft));
       this.step = savedGmDraft.step || 1;
@@ -982,7 +1060,26 @@ export class MonsterCreatorApp extends ApplicationV2 {
     d.bossUpgrades = Array.isArray(d.bossUpgrades) ? d.bossUpgrades : [];
     d.spellcasting = d.spellcasting || { enabled: false, bookName: "Innate Spellcasting", ability: "cha", cl: 5, highestSpellLevel: 3, spells: [] };
     if (d.spellcasting.highestSpellLevel === undefined) d.spellcasting.highestSpellLevel = Math.min(9, Math.ceil((d.spellcasting.cl || 5) / 2));
+    if (d.tokenDisplayName === undefined) d.tokenDisplayName = 20;
+    if (d.tokenDisplayBars === undefined) d.tokenDisplayBars = 20;
+    if (d.tokenLightDim === undefined) d.tokenLightDim = 0;
+    if (d.tokenLightBright === undefined) d.tokenLightBright = 0;
+    if (!d.tokenLightColor) d.tokenLightColor = "#ffbb55";
     return d;
+  }
+
+  _overlayTokenDocIntoDraft(td) {
+    if (!td || !this.draft) return;
+    if (td.texture?.src) this.draft.tokenImg = td.texture.src;
+    if (Number.isFinite(Number(td.texture?.scaleX))) this.draft.tokenScale = Number(td.texture.scaleX);
+    if (Number.isFinite(Number(td.disposition))) this.draft.tokenDisposition = Number(td.disposition);
+    if (Number.isFinite(Number(td.displayName))) this.draft.tokenDisplayName = Number(td.displayName);
+    if (Number.isFinite(Number(td.displayBars))) this.draft.tokenDisplayBars = Number(td.displayBars);
+    if (td.light) {
+      this.draft.tokenLightDim = Number(td.light.dim || 0);
+      this.draft.tokenLightBright = Number(td.light.bright || 0);
+      if (td.light.color) this.draft.tokenLightColor = td.light.color;
+    }
   }
 
   _createDefaultDraft() {
@@ -1008,6 +1105,11 @@ export class MonsterCreatorApp extends ApplicationV2 {
       tokenImg: "icons/svg/mystery-man.svg",
       tokenScale: 1.0,
       tokenDisposition: -1,
+      tokenDisplayName: 20,
+      tokenDisplayBars: 20,
+      tokenLightDim: 0,
+      tokenLightBright: 0,
+      tokenLightColor: "#ffbb55",
       actorLink: false,
       abilities: { str: 16 * mult, dex: 14 * mult, con: 14 * mult, int: 8 * mult, wis: 12 * mult, cha: 10 * mult },
       naturalAc: 3 * mult,
@@ -1184,7 +1286,41 @@ export class MonsterCreatorApp extends ApplicationV2 {
                 </div>
                 <div><label class="aeris-field-label">Token Scale</label><input type="number" id="mc-token-scale" value="${draft.tokenScale ?? 1}" min="0.5" max="3" step="0.1" style="width:100%;"></div>
               </div>
+              <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
+                <div>
+                  <label class="aeris-field-label">Nameplate</label>
+                  <select id="mc-token-dname" style="width:100%; font-size:0.8em;">
+                    <option value="0" ${Number(draft.tokenDisplayName ?? 20) === 0 ? "selected" : ""}>Never</option>
+                    <option value="10" ${Number(draft.tokenDisplayName ?? 20) === 10 ? "selected" : ""}>Control</option>
+                    <option value="20" ${Number(draft.tokenDisplayName ?? 20) === 20 ? "selected" : ""}>Owner Hover</option>
+                    <option value="30" ${Number(draft.tokenDisplayName ?? 20) === 30 ? "selected" : ""}>Hover</option>
+                    <option value="40" ${Number(draft.tokenDisplayName ?? 20) === 40 ? "selected" : ""}>Owner</option>
+                    <option value="50" ${Number(draft.tokenDisplayName ?? 20) === 50 ? "selected" : ""}>Always</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="aeris-field-label">HP Bar</label>
+                  <select id="mc-token-dbars" style="width:100%; font-size:0.8em;">
+                    <option value="0" ${Number(draft.tokenDisplayBars ?? 20) === 0 ? "selected" : ""}>Never</option>
+                    <option value="10" ${Number(draft.tokenDisplayBars ?? 20) === 10 ? "selected" : ""}>Control</option>
+                    <option value="20" ${Number(draft.tokenDisplayBars ?? 20) === 20 ? "selected" : ""}>Owner Hover</option>
+                    <option value="30" ${Number(draft.tokenDisplayBars ?? 20) === 30 ? "selected" : ""}>Hover</option>
+                    <option value="40" ${Number(draft.tokenDisplayBars ?? 20) === 40 ? "selected" : ""}>Owner</option>
+                    <option value="50" ${Number(draft.tokenDisplayBars ?? 20) === 50 ? "selected" : ""}>Always</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns: 1fr 1fr 44px; gap:6px; align-items:end;">
+                <div><label class="aeris-field-label">Dim Light</label><input type="number" id="mc-token-ldim" value="${draft.tokenLightDim ?? 0}" min="0" max="200" step="5" style="width:100%;"></div>
+                <div><label class="aeris-field-label">Bright</label><input type="number" id="mc-token-lbright" value="${draft.tokenLightBright ?? 0}" min="0" max="200" step="5" style="width:100%;"></div>
+                <div><label class="aeris-field-label">Tint</label><input type="color" id="mc-token-lcolor" value="${escHtml(draft.tokenLightColor || "#ffbb55")}" style="width:100%; height:26px; padding:1px;"></div>
+              </div>
               <label style="font-size:0.84em;"><input type="checkbox" id="mc-actor-link" ${draft.actorLink ? "checked" : ""}> Link Actor Data (Unique Named NPC / Boss)</label>
+              ${this.editActor || this.editTokenDoc ? `
+                <button type="button" id="mc-push-live-token-btn" class="aeris-btn-primary" style="padding:6px 8px; font-size:0.8em; width:100%;">
+                  🔄 Push Token &amp; Art Edits Live to Canvas
+                </button>
+              ` : ""}
             </div>
 
             <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
@@ -2162,7 +2298,7 @@ export class MonsterCreatorApp extends ApplicationV2 {
     dlg.render({ force: true });
   }
 
-  _hydrateDraftFromActor(doc) {
+  _hydrateDraftFromActor(doc, { keepExactName = false } = {}) {
     const sys = doc.system || {};
     const isSrc10x = Boolean(doc.getFlag?.(MODULE_ID, "rulesetMode") === "d200")
       || Number(sys.abilities?.str?.value || 10) >= 50;
@@ -2176,9 +2312,17 @@ export class MonsterCreatorApp extends ApplicationV2 {
     const racialCls = doc.items?.find(i => i.type === "class" && i.system?.subType === "racial");
     const cTypeRaw = String(racialCls?.system?.creatureType || "magicalBeast");
     this.draft.granular = true;
-    this.draft.name = `${doc.name} (Custom)`;
+    this.draft.name = keepExactName ? doc.name : `${doc.name} (Custom)`;
     this.draft.portrait = doc.img || "icons/svg/mystery-man.svg";
     this.draft.tokenImg = doc.prototypeToken?.texture?.src || doc.img || "icons/svg/mystery-man.svg";
+    this.draft.tokenScale = Number(doc.prototypeToken?.texture?.scaleX ?? 1);
+    this.draft.tokenDisposition = Number(doc.prototypeToken?.disposition ?? -1);
+    this.draft.tokenDisplayName = Number(doc.prototypeToken?.displayName ?? 20);
+    this.draft.tokenDisplayBars = Number(doc.prototypeToken?.displayBars ?? 20);
+    this.draft.tokenLightDim = Number(doc.prototypeToken?.light?.dim ?? 0);
+    this.draft.tokenLightBright = Number(doc.prototypeToken?.light?.bright ?? 0);
+    this.draft.tokenLightColor = doc.prototypeToken?.light?.color || "#ffbb55";
+    this.draft.actorLink = Boolean(doc.prototypeToken?.actorLink);
     this.draft.creatureType = CREATURE_TYPES[cTypeRaw] ? cTypeRaw : "magicalBeast";
     this.draft.size = SIZE_DATA[sys.traits?.size] ? sys.traits.size : "med";
     this.draft.alignment = sys.details?.alignment || "n";
@@ -2290,7 +2434,59 @@ export class MonsterCreatorApp extends ApplicationV2 {
     });
     root.querySelector("#mc-token-disp")?.addEventListener("change", e => { this.draft.tokenDisposition = Number(e.target.value); });
     root.querySelector("#mc-token-scale")?.addEventListener("change", e => { this.draft.tokenScale = Number(e.target.value) || 1; });
+    root.querySelector("#mc-token-dname")?.addEventListener("change", e => { this.draft.tokenDisplayName = Number(e.target.value); });
+    root.querySelector("#mc-token-dbars")?.addEventListener("change", e => { this.draft.tokenDisplayBars = Number(e.target.value); });
+    root.querySelector("#mc-token-ldim")?.addEventListener("change", e => { this.draft.tokenLightDim = Math.max(0, Number(e.target.value) || 0); });
+    root.querySelector("#mc-token-lbright")?.addEventListener("change", e => { this.draft.tokenLightBright = Math.max(0, Number(e.target.value) || 0); });
+    root.querySelector("#mc-token-lcolor")?.addEventListener("input", e => { this.draft.tokenLightColor = e.target.value || "#ffbb55"; });
     root.querySelector("#mc-actor-link")?.addEventListener("change", e => { this.draft.actorLink = e.target.checked; });
+    root.querySelector("#mc-push-live-token-btn")?.addEventListener("click", async (evBtn) => {
+      const btn = evBtn.currentTarget;
+      btn.disabled = true;
+      try {
+        const evNow = evaluateMonsterDraft(this.draft);
+        const dvVal = Math.max(0, Number(this.draft.senses?.darkvision || 0), Number(evNow.typeDef?.darkvision || 0));
+        const protoPayload = {
+          name: this.draft.name?.trim() || "Custom Monster",
+          actorLink: Boolean(this.draft.actorLink),
+          disposition: Number(this.draft.tokenDisposition ?? -1),
+          displayName: Number(this.draft.tokenDisplayName ?? 20),
+          displayBars: Number(this.draft.tokenDisplayBars ?? 20),
+          bar1: { attribute: "attributes.hp" },
+          width: evNow.sizeDef.tokenDim,
+          height: evNow.sizeDef.tokenDim,
+          texture: {
+            src: this.draft.tokenImg || this.draft.portrait || "icons/svg/mystery-man.svg",
+            scaleX: Number(this.draft.tokenScale || 1),
+            scaleY: Number(this.draft.tokenScale || 1)
+          },
+          sight: {
+            enabled: true,
+            range: dvVal > 0 ? dvVal : 0,
+            visionMode: dvVal > 0 ? "darkvision" : "basic"
+          },
+          light: {
+            dim: Math.max(0, Number(this.draft.tokenLightDim || 0)),
+            bright: Math.max(0, Number(this.draft.tokenLightBright || 0)),
+            color: this.draft.tokenLightColor || "#ffbb55"
+          }
+        };
+        if (this.editActor && !this.editActor.isToken) {
+          try { if (typeof pf1?.migrations?.migrateActor === "function") await pf1.migrations.migrateActor(this.editActor); } catch (e) {}
+          await this.editActor.update({
+            name: protoPayload.name,
+            img: this.draft.portrait || this.editActor.img,
+            prototypeToken: protoPayload
+          });
+        }
+        const count = await syncLiveCanvasTokensForMonster(this.editActor, protoPayload, this.editTokenDoc);
+        ui.notifications.info(`🔄 Pushed token edits live (${count} active canvas token${count === 1 ? "" : "s"} updated)!`);
+      } catch (err) {
+        ui.notifications.error(`Live token sync failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    });
     root.querySelector("#mc-import-existing-btn")?.addEventListener("click", () => this._openCloneExistingDialog());
     root.querySelector("#mc-seed-cr")?.addEventListener("change", e => { this.seedCrChoice = Number(e.target.value); });
     root.querySelector("#mc-seed-btn")?.addEventListener("click", () => {
@@ -2627,10 +2823,12 @@ export class MonsterCreatorApp extends ApplicationV2 {
           alsoAddToWorldActors: this.alsoAddToWorldActors,
           openSheetAfter: this.openSheetAfter,
           partyBench: bench,
-          updateExistingActor: updateInPlace ? this.editActor : null
+          updateExistingActor: updateInPlace ? this.editActor : null,
+          specificTokenDoc: updateInPlace ? this.editTokenDoc : null
         });
         const packLabel = res.pack ? `"${res.pack.metadata?.label || res.pack.collection}"` : "World Actors";
-        ui.notifications.info(`🐉 ${res.updated ? "Updated" : "Created"} "${this.draft.name}" (CR ${formatCrLabel(res.finalCr)}) in ${packLabel}!`);
+        const tokNote = res.liveTokensSynced ? ` (+ ${res.liveTokensSynced} live canvas token${res.liveTokensSynced === 1 ? "" : "s"} synced)` : "";
+        ui.notifications.info(`🐉 ${res.updated ? "Updated" : "Created"} "${this.draft.name}" (CR ${formatCrLabel(res.finalCr)}) in ${packLabel}${tokNote}!`);
         btn.disabled = false;
         btn.textContent = origTxt;
         this.render();
@@ -2648,14 +2846,13 @@ export class MonsterCreatorApp extends ApplicationV2 {
 }
 
 /**
- * Injects a GM-only "Edit in Monster Creator" button into the window header of any NPC Actor
- * created by PF1e D200 Master's Monster Creator for seamless round-trip editing!
+ * Injects a GM-only "Edit in Monster Creator" button into the window header of ANY NPC Actor
+ * or unlinked Token sheet for seamless round-trip & live canvas token editing!
  */
 export function injectMonsterCreatorEditButton(app, html) {
   if (!game.user?.isGM) return;
   const actor = app?.actor || app?.document;
   if (!actor || actor.type !== "npc") return;
-  if (!actor.getFlag?.(MODULE_ID, "createdViaMonsterCreator")) return;
 
   const root = html instanceof HTMLElement ? html : html?.[0] || app?.element;
   if (!root || root.querySelector(".aeris-edit-monster-btn")) return;
@@ -2664,16 +2861,19 @@ export function injectMonsterCreatorEditButton(app, html) {
     || root.querySelector(".window-header");
   if (!headerControls) return;
 
+  const isCustom = Boolean(actor.getFlag?.(MODULE_ID, "createdViaMonsterCreator"));
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "header-control aeris-edit-monster-btn";
-  btn.title = "Re-open in GM Monster Creator (Round-Trip Edit)";
+  btn.title = isCustom
+    ? "Re-open in GM Monster Creator (Round-Trip & Live Token Edit)"
+    : "Open in GM Monster Creator (Edit Stats & Live Canvas Token)";
   btn.innerHTML = `<i class="fas fa-dragon"></i>`;
   btn.style.color = "#e6b85c";
   btn.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
-    openMonsterCreator({ editActor: actor });
+    openMonsterCreator({ editActor: actor, editTokenDoc: app?.token || actor?.token || null });
   });
 
   const closeBtn = headerControls.querySelector('[data-action="close"], .close');

@@ -335,6 +335,14 @@ Hooks.once("init", () => {
     default: {}
   });
 
+  game.settings.register(MODULE_ID, "workshopCustomRecipes", {
+    name: "Workshop Custom Recipes & Blueprint Overrides",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: { custom: [], overrides: {} }
+  });
+
   game.settings.register(MODULE_ID, "requireTradeTools", {
     name: "Workshop: Require Artisan Trade Tools",
     hint: "When enabled, characters must carry the appropriate trade tools (Standard, Masterwork +20, or Runeforged +50) to craft in that discipline.",
@@ -827,6 +835,14 @@ Hooks.once("init", () => {
       }
     }
 
+    const scaleChangeFormula = (rawFormula, changeObj) => {
+      if (!rawFormula) return rawFormula;
+      const tgt = String(changeObj?.target || changeObj?.subTarget || "").toLowerCase();
+      // Never 10x-scale carry multipliers or percentage/multiplier fields
+      if (/carrymult|weight|speed|critmult|size/.test(tgt)) return rawFormula;
+      return scaleCL(String(rawFormula));
+    };
+
     if (this.system?.changes) {
       const changeEntries = Array.isArray(this.system.changes)
         ? this.system.changes.map((c, i) => [i, c])
@@ -834,7 +850,24 @@ Hooks.once("init", () => {
       for (const [key, change] of changeEntries) {
         const rawFormula = this._source?.system?.changes?.[key]?.formula ?? change?.formula;
         if (rawFormula && !change._pf1arScaled) {
-          safeSet(change, "formula", scaleCL(String(rawFormula)));
+          safeSet(change, "formula", scaleChangeFormula(rawFormula, change));
+          change._pf1arScaled = true;
+        }
+      }
+    }
+
+    // PF1e v12 evaluates live `ItemChange` instances inside `this.changes` (Collection)
+    // for Races, Equipment, Feats, and Buffs — scale them directly so racial +2/-2 becomes +20/-20!
+    if (this.changes && typeof this.changes[Symbol.iterator] === "function") {
+      const srcChanges = Array.isArray(this._source?.system?.changes)
+        ? this._source.system.changes
+        : Object.values(this._source?.system?.changes || {});
+      for (const change of this.changes) {
+        if (!change || change._pf1arScaled) continue;
+        const srcMatch = srcChanges.find(sc => sc && (sc._id === change._id || sc._id === change.id));
+        const rawFormula = srcMatch?.formula ?? change.formula;
+        if (rawFormula != null && String(rawFormula).trim() !== "") {
+          safeSet(change, "formula", scaleChangeFormula(rawFormula, change));
           change._pf1arScaled = true;
         }
       }
@@ -902,6 +935,23 @@ Hooks.once("init", () => {
       if (this.system.armor.ac !== undefined) safeSet(this.system.armor, "ac", this.system.armor.value + enhVal);
       if (this.system.armor.total !== undefined) safeSet(this.system.armor, "total", this.system.armor.value + enhVal);
     }
+
+    // Safety pass on PF1e v12 live `this.changes` Collection (Races, Feats, Wondrous Gear, Buffs)
+    if (this.changes && typeof this.changes[Symbol.iterator] === "function") {
+      for (const change of this.changes) {
+        if (!change || change._pf1arScaled) continue;
+        const tgt = String(change.target || change.subTarget || "").toLowerCase();
+        if (/carrymult|weight|speed|critmult|size/.test(tgt)) continue;
+        const raw = String(change.formula ?? "").trim();
+        if (/^[+-]?\d+$/.test(raw)) {
+          const n = Number(raw);
+          if (n !== 0 && Math.abs(n) < 10) {
+            safeSet(change, "formula", `${n * 10}[sc]`);
+            change._pf1arScaled = true;
+          }
+        }
+      }
+    }
   }, "WRAPPER");
 
   // 4. Ability Modifier Hook (100-base conversion)
@@ -956,24 +1006,63 @@ Hooks.once("init", () => {
       if (!isNaN(mdb) && Math.abs(mdb) < 10) safeSet(this.system.attributes, "maxDexBonus", mdb * 10);
     }
 
-    if (this.system.attributes?.encumbrance && this.system.abilities?.str?.total) {
-      const carryBonus = this.system.attributes?.carryStrength || 0;
-      const carryMult = this.system.attributes?.carryMultiplier || 1;
-      const effStr = Math.floor((this.system.abilities.str.total + carryBonus) / 10);
-      let heavy = 0;
-      if (effStr <= 10) heavy = effStr * 10;
-      else {
-        const base = [100, 115, 130, 150, 175, 200, 230, 260, 300, 350][effStr % 10];
-        heavy = base * Math.pow(4, Math.floor(effStr / 10) - 1);
-      }
-      heavy = Math.floor(heavy * carryMult * 10);
+    if (this.system.attributes?.encumbrance && this.system.abilities?.str?.total != null) {
       const enc = this.system.attributes.encumbrance;
-      safeSet(enc, "light", Math.floor(heavy / 3));
-      safeSet(enc, "medium", Math.floor((heavy * 2) / 3));
+      const carryBonusRaw = Number(
+        this.system.details?.carryCapacity?.bonus?.total
+        ?? this.system.attributes?.carryStrength
+        ?? 0
+      );
+      const sizeMultMap = { fine: 0.125, dim: 0.25, tiny: 0.5, sm: 0.75, med: 1, lg: 2, huge: 4, grg: 8, col: 16 };
+      const sizeKey = String(this.system.traits?.size || "med").toLowerCase();
+      const sizeMult = sizeMultMap[sizeKey] ?? 1;
+      const rawCarryMult = Number(
+        this.system.details?.carryCapacity?.multiplier?.total
+        ?? this.system.attributes?.carryMultiplier
+        ?? sizeMult
+      );
+      const effectiveMult = Number.isFinite(rawCarryMult) && rawCarryMult > 0 ? rawCarryMult : sizeMult;
+
+      // Interpolate smoothly on PF1e's official Carry Capacity curve using exact granular STR/10 (in REAL lbs!)
+      const strTotal = Number(this.system.abilities.str.total || 100);
+      const effStrFloat = Math.max(0, (strTotal + carryBonusRaw) / 10);
+      const heavyAtIntStr = (s) => {
+        const n = Math.max(0, Math.floor(s));
+        if (n <= 10) return n * 10;
+        const base = [100, 115, 130, 150, 175, 200, 230, 260, 300, 350][n % 10];
+        return base * Math.pow(4, Math.floor(n / 10) - 1);
+      };
+      const lowStr = Math.floor(effStrFloat);
+      const frac = effStrFloat - lowStr;
+      const baseHeavy = heavyAtIntStr(lowStr) + (heavyAtIntStr(lowStr + 1) - heavyAtIntStr(lowStr)) * frac;
+      const heavy = Math.max(1, Math.round(baseHeavy * effectiveMult));
+      const light = Math.floor(heavy / 3);
+      const medium = Math.floor((heavy * 2) / 3);
+      const liftOver = heavy;
+      const offGround = heavy * 2;
+      const dragPush = heavy * 5;
+
+      // PF1e v12 Inventory sheet reads `enc.levels.*` (light, medium, heavy, carry, drag)
+      if (enc.levels && typeof enc.levels === "object") {
+        safeSet(enc.levels, "light", light);
+        safeSet(enc.levels, "medium", medium);
+        safeSet(enc.levels, "heavy", heavy);
+        safeSet(enc.levels, "carry", offGround);
+        safeSet(enc.levels, "drag", dragPush);
+      }
+      safeSet(enc, "light", light);
+      safeSet(enc, "medium", medium);
       safeSet(enc, "heavy", heavy);
-      safeSet(enc, "lift", heavy);
-      safeSet(enc, "heavyLift", heavy * 2);
-      safeSet(enc, "drag", heavy * 5);
+      safeSet(enc, "lift", liftOver);
+      safeSet(enc, "heavyLift", offGround);
+      safeSet(enc, "drag", dragPush);
+
+      // Recalculate active encumbrance tier (0 = light, 1 = medium, 2 = heavy, 3 = overloaded)
+      const carried = Number(enc.carriedWeight?.value ?? enc.carriedWeight ?? 0);
+      if (Number.isFinite(carried)) {
+        const tier = carried <= light ? 0 : carried <= medium ? 1 : carried <= heavy ? 2 : 3;
+        safeSet(enc, "level", tier);
+      }
     }
   }, "WRAPPER");
 

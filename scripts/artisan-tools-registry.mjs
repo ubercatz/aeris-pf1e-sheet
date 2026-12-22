@@ -99,7 +99,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(blacksmith.*tool|blacksmith.*hammer|smith.*hammer|hammer\s*&\s*tongs|smithing\s*tools|forging\s*tools|artisan's\s*tools.*(blacksmith|smith|metal)|masterwork\s*artisan's\s*tools.*(blacksmith|smith|metal))/i,
     basePrice: 15,
     weight: 6,
-    img: "icons/tools/smithing/hammer-sledge-steel-grey.webp",
+    img: "icons/svg/sword.svg",
     desc: "Heavy forging hammer, crucible tongs, and quenching chisels required for blacksmithing and metalwork."
   },
   weapon: {
@@ -107,7 +107,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(weaponsmith.*tool|blacksmith.*hammer|hammer\s*&\s*tongs|smithing\s*tools|artisan's\s*tools.*(weapon|blade|smith))/i,
     basePrice: 15,
     weight: 5,
-    img: "icons/tools/smithing/tongs-steel-grey.webp",
+    img: "icons/svg/sword.svg",
     desc: "Precision forging tongs, fuller dies, whetstones, and tempering files required for crafting weapons."
   },
   armor: {
@@ -115,7 +115,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(armorer.*tool|armorsmith.*tool|blacksmith.*hammer|hammer\s*&\s*tongs|smithing\s*tools|artisan's\s*tools.*(armor|shield|mail))/i,
     basePrice: 15,
     weight: 6,
-    img: "icons/tools/smithing/anvil.webp",
+    img: "icons/svg/shield.svg",
     desc: "Planishing hammers, rivet punches, shears, and dishing stakes required for forging armor and shields."
   },
   bow: {
@@ -131,68 +131,84 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(gunsmith.*kit|gunsmith.*tool|firearm.*tool|artisan's\s*tools.*(firearm|gun))/i,
     basePrice: 15,
     weight: 2,
-    img: "icons/tools/hand/wrench-steel-grey.webp",
+    img: "icons/svg/target.svg",
     desc: "Small files, barrel reamers, powder measures, and bullet molds required for firearm craftsmanship."
   },
   alchemy: {
     toolName: "Alchemist's Lab / Kit",
-    pattern: /(alchemist.*lab|alchemist.*kit|alchemical\s*kit|apothecary.*kit|brewer.*kit|artisan's\s*tools.*(alchem|brew|herbal))/i,
+    pattern: /(alchemist.*lab|alchemist.*kit|alchemical\s*kit|apothecary.*kit|brewer.*kit|artisan's\s*tools.*(alchem|brew|herbal|potion))/i,
     basePrice: 40,
     weight: 5,
-    img: "icons/tools/laboratory/alembic-glass-green.webp",
-    desc: "Glass retorts, alembics, mortar and pestle, and brass scales required for alchemy and brewing."
+    img: "icons/svg/acid.svg",
+    desc: "Glass retorts, alembics, mortar and pestle, and brass scales required for alchemy, potions, and brewing."
   },
   poison: {
     toolName: "Poisoner's Kit",
     pattern: /(poisoner.*kit|poison.*kit|toxicolog.*kit|alchemist.*lab|alchemist.*kit|artisan's\s*tools.*poison)/i,
     basePrice: 50,
     weight: 3,
-    img: "icons/tools/laboratory/alembic-glass-green.webp",
+    img: "icons/svg/acid.svg",
     desc: "Stoppered glass phials, fine syringes, filter cloth, and protective gloves for safely extracting toxins."
+  },
+  calligraphy: {
+    toolName: "Calligrapher's Quill & Runic Inkwell",
+    pattern: /(calligraph.*quill|runic\s*inkwell|calligraph.*kit|scribe.*kit|scroll.*kit|artisan's\s*tools.*(calligraph|scroll|scribe|rune))/i,
+    basePrice: 25,
+    weight: 2,
+    img: "icons/tools/scribal/ink-quill-red.webp",
+    desc: "Silver-nibbed quills, alchemical lampblack and arcane inks, parchment press, and fine ruling pens for scribing scrolls, spellbooks, and glyphs."
+  },
+  wandcraft: {
+    toolName: "Runecarver's Lathe & Focus Chisels",
+    pattern: /(runecarver.*lathe|wandcraft.*kit|wand.*kit|staffwright.*tool|focus\s*chisel|arcane\s*etcher|artisan's\s*tools.*(wand|staff|rod|carv))/i,
+    basePrice: 35,
+    weight: 4,
+    img: "icons/svg/aura.svg",
+    desc: "Precision turning lathe, micro-gouges, crystal-setting calipers, and arcane channeling chisels for crafting wands, staves, and rods."
   },
   leather: {
     toolName: "Leatherworker's & Cobbler's Kit",
     pattern: /(leatherwork.*kit|leatherwork.*tool|cobbler.*kit|cobbler.*tool|tanner.*tool|saddler.*tool|artisan's\s*tools.*(leather|cobbler|shoe|tan|saddle))/i,
     basePrice: 10,
     weight: 4,
-    img: "icons/containers/bags/pack-leather-brown.webp",
-    desc: "Stitching awls, skiving knives, wooden lasts, and waxed sinew thread for leather armor, boots, and saddlery."
+    img: "icons/svg/item-bag.svg",
+    desc: "Stitching awls, skiving knives, wooden lasts, and waxed sinew thread for leather armor, boots, belts, and saddlery."
   },
   clothing: {
     toolName: "Tailor's & Weaver's Kit",
     pattern: /(tailor.*kit|tailor.*tool|weaver.*kit|sewing\s*kit|clothier.*kit|artisan's\s*tools.*(cloth|tailor|weav|textile))/i,
     basePrice: 8,
     weight: 2,
-    img: "icons/containers/bags/pack-leather-brown.webp",
-    desc: "Shears, bone needles, measuring tapes, thimbles, and chalk for tailoring garments and textiles."
+    img: "icons/svg/item-bag.svg",
+    desc: "Shears, bone needles, measuring tapes, thimbles, and chalk for tailoring cloaks, robes, garments, and textiles."
   },
   carpentry: {
     toolName: "Carpenter's & Woodcarver's Tools",
     pattern: /(carpenter.*tool|woodcarv.*tool|woodwork.*tool|cooper.*tool|shipwright.*tool|artisan's\s*tools.*(carpent|wood|cooper|ship|wain))/i,
     basePrice: 12,
     weight: 5,
-    img: "icons/tools/smithing/hammer-sledge-steel-grey.webp",
+    img: "icons/svg/chest.svg",
     desc: "Hand saws, chisels, wood planes, squares, and gouges required for carpentry and woodcraft."
   },
   jewelry: {
     toolName: "Jeweler's Loupe & Engraving Kit",
-    pattern: /(jeweler.*kit|jeweler.*tool|jeweler.*loupe|goldsmith.*tool|clockwork.*tool|tinker.*tool|glassblow.*tool|artisan's\s*tools.*(jewel|gem|gold|silver|glass|clock))/i,
+    pattern: /(jeweler.*kit|jeweler.*tool|jeweler.*loupe|goldsmith.*tool|clockwork.*tool|tinker.*tool|glassblow.*tool|artisan's\s*tools.*(jewel|gem|gold|silver|glass|clock|ring))/i,
     basePrice: 25,
     weight: 2,
-    img: "icons/tools/scribal/magnifying-glass.webp",
-    desc: "Magnifying loupes, fine files, prong setters, and micro-engravers for jewelry, glass, and clockwork."
+    img: "icons/svg/coins.svg",
+    desc: "Magnifying loupes, fine files, prong setters, and micro-engravers for rings, amulets, jewelry, glass, and clockwork."
   },
   traps: {
     toolName: "Trapmaker's & Engineer's Kit",
     pattern: /(trapmak.*kit|trap.*tool|engineer.*kit|engineer.*tool|siege.*tool|thieves.*tool|mason.*tool|artisan's\s*tools.*(trap|siege|engineer|mason|min))/i,
     basePrice: 25,
     weight: 5,
-    img: "icons/tools/hand/wrench-steel-grey.webp",
+    img: "icons/svg/trap.svg",
     desc: "Tension springs, calipers, wire cutters, plumb lines, and pry bars for traps, masonry, and engineering."
   },
   scribe: {
     toolName: "Calligrapher's & Scribe's Kit",
-    pattern: /(calligraph.*kit|scribe.*kit|bookbind.*kit|cartograph.*kit|potter.*tool|painter.*kit|artisan's\s*tools.*(calligraph|book|scribe|paint|potter|map))/i,
+    pattern: /(calligraph.*kit|calligraph.*quill|scribe.*kit|bookbind.*kit|cartograph.*kit|potter.*tool|painter.*kit|artisan's\s*tools.*(calligraph|book|scribe|paint|potter|map))/i,
     basePrice: 10,
     weight: 2,
     img: "icons/tools/scribal/ink-quill-red.webp",
@@ -203,7 +219,7 @@ export const TRADE_TOOL_REQUIREMENTS = {
     pattern: /(chef.*utensil|cook.*kit|cook.*utensil|provisioner.*kit|mess\s*kit|healer's\s*kit|fishing\s*tackle|artisan's\s*tools.*(cook|bake|chef|butcher|fish|farm|heal))/i,
     basePrice: 8,
     weight: 4,
-    img: "icons/consumables/food/bread-loaf-brown.webp",
+    img: "icons/svg/item-bag.svg",
     desc: "Cast-iron cookware, cleavers, spice tins, and trade utensils for cooking, provisioning, and field trades."
   },
   magic: {
@@ -248,6 +264,14 @@ export const WORKBENCH_STATION_RULES = {
   poison: {
     label: "Alchemy Lab / Poisoner's Table",
     pattern: /\b(poison|alchem|laboratory|lab|apothecary|workbench|workshop)\b/i
+  },
+  calligraphy: {
+    label: "Scriptorium / Runic Writing Desk",
+    pattern: /\b(scriptorium|desk|library|study|scribe|calligraph|arcane|sanctum|workbench|workshop)\b/i
+  },
+  wandcraft: {
+    label: "Arcane Carving Bench / Runeforge",
+    pattern: /\b(wand|staff|carv|lathe|runeforge|arcane|sanctum|carpenter|woodwork|workbench|workshop)\b/i
   },
   leather: {
     label: "Tanner's Rack / Cobbler's Bench",
@@ -417,14 +441,14 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
     tradeKeys.push("magic");
   } else if (TRADE_TOOL_REQUIREMENTS[disciplineType]) {
     tradeKeys.push(disciplineType);
-    // Allow technical/metal/alchemical trades to craft Arcane Etchers as well
-    if (["blacksmith", "weapon", "jewelry", "traps", "alchemy", "scribe"].includes(disciplineType)) {
+    // Allow technical/metal/alchemical/magical trades to craft Arcane Etchers as well
+    if (["blacksmith", "weapon", "jewelry", "traps", "alchemy", "scribe", "calligraphy", "wandcraft"].includes(disciplineType)) {
       tradeKeys.push("magic");
     }
   }
 
   const metalTrades = new Set(["blacksmith", "weapon", "armor", "firearm", "traps", "magic"]);
-  const woodTrades = new Set(["bow", "carpentry"]);
+  const woodTrades = new Set(["bow", "carpentry", "wandcraft"]);
   const leatherTrades = new Set(["leather", "clothing"]);
 
   const blueprints = [];
@@ -944,6 +968,12 @@ export function doesWondrousFitCraftDiscipline(item, disciplineType) {
     case "alchemy":
       return subType === "potion"
         || /\b(potion|elixir|oil|unguent|salve|balm|dust|powder|philter|incense|perfume|glue|solvent|draught|tonic|brew|alchemy|jug)\b/i.test(name);
+    case "calligraphy":
+      return subType === "scroll"
+        || /\b(scroll|tome|manual|book|grimoire|journal|glyph|rune|sigil|map|quill|ink|pigment|vellum|parchment|tablet|page of spell)\b/i.test(name);
+    case "wandcraft":
+      return ["wand", "staff", "rod"].includes(subType)
+        || /\b(wand|staff|rod|scepter|broom|metamag|focus|totem|fetish)\b/i.test(name);
     case "scribe":
       return subType === "scroll"
         || /\b(scroll|tome|manual|book|grimoire|journal|map|quill|ink|pigment|paint|urn|bowl|jar|censer|vase|pot|chalk|tablet)\b/i.test(name);
