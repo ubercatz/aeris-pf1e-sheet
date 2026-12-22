@@ -110,6 +110,20 @@ export class AerisFloatingHud {
       },
       onChange: () => AerisFloatingHud.render()
     });
+
+    game.settings.register(MODULE_ID, "hudVisibility_encounterEstimator", {
+      name: "HUD: GM Encounter & Fight Estimator Button",
+      hint: "Strictly GM-only button to compare any group of monsters/tokens against your party.",
+      scope: "world",
+      config: true,
+      type: String,
+      default: "gm",
+      choices: {
+        gm: "GM Only",
+        disabled: "Disabled"
+      },
+      onChange: () => AerisFloatingHud.render()
+    });
   }
 
   static registerButton(buttonConfig) {
@@ -201,6 +215,21 @@ export class AerisFloatingHud {
     });
 
     this.registerButton({
+      id: "encounterEstimator",
+      label: "Fight Sim",
+      icon: "fas fa-balance-scale",
+      tooltip: "GM Encounter & Fight Difficulty Estimator",
+      onClick: () => {
+        if (!game.user.isGM) return ui.notifications.warn("The Encounter Estimator is a GM-only tool.");
+        if (game.aeris?.openEncounterEstimator) {
+          game.aeris.openEncounterEstimator();
+        } else {
+          ui.notifications.warn("Encounter Estimator is not loaded.");
+        }
+      }
+    });
+
+    this.registerButton({
       id: "audit",
       label: "",
       icon: "fas fa-book-skull",
@@ -220,7 +249,7 @@ export class AerisFloatingHud {
   }
 
   static shouldShowButton(id) {
-    if (id === "monsterCreator" && !game.user.isGM) return false;
+    if ((id === "monsterCreator" || id === "encounterEstimator") && !game.user.isGM) return false;
     let mode = "all";
     try {
       mode = game.settings.get(MODULE_ID, `hudVisibility_${id}`) || "all";

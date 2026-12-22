@@ -19,6 +19,11 @@ import {
   injectMonsterCreatorEditButton
 } from "./monster-creator.mjs";
 import {
+  EncounterEstimatorApp,
+  openEncounterEstimator,
+  evaluateEncounter
+} from "./encounter-estimator.mjs";
+import {
   ensureArtisanToolsCompendium,
   checkCraftingStationProximity,
   tagSelectedPlaceableAsStation,
@@ -580,7 +585,10 @@ Hooks.once("ready", () => {
   game.aeris.openCharacterCreatorSettings = () => openCharacterCreatorGmSettings();
   game.aeris.openWelcomeScreen = (actor = null) => new WorldWelcomeApp(actor).render({ force: true });
   game.aeris.MonsterCreatorApp = MonsterCreatorApp;
-  game.aeris.openMonsterCreator = () => openMonsterCreator();
+  game.aeris.openMonsterCreator = (opts) => openMonsterCreator(opts);
+  game.aeris.EncounterEstimatorApp = EncounterEstimatorApp;
+  game.aeris.openEncounterEstimator = (opts) => openEncounterEstimator(opts);
+  game.aeris.evaluateEncounter = evaluateEncounter;
 
   initCharacterCreatorSocket();
 
