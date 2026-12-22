@@ -96,19 +96,14 @@ const CRAFTABLE_ITEM_TYPES = new Set([
  * Craft subskills, PF1e Profession list, and common artisan synonyms.
  */
 export const SMART_DISCIPLINE_CATEGORIES = {
-  blacksmith: {
-    label: "Blacksmith & Ironwork (Hardware & Tools)",
-    packs: ["pf1.items"],
-    pattern: /\b(blacksmith|smith|smithing|metalsmith|metalwork|ironwork|forging|metallurgy|farrier|foundry|smelt)/i
-  },
   weapon: {
-    label: "Weaponsmith",
-    packs: ["pf1.weapons-and-ammo"],
-    pattern: /\b(weapon|weapons|weaponsmith|armament|cutler|melee|sword|axe|dagger|blade)/i
+    label: "Weaponsmith & Ironwork",
+    packs: ["pf1.weapons-and-ammo", "pf1.items"],
+    pattern: /\b(weapon|weapons|weaponsmith|bladesmith|swordsmith|armament|cutler|melee|sword|axe|dagger|blade|blacksmith|smith|smithing|ironwork|forging|farrier|foundry)/i
   },
   armor: {
-    label: "Armorsmith",
-    packs: ["pf1.armors-and-shields"],
+    label: "Armorsmith & Ironwork",
+    packs: ["pf1.armors-and-shields", "pf1.items"],
     pattern: /\b(armor|armour|armorer|armourer|armorsmith|shieldsmith|mailmaker|platemail|chainmail|shield)/i
   },
   bow: {
@@ -136,11 +131,6 @@ export const SMART_DISCIPLINE_CATEGORIES = {
     packs: ["pf1.items"],
     pattern: /\b(calligraph|scroll|glyph|runescrib|illuminat|vellum|spellbook|sigil)/i
   },
-  wandcraft: {
-    label: "Wand, Rod & Staffwright",
-    packs: ["pf1.items", "pf1.weapons-and-ammo"],
-    pattern: /\b(wand|wandcraft|wandmak|staffwright|staffmak|rodsmith|rodmak|scepter|arcanist.*craft|artificer)/i
-  },
   leather: {
     label: "Leather, Cobbler & Saddler",
     packs: ["pf1.armors-and-shields", "pf1.items", "pf1.weapons-and-ammo"],
@@ -152,9 +142,9 @@ export const SMART_DISCIPLINE_CATEGORIES = {
     pattern: /\b(cloth|clothing|tailor|weaver|weaving|seamstress|dressmaker|clothier|milliner|hatter|draper|dyer|silk|textile|upholster|rope|sailmaker)/i
   },
   carpentry: {
-    label: "Carpentry & Woodcraft",
+    label: "Carpentry, Woodcraft & Staffwright",
     packs: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"],
-    pattern: /\b(carpent|woodwork|woodcraft|woodcut|lumber|timber|cabinet|cooper|shipwright|wainwright|cartwright|wheelwright|basket|joiner|luthier|fiddle|instrument|carving|whittl)/i
+    pattern: /\b(carpent|woodwork|woodcraft|woodcut|lumber|timber|cabinet|cooper|shipwright|wainwright|cartwright|wheelwright|basket|joiner|luthier|fiddle|instrument|carving|whittl|wand|wandcraft|wandmak|staffwright|staffmak|rodsmith|rodmak|scepter)/i
   },
   jewelry: {
     label: "Jewelry, Clockwork & Glass",
@@ -203,14 +193,14 @@ export function resolveSmartDisciplineType(name, identifier = "") {
     cal: "calligraphy",
     calligraphy: "calligraphy",
     scrolls: "calligraphy",
-    wnd: "wandcraft",
-    wandcraft: "wandcraft",
-    wands: "wandcraft",
-    staves: "wandcraft",
+    wnd: "carpentry",
+    wandcraft: "carpentry",
+    wands: "carpentry",
+    staves: "carpentry",
     siege: "traps",
     traps: "traps",
-    blk: "blacksmith",
-    blacksmith: "blacksmith"
+    blk: "weapon",
+    blacksmith: "weapon"
   };
 
   const idLow = String(identifier || "").toLowerCase().trim();
@@ -1361,19 +1351,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const isLeatherOrClothArmor = /\b(leather|padded|hide|quilted|silken|haramaki|lamellar\s*\(leather|studded|fur|cloth)\b/i.test(name);
     const isWoodShield = /\b(wooden|darkwood|wicker|reed)\b/i.test(name);
     const isPoisonRelated = isBroadPoisonItem(item);
-
-    if (disciplineType === "blacksmith") {
-      // Exclusive Blacksmith: Ironwork, hardware, tools, chains, locks, horseshoes, caltrops, lanterns, cauldrons!
-      // When strictCraftExclusivity is ON (default), does NOT replace Weaponsmith or Armorsmith!
-      if (!strict) {
-        if (type === "weapon" && subType !== "ammo" && !isBow && !isFirearm && !isWoodWeapon) return true;
-        if (isArmorOrShield && !isLeatherOrClothArmor && !isWoodShield) return true;
-      }
-      if (/\b(anvil|chain|crowbar|piton|spike|manacle|shackle|grappling|hook|horseshoe|iron\s*pot|iron\s*spike|iron\s*vial|iron\s*flask|hammer|tongs|lock|caltrop|bell|kettle|pot|skillet|shovel|pick|spade|saw|chisel|file|wire|needle|buckle|lantern|cage|crampon|drill|pliers|hinge|nail|brazier|grate|anchor)\b/i.test(name)) return true;
-      return false;
-    }
+    const isIronHardware = /\b(anvil|chain|crowbar|piton|spike|manacle|shackle|grappling|hook|horseshoe|iron\s*pot|iron\s*spike|iron\s*vial|iron\s*flask|hammer|tongs|lock|caltrop|bell|kettle|pot|skillet|shovel|pick|spade|saw|chisel|file|wire|needle|buckle|lantern|cage|crampon|drill|pliers|hinge|nail|brazier|grate|anchor)/i.test(name);
 
     if (disciplineType === "weapon") {
+      if (isIronHardware && type !== "armor" && type !== "shield") return true;
       if (type !== "weapon" || subType === "ammo") return false;
       if (isBow || isFirearm) return false;
       if (this._isConsumableOrAlchemicalItem(item)) return false;
@@ -1389,8 +1370,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
 
     if (disciplineType === "armor") {
+      if (isIronHardware && type !== "weapon") return true;
       if (!isArmorOrShield) return false;
-      // Exclusive Armorsmith = Metal Armor & Metal Shields (Leather/Cloth armor belongs to Leatherworker; Wood shields to Carpenter)
+      // Exclusive Armorsmith = Metal Armor & Metal Shields + Iron Hardware (Leather/Cloth armor belongs to Leatherworker; Wood shields to Carpenter)
       if (strict && (isLeatherOrClothArmor || isWoodShield)) return false;
       return true;
     }
@@ -1420,12 +1402,6 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       return false;
     }
 
-    if (disciplineType === "wandcraft") {
-      if (["wand", "staff", "rod"].includes(subType)) return true;
-      if (/\b(wand|staff|rod|scepter|broom|focus|totem|fetish)\b/i.test(name) && !/\bquarterstaff\b/i.test(name)) return true;
-      return false;
-    }
-
     if (disciplineType === "leather") {
       if (isArmorOrShield && (isLeatherOrClothArmor || subType === "light")) return true;
       if (["feet", "hands", "belt", "wrists"].includes(slot) && !/\b(bracers of armor|bracers of archery|steel gauntlet)\b/i.test(name)) return true;
@@ -1440,10 +1416,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
 
     if (disciplineType === "carpentry") {
+      if (["wand", "staff", "rod"].includes(subType)) return true;
       if (type === "weapon" && isWoodWeapon) return true;
       if (isArmorOrShield && isWoodShield) return true;
       if (type === "container" && /\b(chest|barrel|crate|box|case|cask|keg|coffer|trunk|basket|cage|bucket)\b/i.test(name)) return true;
-      if (/\b(wood|timber|plank|club|quarterstaff|spear|javelin|pole|ladder|torch|wagon|cart|carriage|sled|sleigh|boat|skiff|raft|canoe|oar|paddle|chest|barrel|cask|keg|crate|bucket|basket|table|chair|bed|crutch|peg|stake|mallet|lute|harp|flute|drum|violin|fiddle|horn|instrument|abacus|carpenter)\b/i.test(name) && !/\b(wand|rod)\b/i.test(name)) return true;
+      if (/\b(wood|timber|plank|club|quarterstaff|staff|wand|rod|scepter|broom|focus|totem|spear|javelin|pole|ladder|torch|wagon|cart|carriage|sled|sleigh|boat|skiff|raft|canoe|oar|paddle|chest|barrel|cask|keg|crate|bucket|basket|table|chair|bed|crutch|peg|stake|mallet|lute|harp|flute|drum|violin|fiddle|horn|instrument|abacus|carpenter)\b/i.test(name)) return true;
       return false;
     }
 
@@ -1636,7 +1613,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     const alchemySkill = this._getTradeSkillMetrics("alchemy");
     const calligraphySkill = this._getTradeSkillMetrics("calligraphy");
-    const wandSkill = this._getTradeSkillMetrics("wandcraft");
+    const wandSkill = this._getTradeSkillMetrics("carpentry");
     const poisonSkill = this._getTradeSkillMetrics("poison");
     const hasCraftWandFeat = this.actor.items.some(i => /\bcraft\s*(wand|staff|rod)\b/i.test(i.name || ""));
     const wandUnlocked = hasCraftWandFeat || wandSkill.rank >= 30 || spellcraftSkill.rank >= 50;
@@ -1657,8 +1634,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       });
       wandIngredients = this._resolveIngredientRequirements(wandPlan.ingredients);
       const wToolTier = gmConfig.enforceTieredTools === false ? "standard" : (this.wandForm === "staff" || this.wandCore === "dragonbone" ? "magic" : this.wandCore !== "ash" ? "masterwork" : "standard");
-      wandToolInfo = evaluateActorTradeTool(this.actor, "wandcraft", wToolTier);
-      wandStationInfo = checkCraftingStationProximity(this.actor, "wandcraft");
+      wandToolInfo = evaluateActorTradeTool(this.actor, "carpentry", wToolTier);
+      wandStationInfo = checkCraftingStationProximity(this.actor, "carpentry");
     }
     const maxPotionSpellLevel = Math.max(1, Math.min(6, Number(gmConfig.alchemyMaxPotionSpellLevel ?? 3)));
     const hasBrewPotionFeat = this.actor.items.some(i => /\bbrew\s*potion\b/i.test(i.name || ""));
@@ -2919,7 +2896,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 </select>
               </div>
               <div style="flex:1;">
-                <label class="aeris-field-label">Wand &amp; Staffwright</label>
+                <label class="aeris-field-label">Woodcraft &amp; Staffwright</label>
                 <div class="aeris-count-pill" style="display:block; text-align:center; padding:5px;">
                   ${data.wandSkill.mod >= 0 ? "+" : ""}${data.wandSkill.mod} (${data.wandSkill.rank} Ranks)
                 </div>
@@ -2946,7 +2923,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               const gpBlocked = gpCost > 0 && data.actorTotalGp < gpCost;
               const disabled = unlockBlocked || stationBlocked || toolBlocked || matBlocked || gpBlocked;
               const btnLbl = unlockBlocked
-                ? "⚠️ Requires Craft Wand/Staff Feat, 30+ Wandcraft, or 50+ Spellcraft"
+                ? "⚠️ Requires Craft Wand/Staff Feat, 30+ Carpentry/Woodcraft, or 50+ Spellcraft"
                 : stationBlocked
                   ? `⚠️ Must Be Near ${data.wandStationInfo.requiredLabel}`
                   : toolBlocked
@@ -3006,11 +2983,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     <label class="aeris-field-label">Wand &amp; Staffwright Tool &amp; Prerequisite</label>
                     <div class="aeris-req-list">
                       <div class="aeris-req-row ${data.wandUnlocked || data.isGM ? "ok" : "missing"}">
-                        <span>${data.wandUnlocked || data.isGM ? "✔️" : "❌"} ${data.hasCraftWandFeat ? "Craft Wand / Staff Feat" : `Craft (Wand & Staffwright) (${data.wandSkill.rank} Ranks)`}</span>
+                        <span>${data.wandUnlocked || data.isGM ? "✔️" : "❌"} ${data.hasCraftWandFeat ? "Craft Wand / Staff Feat" : `Craft (Carpentry & Woodcraft) (${data.wandSkill.rank} Ranks)`}</span>
                         <span>${data.wandUnlocked || data.isGM ? "Unlocked" : "Need 30+ Ranks"}</span>
                       </div>
                       <div class="aeris-req-row ${data.wandToolInfo?.satisfied || !data.requireTradeTools ? "ok" : "missing"}">
-                        <span>${data.wandToolInfo?.satisfied ? "✔️" : "❌"} ${data.wandToolInfo?.satisfied ? data.wandToolInfo.matchedItem.name : `${data.wandToolInfo?.requiredToolLabel || "Runecarver's Lathe & Focus Chisels"}`}</span>
+                        <span>${data.wandToolInfo?.satisfied ? "✔️" : "❌"} ${data.wandToolInfo?.satisfied ? data.wandToolInfo.matchedItem.name : `${data.wandToolInfo?.requiredToolLabel || "Carpenter's & Woodcarver's Tools"}`}</span>
                         <span>${data.wandToolInfo?.satisfied ? data.wandToolInfo.tier : "Missing"}</span>
                       </div>
                     </div>
@@ -3497,7 +3474,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     root.querySelector("#start-wand-project-btn")?.addEventListener("click", async () => {
       if (!this.selectedWandSpell) return;
       const gmConfig = getWorkshopGmConfig();
-      const station = checkCraftingStationProximity(this.actor, "wandcraft");
+      const station = checkCraftingStationProximity(this.actor, "carpentry");
       if (!station.allowed) return ui.notifications.warn(`🪄 ${station.reason}`);
 
       const plan = computeWandOrStaffPlan(this.selectedWandSpell, {
@@ -3515,13 +3492,13 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const requireTools = getSafeSetting("requireTradeTools", true) !== false;
       const reqToolTier = gmConfig.enforceTieredTools === false ? "standard" : (this.wandForm === "staff" || this.wandCore === "dragonbone" ? "magic" : this.wandCore !== "ash" ? "masterwork" : "standard");
       if (requireTools) {
-        const toolCheck = evaluateActorTradeTool(this.actor, "wandcraft", reqToolTier);
+        const toolCheck = evaluateActorTradeTool(this.actor, "carpentry", reqToolTier);
         if (toolCheck.required && !toolCheck.satisfied) {
           return ui.notifications.error(`Missing Required Tool: ${toolCheck.requiredToolLabel || toolCheck.toolName}`);
         }
       }
 
-      const buffInfo = this._getActorBuffModifiers("wandcraft");
+      const buffInfo = this._getActorBuffModifiers("carpentry");
       if (gmConfig.deductCraftingGold) {
         const rawGp = Math.max(1, Math.round(plan.targetGp * 0.5));
         const gpCost = Math.max(1, Math.round(rawGp * (1 - (buffInfo.goldDiscount || 0))));
@@ -3540,7 +3517,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         }
       }
 
-      const wandSkill = this._getTradeSkillMetrics("wandcraft");
+      const wandSkill = this._getTradeSkillMetrics("carpentry");
       const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
       const speedDiv = Math.max(50, gmConfig.magicSpeedDivisor ?? 300);
       const masteryMult = Math.min(maxMastery, 1.0 + ((wandSkill.rank || 0) / 60));
@@ -3567,7 +3544,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         baseItemId: this.selectedWandSpell.id || this.selectedWandSpell._id,
         baseItemData: spellObj,
         disciplineKey: wandSkill.key || "general",
-        disciplineType: "wandcraft",
+        disciplineType: "carpentry",
         material: "base",
         isMasterwork: false,
         isWandOrStaff: true,
@@ -4957,7 +4934,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     // ── COMPLETION HANDLER: WANDS/STAVES, VENOMCRAFT, HEARTH MEALS, POTIONS, SCROLLS & ENHANCED ALCHEMY ──
     if (proj.isWandOrStaff || proj.isMasterVenom || proj.isHearthRecipe || proj.isBrewPotion || proj.isScribeScroll || proj.isEnhancedAlchemy) {
       const lockedDisc = this._resolveProjectDiscipline(proj);
-      const tradeKind = proj.isScribeScroll ? "calligraphy" : proj.isWandOrStaff ? "wandcraft" : proj.isMasterVenom ? "poison" : proj.isHearthRecipe ? "cooking" : "alchemy";
+      const tradeKind = proj.isScribeScroll ? "calligraphy" : proj.isWandOrStaff ? "carpentry" : proj.isMasterVenom ? "poison" : proj.isHearthRecipe ? "cooking" : "alchemy";
       const buffInfo = this._getActorBuffModifiers(tradeKind);
       const gmConfig = getWorkshopGmConfig();
       const is10x = Boolean(getSafeSetting("enable10xGranularity", true));
@@ -6127,7 +6104,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-alch-yield" ${gmSettings.enableAlchemyBatchYield !== false ? "checked" : ""}> High-Roll Bonus Flask / Dose Yield (+1)</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-cal-scrolls" ${gmSettings.calligraphyControlsScrolls !== false ? "checked" : ""}> Craft (Calligraphy) Controls Scrolls</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-illum-scrolls" ${gmSettings.enableIlluminatedScrolls !== false ? "checked" : ""}> Illuminated / Runic Scrolls &amp; Flourishes</label>
-              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-strict-excl" ${gmSettings.strictCraftExclusivity !== false ? "checked" : ""}> Strict Craft Exclusivity (Blacksmith ≠ Wpn/Armor)</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-strict-excl" ${gmSettings.strictCraftExclusivity !== false ? "checked" : ""}> Strict Craft Exclusivity (Specialized Trades)</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wands" ${gmSettings.enableWandStaffBuilder !== false ? "checked" : ""}> Wand, Rod &amp; Staffwright Tab</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-venom" ${gmSettings.enableMasterVenomcraft !== false ? "checked" : ""}> Broadened Master Venomcraft (Poisons/Blights)</label>
               <div style="display:flex; align-items:center; gap:6px;">

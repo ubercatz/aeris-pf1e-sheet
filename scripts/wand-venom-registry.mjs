@@ -379,7 +379,7 @@ export const WONDROUS_MEANINGFUL_CATEGORIES = [
   { id: "ring_jewelry",   label: "💍 Rings, Amulets & Headbands",     crafter: "Craft (Jewelry & Gemcraft)" },
   { id: "cloak_garment",  label: "🧵 Cloaks, Robes & Textiles",       crafter: "Craft (Tailoring & Weaving)" },
   { id: "leather_gear",   label: "🥾 Boots, Belts, Gloves & Bags",    crafter: "Craft (Leatherworking & Cobbler)" },
-  { id: "wand_rod_staff", label: "🪄 Wands, Rods & Staves",           crafter: "Craft (Wand & Staffwright)" },
+  { id: "wand_rod_staff", label: "🪄 Wands, Rods & Staves",           crafter: "Craft (Carpentry, Woodcraft & Staffwright)" },
   { id: "scroll_tome",    label: "📜 Scrolls, Tomes & Tattoos",       crafter: "Craft (Calligraphy & Scrolls)" },
   { id: "potion_elixir",  label: "⚗️ Potions, Oils & Elixirs",        crafter: "Craft (Alchemy & Potions)" },
   { id: "poison_blight",  label: "☠️ Poisons, Antidotes & Blights",   crafter: "Craft (Poison & Venomcraft)" },

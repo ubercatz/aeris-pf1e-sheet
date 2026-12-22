@@ -173,11 +173,11 @@ export function generateMerchantStock({ settlement = "small_town", specialty = "
     const wantedTools = specialty === "artisan"
       ? toolEntries
       : specialty === "blacksmith"
-        ? toolEntries.filter(([k]) => ["blacksmith", "weapon", "armor", "jewelry"].includes(k))
+        ? toolEntries.filter(([k]) => ["weapon", "armor", "jewelry"].includes(k))
         : specialty === "alchemist"
           ? toolEntries.filter(([k]) => ["alchemy", "poison", "cooking"].includes(k))
           : specialty === "arcane"
-            ? toolEntries.filter(([k]) => ["calligraphy", "wandcraft", "magic", "alchemy"].includes(k))
+            ? toolEntries.filter(([k]) => ["calligraphy", "carpentry", "magic", "alchemy"].includes(k))
             : toolEntries.slice(0, 4);
     for (const [, req] of wantedTools) {
       pushStock({

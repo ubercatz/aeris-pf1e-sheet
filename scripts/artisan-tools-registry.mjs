@@ -103,29 +103,21 @@ export function getWorkshopGmConfig() {
  * Patterns match both native Pathfinder 1e kits/tools AND our custom tools.
  */
 export const TRADE_TOOL_REQUIREMENTS = {
-  blacksmith: {
-    toolName: "Blacksmith's Hammer & Tongs",
-    pattern: /(blacksmith.*tool|blacksmith.*hammer|smith.*hammer|hammer\s*&\s*tongs|smithing\s*tools|forging\s*tools|artisan's\s*tools.*(blacksmith|smith|metal)|masterwork\s*artisan's\s*tools.*(blacksmith|smith|metal))/i,
-    basePrice: 15,
-    weight: 6,
-    img: "icons/svg/sword.svg",
-    desc: "Heavy forging hammer, crucible tongs, and quenching chisels required for blacksmithing and metalwork."
-  },
   weapon: {
     toolName: "Weaponsmith's Tools",
-    pattern: /(weaponsmith.*tool|blacksmith.*hammer|hammer\s*&\s*tongs|smithing\s*tools|artisan's\s*tools.*(weapon|blade|smith))/i,
+    pattern: /(weaponsmith.*tool|blacksmith.*hammer|blacksmith.*tool|hammer\s*&\s*tongs|smithing\s*tools|forging\s*tools|artisan's\s*tools.*(weapon|blade|smith|blacksmith|metal))/i,
     basePrice: 15,
     weight: 5,
     img: "icons/svg/sword.svg",
-    desc: "Precision forging tongs, fuller dies, whetstones, and tempering files required for crafting weapons."
+    desc: "Precision forging hammer, tongs, fuller dies, whetstones, and tempering files for crafting weapons and forged ironwork."
   },
   armor: {
     toolName: "Armorer's Tools",
-    pattern: /(armorer.*tool|armorsmith.*tool|blacksmith.*hammer|hammer\s*&\s*tongs|smithing\s*tools|artisan's\s*tools.*(armor|shield|mail))/i,
+    pattern: /(armorer.*tool|armorsmith.*tool|blacksmith.*hammer|blacksmith.*tool|hammer\s*&\s*tongs|smithing\s*tools|forging\s*tools|artisan's\s*tools.*(armor|shield|mail|smith|blacksmith|metal))/i,
     basePrice: 15,
     weight: 6,
     img: "icons/svg/shield.svg",
-    desc: "Planishing hammers, rivet punches, shears, and dishing stakes required for forging armor and shields."
+    desc: "Planishing hammers, tongs, rivet punches, shears, and dishing stakes for forging metal armor, shields, and iron hardware."
   },
   bow: {
     toolName: "Bowyer's & Fletcher's Kit",
@@ -167,14 +159,6 @@ export const TRADE_TOOL_REQUIREMENTS = {
     img: "icons/tools/scribal/ink-quill-red.webp",
     desc: "Silver-nibbed quills, alchemical lampblack and arcane inks, parchment press, and fine ruling pens for scribing scrolls, spellbooks, and glyphs."
   },
-  wandcraft: {
-    toolName: "Runecarver's Lathe & Focus Chisels",
-    pattern: /(runecarver.*lathe|wandcraft.*kit|wand.*kit|staffwright.*tool|focus\s*chisel|arcane\s*etcher|artisan's\s*tools.*(wand|staff|rod|carv))/i,
-    basePrice: 35,
-    weight: 4,
-    img: "icons/svg/aura.svg",
-    desc: "Precision turning lathe, micro-gouges, crystal-setting calipers, and arcane channeling chisels for crafting wands, staves, and rods."
-  },
   leather: {
     toolName: "Leatherworker's & Cobbler's Kit",
     pattern: /(leatherwork.*kit|leatherwork.*tool|cobbler.*kit|cobbler.*tool|tanner.*tool|saddler.*tool|artisan's\s*tools.*(leather|cobbler|shoe|tan|saddle))/i,
@@ -193,11 +177,11 @@ export const TRADE_TOOL_REQUIREMENTS = {
   },
   carpentry: {
     toolName: "Carpenter's & Woodcarver's Tools",
-    pattern: /(carpenter.*tool|woodcarv.*tool|woodwork.*tool|cooper.*tool|shipwright.*tool|artisan's\s*tools.*(carpent|wood|cooper|ship|wain))/i,
+    pattern: /(carpenter.*tool|woodcarv.*tool|woodwork.*tool|cooper.*tool|shipwright.*tool|runecarver.*lathe|wandcraft.*kit|staffwright.*tool|focus\s*chisel|artisan's\s*tools.*(carpent|wood|cooper|ship|wain|wand|staff|rod|carv))/i,
     basePrice: 12,
     weight: 5,
     img: "icons/svg/chest.svg",
-    desc: "Hand saws, chisels, wood planes, squares, and gouges required for carpentry and woodcraft."
+    desc: "Hand saws, wood planes, turning chisels, crystal-setting gouges, and squares for woodcraft, instruments, wands, and staves."
   },
   jewelry: {
     toolName: "Jeweler's Loupe & Engraving Kit",
@@ -246,17 +230,13 @@ export const TRADE_TOOL_REQUIREMENTS = {
  * Only enforced when the GM enables `requireCraftingStation` (OFF by default).
  */
 export const WORKBENCH_STATION_RULES = {
-  blacksmith: {
-    label: "Forge / Anvil / Smithy",
-    pattern: /\b(forge|anvil|smithy|foundry|blacksmith|furnace|hearth)\b/i
-  },
   weapon: {
-    label: "Forge / Weaponsmith's Bench",
-    pattern: /\b(forge|anvil|smithy|weaponsmith|foundry|armory|workbench)\b/i
+    label: "Forge / Anvil / Weaponsmith's Bench",
+    pattern: /\b(forge|anvil|smithy|weaponsmith|blacksmith|foundry|armory|furnace|hearth|workbench)\b/i
   },
   armor: {
-    label: "Forge / Armorer's Anvil",
-    pattern: /\b(forge|anvil|smithy|armorer|foundry|armory|workbench)\b/i
+    label: "Forge / Anvil / Armorer's Bench",
+    pattern: /\b(forge|anvil|smithy|armorer|blacksmith|foundry|armory|furnace|hearth|workbench)\b/i
   },
   bow: {
     label: "Bowyer's Bench / Carpentry Table",
@@ -278,10 +258,6 @@ export const WORKBENCH_STATION_RULES = {
     label: "Scriptorium / Runic Writing Desk",
     pattern: /\b(scriptorium|desk|library|study|scribe|calligraph|arcane|sanctum|workbench|workshop)\b/i
   },
-  wandcraft: {
-    label: "Arcane Carving Bench / Runeforge",
-    pattern: /\b(wand|staff|carv|lathe|runeforge|arcane|sanctum|carpenter|woodwork|workbench|workshop)\b/i
-  },
   leather: {
     label: "Tanner's Rack / Cobbler's Bench",
     pattern: /\b(tanner|leather|cobbler|saddler|workbench|workshop|rack)\b/i
@@ -291,8 +267,8 @@ export const WORKBENCH_STATION_RULES = {
     pattern: /\b(loom|tailor|weaver|sewing|clothier|workbench|workshop)\b/i
   },
   carpentry: {
-    label: "Carpentry Bench / Sawmill",
-    pattern: /\b(carpenter|woodwork|sawmill|lumber|shipyard|workbench|workshop)\b/i
+    label: "Carpentry Bench / Carving Lathe / Sawmill",
+    pattern: /\b(carpenter|woodwork|sawmill|lumber|shipyard|wand|staff|lathe|carv|runeforge|workbench|workshop)\b/i
   },
   jewelry: {
     label: "Jeweler's Bench / Glass Kiln",
@@ -451,13 +427,13 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
   } else if (TRADE_TOOL_REQUIREMENTS[disciplineType]) {
     tradeKeys.push(disciplineType);
     // Allow technical/metal/alchemical/magical trades to craft Arcane Etchers as well
-    if (["blacksmith", "weapon", "jewelry", "traps", "alchemy", "scribe", "calligraphy", "wandcraft"].includes(disciplineType)) {
+    if (["weapon", "armor", "jewelry", "traps", "alchemy", "scribe", "calligraphy", "carpentry"].includes(disciplineType)) {
       tradeKeys.push("magic");
     }
   }
 
-  const metalTrades = new Set(["blacksmith", "weapon", "armor", "firearm", "traps", "magic"]);
-  const woodTrades = new Set(["bow", "carpentry", "wandcraft"]);
+  const metalTrades = new Set(["weapon", "armor", "firearm", "traps", "magic"]);
+  const woodTrades = new Set(["bow", "carpentry"]);
   const leatherTrades = new Set(["leather", "clothing"]);
 
   const blueprints = [];
@@ -783,7 +759,7 @@ export const PF1E_CRAFTING_ABILITY_RULES = [
 
 function _ruleAppliesToScope(rule, tradeType, isMagic) {
   const isAlchemy = tradeType === "alchemy" || tradeType === "poison";
-  const isMetal = ["blacksmith", "weapon", "armor"].includes(tradeType);
+  const isMetal = ["weapon", "armor"].includes(tradeType);
   const isTech = ["jewelry", "traps", "firearm"].includes(tradeType);
 
   if (rule.scope === "all") return true;
@@ -972,10 +948,9 @@ export function doesWondrousFitCraftDiscipline(item, disciplineType) {
 
   if (disciplineType === "poison") return isPoisonLike;
 
+  const isIronHardwareWondrous = /\b(horseshoe|iron\s*flask|iron\s*bands|shackle|manacle|chain|cauldron|chime|bell|lantern|key|anchor|nail|anvil|hammer|cage|lock|grate|brazier)/i.test(name);
+
   switch (disciplineType) {
-    case "wandcraft":
-      return ["wand", "staff", "rod"].includes(subType)
-        || /\b(wand|staff|rod|scepter|broom|metamag|focus|totem|fetish)\b/i.test(name);
     case "calligraphy":
       return subType === "scroll"
         || /\b(scroll|tome|manual|book|grimoire|journal|glyph|rune|sigil|map|quill|ink|pigment|vellum|parchment|tablet|tattoo|page of spell)\b/i.test(name);
@@ -994,19 +969,19 @@ export function doesWondrousFitCraftDiscipline(item, disciplineType) {
       return (["feet", "hands", "belt", "wrists"].includes(slot) && !/\b(bracers of armor|bracers of archery|gauntlet.*steel|metal)\b/i.test(name))
         || /\b(boot|boots|slipper|sandal|glove|gauntlet|belt|bracer|bag of holding|haversack|handy|pack|pouch|saddle|harness|whip|bandolier|waterskin)\b/i.test(name);
     case "armor":
-      return /\b(helm|bracers of armor|pauldron|greave|steel gauntlet|breastplate|buckler|shield|armor|gorget|plate|mail)\b/i.test(name);
+      return isIronHardwareWondrous
+        || /\b(helm|bracers of armor|pauldron|greave|steel gauntlet|breastplate|buckler|shield|armor|gorget|plate|mail)\b/i.test(name);
     case "weapon":
-      return /\b(scabbard|whetstone|sheath|weapon|blade|sword|axe|spear|dagger|gauntlet.*weapon)\b/i.test(name);
+      return isIronHardwareWondrous
+        || /\b(scabbard|whetstone|sheath|weapon|blade|sword|axe|spear|dagger|gauntlet.*weapon)\b/i.test(name);
     case "bow":
       return /\b(quiver|bracers of archery|bowstring|arrow|bolt|fletch|bow|crossbow)\b/i.test(name);
     case "firearm":
       return /\b(gun|pistol|musket|rifle|bullet|cartridge|powder\s*horn|barrel|firearm|bandolier.*beneficial)\b/i.test(name);
-    case "blacksmith":
-      // Exclusive Blacksmith metalwork wondrous items (iron hardware, horseshoes, shackles, cauldrons, chimes, lanterns — NOT weapons/armor/rods!)
-      return /\b(horseshoe|iron\s*flask|iron\s*bands|shackle|manacle|chain|cauldron|chime|bell|lantern|key|anchor|nail|anvil|hammer|cage|lock|grate|brazier)\b/i.test(name);
     case "carpentry":
-      // Exclusive Woodcraft wondrous items (instruments, boats, chests, wagons — NOT wands/staves!)
-      return /\b(folding\s*boat|boat|harp|horn|pipes|lute|lyre|drum|flute|instrument|chest|box|crate|pole|ladder|peg|wagon|oar|figurine.*wood)\b/i.test(name);
+      // Combined Woodcraft, Instruments, Wands, Rods & Staves!
+      return ["wand", "staff", "rod"].includes(subType)
+        || /\b(wand|staff|rod|scepter|broom|metamag|focus|totem|fetish|folding\s*boat|boat|harp|horn|pipes|lute|lyre|drum|flute|instrument|chest|box|crate|pole|ladder|peg|wagon|oar|figurine.*wood)\b/i.test(name);
     case "traps":
       return /\b(rope of|chime of opening|clockwork|apparatus|trap|snare|lock|compass|spyglass|tripwire|alarm|mine|bomb|siege)\b/i.test(name);
     case "scribe":
