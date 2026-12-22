@@ -9,6 +9,7 @@
 
 import { CompendiumCache } from "./compendium-cache.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
+import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
 import {
   ALL_BUILTIN_PACKS,
   POWER_SYSTEM_META,
@@ -208,6 +209,168 @@ const CORE_SKILLS = [
   { id: "swm", name: "Swim", ability: "str", rt: false },
   { id: "umd", name: "Use Magic Device", ability: "cha", rt: true }
 ];
+
+const PLAYER_SHOP_SUPPLIES = [
+  { id: "sup_backpack", kind: "supply", type: "container", name: "Backpack", basePrice: 2, weight: 2, img: "icons/containers/bags/pack-leather-brown.webp" },
+  { id: "sup_bedroll", kind: "supply", type: "loot", name: "Bedroll", basePrice: 0.1, weight: 5, img: "icons/sundries/survival/bedroll-brown.webp" },
+  { id: "sup_rations", kind: "supply", type: "consumable", name: "Trail Rations (1 day)", basePrice: 0.5, weight: 1, img: "icons/consumables/food/bread-loaf-brown.webp" },
+  { id: "sup_waterskin", kind: "supply", type: "loot", name: "Waterskin", basePrice: 1, weight: 4, img: "icons/containers/misc/waterskin-leather-brown.webp" },
+  { id: "sup_rope", kind: "supply", type: "loot", name: "Hempen Rope (50 ft)", basePrice: 1, weight: 10, img: "icons/sundries/survival/rope-coiled-brown.webp" },
+  { id: "sup_torch", kind: "supply", type: "loot", name: "Torch", basePrice: 0.1, weight: 1, img: "icons/sundries/lights/torch-brown-lit.webp" },
+  { id: "sup_arrows", kind: "supply", type: "loot", name: "Arrows (20)", basePrice: 1, weight: 3, img: "icons/weapons/ammunition/arrows-bodkin-yellow-red.webp" },
+  { id: "sup_bolts", kind: "supply", type: "loot", name: "Crossbow Bolts (10)", basePrice: 1, weight: 1, img: "icons/weapons/ammunition/arrow-simple-grey.webp" },
+  { id: "sup_thieves_tools", kind: "supply", type: "loot", name: "Thieves' Tools", basePrice: 30, weight: 1, img: "icons/tools/hand/lockpicks-steel-grey.webp" },
+  { id: "sup_healer_kit", kind: "supply", type: "consumable", name: "Healer's Kit (10 uses)", basePrice: 50, weight: 1, img: "icons/containers/bags/pouch-leather-brown.webp" },
+  { id: "sup_spellbook", kind: "supply", type: "loot", name: "Spellbook (Blank)", basePrice: 15, weight: 3, img: "icons/sundries/books/book-embossed-gold-purple.webp" },
+  { id: "sup_spell_pouch", kind: "supply", type: "loot", name: "Spell Component Pouch", basePrice: 5, weight: 2, img: "icons/containers/bags/pouch-leather-purple.webp" },
+  { id: "sup_holy_symbol", kind: "supply", type: "loot", name: "Silver Holy Symbol", basePrice: 25, weight: 1, img: "icons/equipment/neck/amulet-carved-stone-cross.webp" },
+  { id: "sup_potion_clw", kind: "consumable", type: "consumable", name: "Potion of Cure Light Wounds", priceOverride: 50, weight: 0.5, img: "icons/consumables/potions/potion-bottle-corked-red.webp" },
+  { id: "sup_alch_fire", kind: "consumable", type: "consumable", name: "Alchemist's Fire", priceOverride: 20, weight: 1, img: "icons/consumables/potions/potion-flask-corked-orange.webp" },
+  { id: "sup_smith_tools", kind: "supply", type: "loot", name: "Blacksmith's Hammer & Tongs", basePrice: 15, weight: 6, img: "icons/tools/smithing/hammer-sledge-steel-grey.webp" },
+  { id: "sup_alch_lab", kind: "supply", type: "loot", name: "Alchemist's Portable Kit", basePrice: 40, weight: 5, img: "icons/tools/laboratory/alembic-glass-green.webp" },
+  { id: "sup_steel_ingot", kind: "supply", type: "loot", name: "Steel Ingot", basePrice: 5, weight: 2, img: "icons/commodities/metal/ingot-iron.webp" },
+  { id: "sup_timber", kind: "supply", type: "loot", name: "Crafting Timber", basePrice: 3, weight: 3, img: "icons/commodities/materials/wood-log.webp" },
+  { id: "sup_leather", kind: "supply", type: "loot", name: "Treated Leather", basePrice: 4, weight: 1.5, img: "icons/commodities/leather/leather-brown.webp" },
+  { id: "sup_arcane_res", kind: "supply", type: "loot", name: "Arcane Residue", basePrice: 5, weight: 0.1, img: "icons/commodities/materials/powder-purple.webp" }
+];
+
+const PLAYER_SHOP_CATALOG = [
+  ...MAGIC_GEAR_PRESETS.map(p => ({ ...p, _cat: p.kind === "weapon" ? "weapon" : (p.kind === "armor" || p.kind === "shield") ? "armor" : "magic" })),
+  ...PLAYER_SHOP_SUPPLIES.map(s => ({ ...s, _cat: "supply" }))
+];
+
+const PLAYER_LOADOUT_TEMPLATES = [
+  { id: "warrior", label: "⚔️ Frontline Warrior", desc: "Sword/Greatsword, Breastplate/Chain Shirt, Shield, Pack (+1 gear & Big Six at higher WBL)" },
+  { id: "archer", label: "🏹 Archer / Skirmisher", desc: "Longbow + Arrows, Rapier, Studded/Chain Shirt, Pack (+1 gear at higher WBL)" },
+  { id: "arcane", label: "✨ Arcane Scholar", desc: "Quarterstaff, Dagger, Spellbook, Component Pouch, Potions, Bracers/Cloak" },
+  { id: "divine", label: "🛡️ Divine Crusader", desc: "Heavy Mace, Breastplate/Chain Shirt, Heavy Shield, Holy Symbol, Healer's Kit" },
+  { id: "rogue", label: "🗡️ Stealth Rogue", desc: "Rapier, Dagger, Studded Leather, Thieves' Tools, Pack, Cloak/Ring" },
+  { id: "artisan", label: "⚒️ Artisan Crafter", desc: "Mace/Dagger, Studded Leather, Blacksmith's Tools, Ingots, Timber, Leather & Pack" }
+];
+
+function computePlayerCartItemPrice(item) {
+  if (!item) return 0;
+  if (item.kind === "supply") return Number(item.basePrice || 1) * Math.max(1, Number(item.qty || 1));
+  return computeGearItemPriceGp(item);
+}
+
+function buildPlayerStarterLoadout(templateId, budgetGp = 150) {
+  let rem = Math.max(0, Number(budgetGp || 150));
+  const cart = [];
+  const tryAdd = (catalogId, overrides = {}) => {
+    const base = PLAYER_SHOP_CATALOG.find(x => x.id === catalogId);
+    if (!base) return false;
+    const item = {
+      ...foundry.utils.deepClone(base),
+      uid: foundry.utils.randomID(6),
+      equipped: true,
+      qty: 1,
+      ...overrides
+    };
+    const cost = computePlayerCartItemPrice(item);
+    if (cost <= rem + 0.001) {
+      cart.push(item);
+      rem -= cost;
+      return true;
+    }
+    return false;
+  };
+
+  const wpnEnh = rem >= 12000 ? 2 : rem >= 4000 ? 1 : 0;
+  const armEnh = rem >= 8000 ? 1 : 0;
+
+  if (templateId === "warrior") {
+    if (rem >= 2000) tryAdd("arm_fullplate", { enh: armEnh });
+    else if (rem >= 250) tryAdd("arm_breastplate", { enh: armEnh });
+    else tryAdd("arm_chainshirt") || tryAdd("arm_studded");
+    tryAdd("wpn_longsword", { enh: wpnEnh });
+    tryAdd("shd_heavy", { enh: armEnh });
+    tryAdd("sup_backpack"); tryAdd("sup_bedroll"); tryAdd("sup_rations", { qty: 5 }); tryAdd("sup_waterskin");
+    if (rem >= 1200) tryAdd("mag_cloak_res", { tier: 1 });
+    if (rem >= 2200) tryAdd("mag_ring_prot", { tier: 1 });
+    if (rem >= 100) tryAdd("sup_potion_clw", { qty: 2 });
+  } else if (templateId === "archer") {
+    tryAdd("wpn_longbow", { enh: wpnEnh }) || tryAdd("wpn_crossbow");
+    tryAdd("sup_arrows", { qty: 2 });
+    tryAdd("wpn_rapier");
+    if (rem >= 140) tryAdd("arm_chainshirt", { enh: armEnh }); else tryAdd("arm_studded");
+    tryAdd("sup_backpack"); tryAdd("sup_rations", { qty: 5 }); tryAdd("sup_waterskin");
+    if (rem >= 1200) tryAdd("mag_cloak_res", { tier: 1 });
+    if (rem >= 2200) tryAdd("mag_ring_prot", { tier: 1 });
+    if (rem >= 50) tryAdd("sup_potion_clw", { qty: 1 });
+  } else if (templateId === "arcane") {
+    tryAdd("wpn_staff");
+    tryAdd("wpn_dagger");
+    tryAdd("sup_spellbook");
+    tryAdd("sup_spell_pouch");
+    tryAdd("sup_backpack");
+    tryAdd("sup_arcane_res", { qty: 4 });
+    if (rem >= 1100) tryAdd("mag_cloak_res", { tier: 1 });
+    if (rem >= 1100) tryAdd("mag_bracers_ac", { tier: rem >= 4500 ? 2 : 1 });
+    if (rem >= 2200) tryAdd("mag_ring_prot", { tier: 1 });
+    if (rem >= 50) tryAdd("sup_potion_clw", { qty: 2 });
+  } else if (templateId === "divine") {
+    if (rem >= 250) tryAdd("arm_breastplate", { enh: armEnh });
+    else tryAdd("arm_chainshirt") || tryAdd("arm_studded");
+    tryAdd("wpn_mace", { enh: wpnEnh });
+    tryAdd("shd_heavy", { enh: armEnh });
+    tryAdd("sup_holy_symbol");
+    tryAdd("sup_healer_kit");
+    tryAdd("sup_backpack");
+    if (rem >= 1200) tryAdd("mag_cloak_res", { tier: 1 });
+    if (rem >= 2200) tryAdd("mag_amulet_nac", { tier: 1 });
+    if (rem >= 50) tryAdd("sup_potion_clw", { qty: 1 });
+  } else if (templateId === "rogue") {
+    tryAdd("wpn_rapier", { enh: wpnEnh });
+    tryAdd("wpn_dagger");
+    tryAdd("arm_studded", { enh: armEnh });
+    tryAdd("sup_thieves_tools");
+    tryAdd("sup_backpack"); tryAdd("sup_rope"); tryAdd("sup_rations", { qty: 5 });
+    if (rem >= 1200) tryAdd("mag_cloak_res", { tier: 1 });
+    if (rem >= 2200) tryAdd("mag_ring_prot", { tier: 1 });
+    if (rem >= 50) tryAdd("sup_potion_clw", { qty: 2 });
+  } else if (templateId === "artisan") {
+    tryAdd("wpn_mace");
+    tryAdd("arm_studded");
+    tryAdd("sup_smith_tools");
+    tryAdd("sup_backpack");
+    tryAdd("sup_steel_ingot", { qty: 4 });
+    tryAdd("sup_timber", { qty: 4 });
+    tryAdd("sup_leather", { qty: 3 });
+    if (rem >= 1200) tryAdd("mag_cloak_res", { tier: 1 });
+    if (rem >= 50) tryAdd("sup_potion_clw", { qty: 1 });
+  }
+  return cart;
+}
+
+function estimateEquippedAcPreview(cart, dexMod, isD200) {
+  const scale = isD200 ? 10 : 1;
+  let armAc = 0;
+  let maxDex = 999;
+  let shdAc = 0;
+  let defAc = 0;
+  let natAc = 0;
+  for (const it of (cart || [])) {
+    if (!it || it.equipped === false) continue;
+    if (it.kind === "armor") {
+      const v = (Number(it.acBase || 0) + Number(it.enh || 0)) * scale;
+      if (v > armAc) {
+        armAc = v;
+        if (it.maxDex !== null && it.maxDex !== undefined) maxDex = Math.min(maxDex, Number(it.maxDex) * scale);
+      }
+    } else if (it.kind === "shield") {
+      const v = (Number(it.acBase || 0) + Number(it.enh || 0)) * scale;
+      if (v > shdAc) shdAc = v;
+    } else if (it.kind === "magic") {
+      const t = Math.max(1, Number(it.tier || 1)) * scale;
+      if (it.bonusType === "armorAc" && t > armAc) armAc = t;
+      if (it.bonusType === "deflect" && t > defAc) defAc = t;
+      if (it.bonusType === "natAc" && t > natAc) natAc = t;
+    }
+  }
+  const effDex = Math.min(dexMod, maxDex);
+  return (10 * scale) + effDex + armAc + shdAc + defAc + natAc;
+}
 
 const STARTER_KITS = [
   { id: "none", label: "Keep All Starting Gold (No Kit)", cost: 0, items: [] },
@@ -962,21 +1125,129 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     }
   }
 
-  // 5. Starter Kit Gear
-  const kit = STARTER_KITS.find(k => k.id === payload.starterKitId);
-  if (kit && kit.items.length > 0) {
-    for (const gi of kit.items) {
-      embeddedToCreate.push({
-        name: gi.name,
-        type: gi.type || "loot",
-        img: gi.img || "icons/svg/item-bag.svg",
-        system: {
-          quantity: gi.qty || 1,
-          price: { base: gi.price || 1, unit: "gp" },
-          weight: { value: gi.weight || 1 },
-          identified: true
-        }
-      });
+  // 5. Purchased Starting Outfitter Gear (or legacy Starter Kit fallback)
+  const purchasedGear = Array.isArray(payload.purchasedGear) ? payload.purchasedGear : [];
+  if (purchasedGear.length > 0) {
+    const itemFlags = isD200 ? {} : { [MODULE_ID]: { disable10x: true } };
+    for (const g of purchasedGear) {
+      if (!g) continue;
+      const equipped = g.equipped !== false;
+      const qty = Math.max(1, Number(g.qty || 1));
+      const priceGp = computePlayerCartItemPrice({ ...g, qty: 1 });
+      const enh = Math.max(0, Number(g.enh || 0));
+
+      if (g.kind === "weapon") {
+        const actId = foundry.utils.randomID(16);
+        const displayName = `${enh > 0 ? `+${enh} ` : ""}${g.name}`;
+        embeddedToCreate.push({
+          name: displayName,
+          type: "weapon",
+          img: g.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+          system: {
+            quantity: qty,
+            equipped,
+            proficient: true,
+            enh: enh || null,
+            price: { base: priceGp, unit: "gp" },
+            identified: true,
+            actions: [{
+              _id: actId,
+              name: "Attack",
+              img: g.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+              activation: { type: "attack", cost: 1 },
+              actionType: g.isRanged ? "rwak" : "mwak",
+              damage: { parts: [{ formula: g.die || "1d8", types: ["slashing"] }] },
+              ability: {
+                attack: g.isRanged ? "dex" : "str",
+                damage: g.isRanged ? (g.strMult ? "str" : "") : "str",
+                damageMult: g.strMult ?? (g.isRanged ? 0 : 1),
+                critRange: 20,
+                critMult: 2
+              }
+            }]
+          },
+          flags: foundry.utils.deepClone(itemFlags)
+        });
+      } else if (g.kind === "armor" || g.kind === "shield") {
+        const displayName = `${enh > 0 ? `+${enh} ` : ""}${g.name}`;
+        embeddedToCreate.push({
+          name: displayName,
+          type: "equipment",
+          img: g.img || "icons/equipment/chest/breastplate-layered-steel.webp",
+          system: {
+            subType: g.kind === "shield" ? "shield" : "armor",
+            quantity: qty,
+            equipped,
+            proficient: true,
+            price: { base: priceGp, unit: "gp" },
+            identified: true,
+            armor: {
+              value: Number(g.acBase || 2),
+              enh,
+              dex: g.maxDex ?? null,
+              acp: Number(g.acp || 0)
+            }
+          },
+          flags: foundry.utils.deepClone(itemFlags)
+        });
+      } else if (g.kind === "magic") {
+        const t = Math.max(1, Number(g.tier || 1));
+        const changes = [];
+        let suffix = ` +${t}`;
+        if (g.bonusType === "saveRes") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "allSavingThrows", type: "resist" });
+        else if (g.bonusType === "deflect") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "ac", type: "deflection" });
+        else if (g.bonusType === "natAc") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "nac", type: "enh" });
+        else if (g.bonusType === "armorAc") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "aac", type: "base" });
+        else if (String(g.bonusType || "").startsWith("ab_")) {
+          const abKey = g.bonusType.slice(3);
+          changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: abKey, type: "enh" });
+        } else suffix = "";
+        embeddedToCreate.push({
+          name: `${g.name}${suffix}`,
+          type: "equipment",
+          img: g.img || "icons/equipment/finger/ring-band-engraved-gold.webp",
+          system: {
+            subType: "wondrous",
+            slot: g.slot || "slotless",
+            quantity: qty,
+            equipped,
+            price: { base: priceGp, unit: "gp" },
+            identified: true,
+            changes
+          },
+          flags: foundry.utils.deepClone(itemFlags)
+        });
+      } else {
+        embeddedToCreate.push({
+          name: g.name,
+          type: g.type || (g.kind === "consumable" ? "consumable" : "loot"),
+          img: g.img || "icons/svg/item-bag.svg",
+          system: {
+            quantity: qty,
+            price: { base: priceGp, unit: "gp" },
+            weight: { value: Number(g.weight || 1) },
+            identified: true
+          },
+          flags: foundry.utils.deepClone(itemFlags)
+        });
+      }
+    }
+  } else {
+    const kit = STARTER_KITS.find(k => k.id === payload.starterKitId);
+    if (kit && kit.items.length > 0) {
+      for (const gi of kit.items) {
+        embeddedToCreate.push({
+          name: gi.name,
+          type: gi.type || "loot",
+          img: gi.img || "icons/svg/item-bag.svg",
+          system: {
+            quantity: gi.qty || 1,
+            price: { base: gi.price || 1, unit: "gp" },
+            weight: { value: gi.weight || 1 },
+            identified: true
+          }
+        });
+      }
     }
   }
 
@@ -1262,6 +1533,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
     this.spellSearch = "";
     this.spellLevelFilter = "all";
     this.powerDisciplineFilter = "all";
+    this.shopCat = "all";
+    this.shopSearch = "";
     this.selectedCasterClassName = "";
     this.editingLevelIdx = 0;
 
@@ -1333,6 +1606,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
     if (!d.classOptionsByClass || typeof d.classOptionsByClass !== "object") {
       d.classOptionsByClass = {};
     }
+    if (!Array.isArray(d.purchasedGear)) {
+      d.purchasedGear = [];
+    }
   }
 
   _createInitialState(gmCfg) {
@@ -1384,7 +1660,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       classOptionsByClass: {},
       feats: [],
       spells: [],
-      starterKitId: "adventurer"
+      purchasedGear: [],
+      starterKitId: "none"
     };
   }
 
@@ -1589,8 +1866,12 @@ export class CharacterCreatorApp extends ApplicationV2 {
       : (WBL_BY_LEVEL[st.startingLevel] || 150);
     const bonusGold = Math.max(0, Number(gmCfg.additionalStartingGold || 0));
     const baseGold = wblOrOverride + bonusGold;
-    const kit = STARTER_KITS.find(k => k.id === st.starterKitId) || STARTER_KITS[0];
-    const remainingGold = Math.max(0, baseGold - (kit?.cost || 0));
+    const purchasedCart = Array.isArray(st.purchasedGear) ? st.purchasedGear : [];
+    const gearSpent = purchasedCart.length > 0
+      ? Number(purchasedCart.reduce((acc, g) => acc + computePlayerCartItemPrice(g), 0).toFixed(2))
+      : ((STARTER_KITS.find(k => k.id === st.starterKitId)?.cost) || 0);
+    const remainingGold = Number((baseGold - gearSpent).toFixed(2));
+    const previewAc = estimateEquippedAcPreview(purchasedCart, finalMods.dex, isD200);
 
     return {
       scale,
@@ -1618,7 +1899,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
       wblOrOverride,
       bonusGold,
       baseGold,
-      remainingGold
+      gearSpent,
+      remainingGold,
+      previewAc
     };
   }
 
@@ -2538,28 +2821,136 @@ export class CharacterCreatorApp extends ApplicationV2 {
       }
     }
 
-    // ── STEP 8: STARTING GEAR & WEALTH ──
+    // ── STEP 8: LIVE STARTING SHOP, EQUIPMENT OUTFITTER & AUTO-LOADOUTS ──
     else if (step === 8) {
+      const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      const cart = Array.isArray(st.purchasedGear) ? st.purchasedGear : [];
+      const term = (this.shopSearch || "").trim().toLowerCase();
+      const filteredCatalog = PLAYER_SHOP_CATALOG.filter(item => {
+        if (this.shopCat !== "all" && item._cat !== this.shopCat) return false;
+        if (term && !item.name.toLowerCase().includes(term)) return false;
+        return true;
+      });
+      const overBudget = derived.remainingGold < 0;
+
       bodyHtml = `
-        <div class="aeris-section-title">Step 8: Starting Wealth &amp; Equipment Kit</div>
-        <div class="aeris-callout">
-          <strong>Starting Wealth for Level ${st.startingLevel}:</strong> ${derived.wblOrOverride.toLocaleString()} GP${derived.bonusGold > 0 ? ` + <strong>${derived.bonusGold.toLocaleString()} GP GM Bonus</strong> = <strong>${derived.baseGold.toLocaleString()} GP</strong>` : ""} · <strong>Remaining Gold After Kit:</strong> <strong style="color:var(--aeris-accent-strong);">${derived.remainingGold.toLocaleString()} GP</strong>
+        <div class="aeris-section-title">
+          <span>Step 8: Starting Equipment Outfitter &amp; Shop (Est. AC: ${derived.previewAc})</span>
+          <span class="aeris-count-pill" style="color:${overBudget ? "var(--aeris-danger)" : "var(--aeris-accent-strong)"};">
+            Gold Left: ${derived.remainingGold.toLocaleString()} / ${derived.baseGold.toLocaleString()} GP
+          </span>
         </div>
-        <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px;">
-          ${STARTER_KITS.map(k => `
-            <label class="aeris-card" style="cursor:pointer; border-color:${st.starterKitId === k.id ? "var(--aeris-accent)" : "var(--aeris-border)"}; display:flex; flex-direction:column; gap:6px;">
-              <div style="display:flex; align-items:center; justify-content:space-between;">
-                <span style="display:flex; align-items:center; gap:6px; font-weight:700;">
-                  <input type="radio" name="cc-starter-kit" class="cc-kit-radio" value="${k.id}" ${st.starterKitId === k.id ? "checked" : ""}>
-                  ${k.label}
-                </span>
-                <span class="aeris-price-badge">${k.cost} GP</span>
-              </div>
-              <div style="font-size:0.8em; color:var(--aeris-text-muted);">
-                ${k.items.length ? k.items.map(it => `${it.qty ? `${it.qty}× ` : ""}${it.name}`).join(", ") : "Receive your entire starting wealth as GP currency."}
-              </div>
-            </label>
-          `).join("")}
+
+        <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px; padding:8px 10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+            <strong style="font-size:0.84em; color:var(--aeris-accent-strong);">⚡ 1-Click Class-Recommended Loadouts (Auto-Scaled to Your ${derived.baseGold.toLocaleString()} GP Budget):</strong>
+            ${cart.length > 0 ? `<button type="button" id="cc-shop-clear-btn" class="aeris-btn-mini" style="color:var(--aeris-danger); font-size:0.78em;">🗑️ Clear Cart</button>` : ""}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;">
+            ${PLAYER_LOADOUT_TEMPLATES.map(t => `
+              <button type="button" class="cc-loadout-btn aeris-btn-mini" data-kit="${t.id}" title="${esc(t.desc)}" style="text-align:left; padding:6px 8px; display:flex; flex-direction:column; gap:2px;">
+                <strong style="color:var(--aeris-text);">${t.label}</strong>
+                <span style="font-size:0.74em; color:var(--aeris-text-muted); white-space:normal;">${esc(t.desc)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>
+
+        ${overBudget ? `
+          <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12); font-size:0.84em;">
+            <strong style="color:var(--aeris-danger);">⚠️ Over Starting Gold Budget by ${Math.abs(derived.remainingGold).toLocaleString()} GP!</strong> Remove items or lower enhancement tiers before finalizing${isGM ? " (GM can still override)" : ""}.
+          </div>
+        ` : ""}
+
+        <div class="aeris-columns" style="min-height:380px;">
+          <div class="aeris-col aeris-panel" style="flex:1.1;">
+            <div style="display:flex; gap:5px; flex-wrap:wrap;">
+              ${[
+                { id: "all", label: "All" },
+                { id: "weapon", label: "⚔️ Weapons" },
+                { id: "armor", label: "🛡️ Armor" },
+                { id: "magic", label: "✨ Magic Gear" },
+                { id: "supply", label: "🎒 Supplies & Tools" }
+              ].map(c => `
+                <button type="button" class="cc-shop-cat-btn aeris-btn-mini ${this.shopCat === c.id ? "selected" : ""}" data-cat="${c.id}" style="padding:4px 8px; font-size:0.78em; ${this.shopCat === c.id ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:var(--aeris-bg-selected);" : ""}">${c.label}</button>
+              `).join("")}
+            </div>
+            <input type="text" id="cc-shop-search" value="${esc(this.shopSearch)}" placeholder="🔍 Search weapons, armor, Big Six, tools, materials..." style="font-size:0.84em;">
+            <div class="aeris-list">
+              ${filteredCatalog.map(item => {
+                const price = computePlayerCartItemPrice(item);
+                const canAfford = price <= derived.remainingGold + 0.001 || isGM;
+                const sub = item.kind === "weapon"
+                  ? `Dmg ${item.die}${item.isRanged ? " · Ranged" : " · Melee"}`
+                  : (item.kind === "armor" || item.kind === "shield")
+                    ? `AC +${item.acBase * derived.scale}${item.maxDex != null ? ` · Max Dex ${item.maxDex * derived.scale}` : ""}`
+                    : item.kind === "magic"
+                      ? `Magic Gear (${item.slot || "wondrous"})`
+                      : `Adventuring / Crafting Supply`;
+                return `
+                  <div class="aeris-list-row" style="justify-content:space-between; opacity:${canAfford ? "1" : "0.55"};">
+                    <div style="display:flex; align-items:center; gap:7px; min-width:0; flex:1;">
+                      <img src="${item.img || "icons/svg/item-bag.svg"}" width="24" height="24" loading="lazy" />
+                      <div style="min-width:0;">
+                        <div class="aeris-row-title">${esc(item.name)}</div>
+                        <div class="aeris-row-sub">${esc(sub)}</div>
+                      </div>
+                    </div>
+                    <button type="button" class="cc-shop-buy-btn aeris-btn-mini" data-catid="${esc(item.id)}" style="flex-shrink:0; border-color:${canAfford ? "var(--aeris-success)" : "var(--aeris-border)"}; color:${canAfford ? "var(--aeris-success)" : "var(--aeris-text-muted)"};">
+                      + ${price.toLocaleString()} GP
+                    </button>
+                  </div>
+                `;
+              }).join("") || '<div class="aeris-empty-state">No shop items match your filter.</div>'}
+            </div>
+          </div>
+
+          <div class="aeris-col aeris-panel" style="flex:1.1;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:var(--aeris-accent-strong);">🎒 Your Equipped Gear &amp; Cart (${cart.length} items · ${derived.gearSpent.toLocaleString()} GP)</strong>
+              <span class="aeris-price-badge">Est. AC ${derived.previewAc}</span>
+            </div>
+            <div class="aeris-list">
+              ${cart.map((g, idx) => {
+                const cost = computePlayerCartItemPrice(g);
+                const canEnh = g.kind === "weapon" || g.kind === "armor" || g.kind === "shield";
+                const canTier = g.kind === "magic" && !g.priceOverride;
+                const dispName = canEnh && Number(g.enh || 0) > 0
+                  ? `+${g.enh} ${g.name}`
+                  : canTier
+                    ? `${g.name} +${g.tier || 1}`
+                    : g.name;
+                return `
+                  <div class="aeris-list-row" style="justify-content:space-between; gap:6px;">
+                    <div style="display:flex; align-items:center; gap:6px; min-width:0; flex:1;">
+                      <input type="checkbox" class="cc-cart-equip" data-idx="${idx}" ${g.equipped !== false ? "checked" : ""} title="Equipped on creation">
+                      <img src="${g.img || "icons/svg/item-bag.svg"}" width="22" height="22" />
+                      <div style="min-width:0;">
+                        <div class="aeris-row-title" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(dispName)}</div>
+                        <div class="aeris-row-sub">${cost.toLocaleString()} GP${(g.qty || 1) > 1 ? ` (×${g.qty})` : ""}</div>
+                      </div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
+                      ${canEnh ? `
+                        <select class="cc-cart-enh" data-idx="${idx}" style="font-size:0.75em; padding:1px 3px;" title="Magic Enhancement Bonus">
+                          ${[0, 1, 2, 3, 4, 5].map(e => `<option value="${e}" ${Number(g.enh || 0) === e ? "selected" : ""}>${e === 0 ? "Std" : `+${e}`}</option>`).join("")}
+                        </select>
+                      ` : canTier ? `
+                        <select class="cc-cart-tier" data-idx="${idx}" style="font-size:0.75em; padding:1px 3px;" title="Magic Bonus Tier">
+                          ${(String(g.bonusType || "").startsWith("ab_") ? [2, 4, 6] : g.bonusType === "armorAc" ? [1, 2, 4, 6, 8] : [1, 2, 3, 4, 5]).map(t => `<option value="${t}" ${Number(g.tier || 1) === t ? "selected" : ""}>+${t}</option>`).join("")}
+                        </select>
+                      ` : `
+                        <button type="button" class="cc-cart-qty aeris-btn-mini" data-idx="${idx}" data-delta="-1">−</button>
+                        <strong style="min-width:16px; text-align:center; font-size:0.8em;">${g.qty || 1}</strong>
+                        <button type="button" class="cc-cart-qty aeris-btn-mini" data-idx="${idx}" data-delta="1">+</button>
+                      `}
+                      <button type="button" class="cc-cart-del aeris-btn-mini" data-idx="${idx}" style="color:var(--aeris-danger);">✕</button>
+                    </div>
+                  </div>
+                `;
+              }).join("") || '<div class="aeris-empty-state">Your pack is empty! Pick a 1-Click Class Loadout above or buy weapons, armor, and gear on the left.</div>'}
+            </div>
+          </div>
         </div>
       `;
     }
@@ -2573,6 +2964,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (!st.levelPlan.every(l => Boolean(l.classDef))) missing.push("Class for every level (Step 4)");
       if (st.statMethod === "point_buy" && derived.pbRemaining < 0) missing.push("Point Buy budget exceeded (Step 2)");
       if (derived.totalSkillSpent > derived.totalSkillPoints) missing.push("Too many skill ranks spent (Step 5)");
+      if (derived.remainingGold < 0 && !isGM) missing.push("Starting Gold budget exceeded (Step 8)");
 
       bodyHtml = `
         <div class="aeris-section-title">Step 9: Final Review &amp; Character Creation</div>
@@ -2596,13 +2988,15 @@ export class CharacterCreatorApp extends ApplicationV2 {
             </div>
           </div>
 
-          <div class="aeris-card" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; text-align:center;">
-            <div><div class="aeris-field-label">Total HP</div><strong style="font-size:1.2em; color:var(--aeris-success);">${derived.totalHp}</strong></div>
-            <div><div class="aeris-field-label">BAB</div><strong style="font-size:1.2em;">+${derived.bab}</strong></div>
-            <div><div class="aeris-field-label">Gold</div><strong style="font-size:1.2em; color:var(--aeris-accent-strong);">${derived.remainingGold.toLocaleString()} GP</strong></div>
+          <div class="aeris-card" style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; text-align:center;">
+            <div><div class="aeris-field-label">Total HP</div><strong style="font-size:1.15em; color:var(--aeris-success);">${derived.totalHp}</strong></div>
+            <div><div class="aeris-field-label">Est. AC</div><strong style="font-size:1.15em; color:#7ec8e3;">${derived.previewAc}</strong></div>
+            <div><div class="aeris-field-label">BAB</div><strong style="font-size:1.15em;">+${derived.bab}</strong></div>
+            <div><div class="aeris-field-label">Gold Left</div><strong style="font-size:1.15em; color:var(--aeris-accent-strong);">${Math.max(0, derived.remainingGold).toLocaleString()} GP</strong></div>
             <div><div class="aeris-field-label">Fort</div><strong>${derived.fort >= 0 ? `+${derived.fort}` : derived.fort}</strong></div>
             <div><div class="aeris-field-label">Ref</div><strong>${derived.ref >= 0 ? `+${derived.ref}` : derived.ref}</strong></div>
             <div><div class="aeris-field-label">Will</div><strong>${derived.will >= 0 ? `+${derived.will}` : derived.will}</strong></div>
+            <div><div class="aeris-field-label">Gear Items</div><strong>${(st.purchasedGear || []).length}</strong></div>
           </div>
         </div>
 
@@ -3189,9 +3583,70 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     }));
 
-    // ── Step 8 Listeners (Starter Kit) ──
-    root.querySelectorAll(".cc-kit-radio").forEach(rad => rad.addEventListener("change", e => {
-      this.draft.starterKitId = e.target.value;
+    // ── Step 8 Listeners (Live Equipment Outfitter & Starting Shop) ──
+    root.querySelectorAll(".cc-loadout-btn").forEach(btn => btn.addEventListener("click", () => {
+      const derivedCur = this._computeDerivedStats(gmCfg);
+      this.draft.purchasedGear = buildPlayerStarterLoadout(btn.dataset.kit, derivedCur.baseGold);
+      this.render();
+    }));
+    root.querySelector("#cc-shop-clear-btn")?.addEventListener("click", () => {
+      this.draft.purchasedGear = [];
+      this.render();
+    });
+    root.querySelectorAll(".cc-shop-cat-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.shopCat = btn.dataset.cat || "all";
+      this.render();
+    }));
+    root.querySelector("#cc-shop-search")?.addEventListener("input", e => {
+      this.shopSearch = e.target.value;
+      this.render();
+    });
+    root.querySelectorAll(".cc-shop-buy-btn").forEach(btn => btn.addEventListener("click", () => {
+      const catItem = PLAYER_SHOP_CATALOG.find(x => x.id === btn.dataset.catid);
+      if (!catItem) return;
+      this.draft.purchasedGear = this.draft.purchasedGear || [];
+      if (catItem.kind === "supply" || catItem.kind === "consumable") {
+        const existing = this.draft.purchasedGear.find(g => g.id === catItem.id);
+        if (existing) {
+          existing.qty = (existing.qty || 1) + 1;
+          this.render();
+          return;
+        }
+      }
+      this.draft.purchasedGear.push({
+        ...foundry.utils.deepClone(catItem),
+        uid: foundry.utils.randomID(6),
+        equipped: true,
+        qty: 1
+      });
+      this.render();
+    }));
+    root.querySelectorAll(".cc-cart-equip").forEach(cb => cb.addEventListener("change", () => {
+      const g = this.draft.purchasedGear?.[Number(cb.dataset.idx)];
+      if (g) g.equipped = cb.checked;
+      this.render();
+    }));
+    root.querySelectorAll(".cc-cart-enh").forEach(sel => sel.addEventListener("change", () => {
+      const g = this.draft.purchasedGear?.[Number(sel.dataset.idx)];
+      if (g) g.enh = parseInt(sel.value, 10) || 0;
+      this.render();
+    }));
+    root.querySelectorAll(".cc-cart-tier").forEach(sel => sel.addEventListener("change", () => {
+      const g = this.draft.purchasedGear?.[Number(sel.dataset.idx)];
+      if (g) g.tier = parseInt(sel.value, 10) || 1;
+      this.render();
+    }));
+    root.querySelectorAll(".cc-cart-qty").forEach(btn => btn.addEventListener("click", () => {
+      const idx = Number(btn.dataset.idx);
+      const g = this.draft.purchasedGear?.[idx];
+      if (!g) return;
+      const next = (g.qty || 1) + Number(btn.dataset.delta);
+      if (next <= 0) this.draft.purchasedGear.splice(idx, 1);
+      else g.qty = next;
+      this.render();
+    }));
+    root.querySelectorAll(".cc-cart-del").forEach(btn => btn.addEventListener("click", () => {
+      this.draft.purchasedGear.splice(Number(btn.dataset.idx), 1);
       this.render();
     }));
 

@@ -35,8 +35,23 @@ export class AerisFloatingHud {
     });
 
     game.settings.register(MODULE_ID, "hudVisibility_forge", {
-      name: "HUD: Gear Forge Button",
-      hint: "Controls who can see the Gear Forge button on the HUD.",
+      name: "HUD: Standalone Gear Forge Button (Legacy)",
+      hint: "Gear Forge is now folded into the GM Suite drawer and Merchant Shops. Enable here only if you want a separate HUD button.",
+      scope: "world",
+      config: true,
+      type: String,
+      default: "disabled",
+      choices: {
+        disabled: "Folded into GM Suite (Recommended)",
+        gm: "GM Only (Standalone)",
+        all: "Everyone (Standalone)"
+      },
+      onChange: () => AerisFloatingHud.render()
+    });
+
+    game.settings.register(MODULE_ID, "hudVisibility_shops", {
+      name: "HUD: Town Merchant Shops Button",
+      hint: "Controls who can see the Town Merchant & Supply Shops button on the HUD.",
       scope: "world",
       config: true,
       type: String,
@@ -44,7 +59,6 @@ export class AerisFloatingHud {
       choices: {
         all: "Everyone (GM & Players)",
         gm: "GM Only",
-        player: "Players Only",
         disabled: "Disabled"
       },
       onChange: () => AerisFloatingHud.render()
@@ -186,6 +200,20 @@ export class AerisFloatingHud {
     });
 
     this.registerButton({
+      id: "shops",
+      label: "Shops",
+      icon: "fas fa-store",
+      tooltip: "Open Town Merchants & Supply Shops",
+      onClick: () => {
+        if (game.aeris?.openMerchantShops) {
+          game.aeris.openMerchantShops();
+        } else {
+          ui.notifications.warn("Merchant Shops module is not loaded.");
+        }
+      }
+    });
+
+    this.registerButton({
       id: "creator",
       label: "Creator",
       icon: "fas fa-hat-wizard",
@@ -249,12 +277,13 @@ export class AerisFloatingHud {
   }
 
   static shouldShowButton(id) {
-    if ((id === "monsterCreator" || id === "encounterEstimator") && !game.user.isGM) return false;
+    // GM-only tools are grouped cleanly inside the collapsible "GM Suite ▾" drawer
+    if (["monsterCreator", "encounterEstimator", "audit"].includes(id)) return false;
     let mode = "all";
     try {
-      mode = game.settings.get(MODULE_ID, `hudVisibility_${id}`) || "all";
+      mode = game.settings.get(MODULE_ID, `hudVisibility_${id}`) || (id === "forge" ? "disabled" : "all");
     } catch (e) {
-      mode = "all";
+      mode = id === "forge" ? "disabled" : "all";
     }
 
     if (mode === "disabled") return false;
@@ -272,13 +301,13 @@ export class AerisFloatingHud {
     document.getElementById("aeris-floating-hud")?.remove();
 
     const visibleButtons = Array.from(this.buttons.values()).filter(b => this.shouldShowButton(b.id));
-    if (visibleButtons.length === 0) return;
+    if (visibleButtons.length === 0 && !game.user.isGM) return;
 
     const pos = game.settings.get(MODULE_ID, "hudPosition") || { left: null, top: null };
 
-    let positionStyle = `bottom: 72px; left: calc(50% - 150px);`;
+    let positionStyle = `bottom: 72px; left: calc(50% - 175px);`;
     if (typeof pos.left === "number" && typeof pos.top === "number" && !isNaN(pos.left) && !isNaN(pos.top)) {
-      const maxLeft = Math.max(10, window.innerWidth - 250);
+      const maxLeft = Math.max(10, window.innerWidth - 280);
       const maxTop = Math.max(10, window.innerHeight - 50);
       const clampLeft = Math.min(Math.max(10, pos.left), maxLeft);
       const clampTop = Math.min(Math.max(10, pos.top), maxTop);
@@ -291,11 +320,27 @@ export class AerisFloatingHud {
       </button>
     `).join("");
 
+    const gmMenuHtml = game.user.isGM ? `
+      <div class="aeris-gm-drawer-wrap" style="position:relative;">
+        <button type="button" class="aeris-btn aeris-gm-toggle-btn" title="Open GM Suite Tools (Monsters, Fight Sim, Loot Forge, Creator Rules, Audit)" style="border-color:#c89d47; color:#f2cf84;">
+          <i class="fas fa-crown"></i> <span>GM Suite ▾</span>
+        </button>
+        <div class="aeris-gm-popover" style="display:none;">
+          <button type="button" class="aeris-gm-item" data-gm-action="monsters"><i class="fas fa-dragon"></i> Monster Creator</button>
+          <button type="button" class="aeris-gm-item" data-gm-action="fightSim"><i class="fas fa-balance-scale"></i> Fight Sim (Encounter Estimator)</button>
+          <button type="button" class="aeris-gm-item" data-gm-action="lootForge"><i class="fas fa-hammer"></i> Procedural Loot Forge</button>
+          <button type="button" class="aeris-gm-item" data-gm-action="creatorRules"><i class="fas fa-sliders-h"></i> Creator Rules &amp; Content Packs</button>
+          <button type="button" class="aeris-gm-item" data-gm-action="audit"><i class="fas fa-book-skull"></i> Last Knowledge Audit</button>
+        </div>
+      </div>
+    ` : "";
+
     const hudHtml = `
       <div id="aeris-floating-hud" style="${positionStyle}">
         <div class="aeris-hud-handle" title="Drag to reposition (Double-click to reset)"><i class="fas fa-grip-vertical"></i></div>
         <div class="aeris-hud-actions">
           ${buttonsHtml}
+          ${gmMenuHtml}
         </div>
       </div>
     `;
@@ -306,7 +351,7 @@ export class AerisFloatingHud {
   }
 
   static bindEvents(hudEl) {
-    hudEl.querySelectorAll(".aeris-btn").forEach(btn => {
+    hudEl.querySelectorAll(".aeris-btn[data-action]").forEach(btn => {
       btn.addEventListener("click", async (e) => {
         e.preventDefault();
         const actionId = e.currentTarget.dataset.action;
@@ -314,6 +359,38 @@ export class AerisFloatingHud {
         if (buttonDef?.onClick) await buttonDef.onClick();
       });
     });
+
+    const gmToggle = hudEl.querySelector(".aeris-gm-toggle-btn");
+    const gmPop = hudEl.querySelector(".aeris-gm-popover");
+    if (gmToggle && gmPop) {
+      gmToggle.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        gmPop.style.display = gmPop.style.display === "none" ? "flex" : "none";
+      });
+      document.addEventListener("click", (e) => {
+        if (!hudEl.contains(e.target)) gmPop.style.display = "none";
+      });
+      gmPop.querySelectorAll(".aeris-gm-item").forEach(item => {
+        item.addEventListener("click", (e) => {
+          e.preventDefault();
+          gmPop.style.display = "none";
+          const act = e.currentTarget.dataset.gmAction;
+          if (act === "monsters") game.aeris?.openMonsterCreator?.();
+          else if (act === "fightSim") game.aeris?.openEncounterEstimator?.();
+          else if (act === "lootForge") game.aeris?.openForge?.();
+          else if (act === "creatorRules") game.aeris?.openCharacterCreatorSettings?.();
+          else if (act === "audit") {
+            const engine = game.aeris?.MonsterKnowledgeEngine || globalThis.MonsterKnowledgeEngine;
+            if (engine?.lastAuditPayload && engine.MonsterKnowledgeAuditDialog) {
+              new engine.MonsterKnowledgeAuditDialog(engine.lastAuditPayload).render({ force: true });
+            } else {
+              ui.notifications.info("No knowledge checks audited yet this session.");
+            }
+          }
+        });
+      });
+    }
 
     const handle = hudEl.querySelector(".aeris-hud-handle");
     if (!handle) return;
@@ -413,6 +490,39 @@ Hooks.once("init", () => {
       display: flex;
       align-items: center;
       gap: 4px;
+    }
+    #aeris-floating-hud .aeris-gm-popover {
+      position: absolute;
+      bottom: calc(100% + 8px);
+      right: 0;
+      min-width: 230px;
+      background: rgba(18, 21, 28, 0.98);
+      border: 1px solid #c89d47;
+      border-radius: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.78);
+      padding: 5px;
+      flex-direction: column;
+      gap: 4px;
+      z-index: 105;
+    }
+    #aeris-floating-hud .aeris-gm-item {
+      background: #1b202b;
+      border: 1px solid #333c4d;
+      color: #e6ecf7;
+      border-radius: 4px;
+      padding: 6px 10px;
+      font-size: 0.84em;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    #aeris-floating-hud .aeris-gm-item:hover {
+      background: #273044;
+      border-color: #c89d47;
+      color: #f7d996;
     }
     #aeris-floating-hud .aeris-btn {
       background: #232936;

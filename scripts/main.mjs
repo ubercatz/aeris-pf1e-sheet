@@ -24,6 +24,17 @@ import {
   evaluateEncounter
 } from "./encounter-estimator.mjs";
 import {
+  LevelUpWizardApp,
+  openLevelUpWizard,
+  injectLevelUpButton
+} from "./level-up-wizard.mjs";
+import {
+  MerchantShopApp,
+  openMerchantShops,
+  registerMerchantShopSettings,
+  initMerchantShopSocket
+} from "./merchant-shop.mjs";
+import {
   ensureArtisanToolsCompendium,
   checkCraftingStationProximity,
   tagSelectedPlaceableAsStation,
@@ -212,6 +223,8 @@ function apply10xConfig({ resetActors = false } = {}) {
 
 Hooks.once("init", () => {
   if (game.system?.id !== "pf1") return;
+
+  registerMerchantShopSettings();
 
   game.settings.register(MODULE_ID, "workshopGmConfig", {
     name: "Workshop GM Configuration",
@@ -547,14 +560,17 @@ Hooks.on("renderItemSheetPF", _injectItemSheet10xControls);
 Hooks.on("renderActorSheet", (app, html) => {
   injectActorSheetCraftButtons(app, html);
   injectMonsterCreatorEditButton(app, html);
+  injectLevelUpButton(app, html);
 });
 Hooks.on("renderActorSheetV2", (app, html) => {
   injectActorSheetCraftButtons(app, html);
   injectMonsterCreatorEditButton(app, html);
+  injectLevelUpButton(app, html);
 });
 Hooks.on("renderActorSheetPF", (app, html) => {
   injectActorSheetCraftButtons(app, html);
   injectMonsterCreatorEditButton(app, html);
+  injectLevelUpButton(app, html);
 });
 
 // ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
@@ -589,8 +605,13 @@ Hooks.once("ready", () => {
   game.aeris.EncounterEstimatorApp = EncounterEstimatorApp;
   game.aeris.openEncounterEstimator = (opts) => openEncounterEstimator(opts);
   game.aeris.evaluateEncounter = evaluateEncounter;
+  game.aeris.LevelUpWizardApp = LevelUpWizardApp;
+  game.aeris.openLevelUpWizard = (actor) => openLevelUpWizard(actor);
+  game.aeris.MerchantShopApp = MerchantShopApp;
+  game.aeris.openMerchantShops = (opts) => openMerchantShops(opts);
 
   initCharacterCreatorSocket();
+  initMerchantShopSocket();
 
   AerisFloatingHud.init();
   game.aeris.hud = AerisFloatingHud;
