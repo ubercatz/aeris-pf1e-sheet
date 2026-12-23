@@ -426,7 +426,7 @@ async function _buildCleanPf1eActorPayload(draft, partyBench = null) {
       embeddedItems.push({
         name: displayName,
         type: "weapon",
-        img: g.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+        img: g.img || "icons/svg/sword.svg",
         system: {
           equipped,
           proficient: true,
@@ -436,7 +436,7 @@ async function _buildCleanPf1eActorPayload(draft, partyBench = null) {
           actions: [{
             _id: actId,
             name: "Attack",
-            img: g.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+            img: g.img || "icons/svg/sword.svg",
             activation: { type: "attack", cost: 1 },
             actionType: g.isRanged ? "rwak" : "mwak",
             damage: { parts: dmgParts },
@@ -489,7 +489,7 @@ async function _buildCleanPf1eActorPayload(draft, partyBench = null) {
       embeddedItems.push({
         name: `${g.name}${labelSuffix}`,
         type: "equipment",
-        img: g.img || "icons/equipment/finger/ring-band-engraved-gold.webp",
+        img: g.img || "icons/svg/aura.svg",
         system: {
           subType: "wondrous",
           slot: g.slot || "slotless",
@@ -504,7 +504,7 @@ async function _buildCleanPf1eActorPayload(draft, partyBench = null) {
       embeddedItems.push({
         name: g.name,
         type: "consumable",
-        img: g.img || "icons/consumables/potions/potion-bottle-corked-red.webp",
+        img: g.img || "icons/svg/acid.svg",
         system: {
           subType: "potion",
           quantity: Math.max(1, Number(g.qty || 1)),

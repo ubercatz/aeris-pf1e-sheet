@@ -614,8 +614,8 @@ const CORE_SKILLS = [
 const PLAYER_SHOP_SUPPLIES = [
   { id: "sup_backpack", kind: "supply", type: "container", name: "Backpack", basePrice: 2, weight: 2, img: "icons/containers/bags/pack-leather-brown.webp" },
   { id: "sup_bedroll", kind: "supply", type: "loot", name: "Bedroll", basePrice: 0.1, weight: 5, img: "icons/sundries/survival/bedroll-brown.webp" },
-  { id: "sup_rations", kind: "supply", type: "consumable", name: "Trail Rations (1 day)", basePrice: 0.5, weight: 1, img: "icons/consumables/food/bread-loaf-brown.webp" },
-  { id: "sup_waterskin", kind: "supply", type: "loot", name: "Waterskin", basePrice: 1, weight: 4, img: "icons/containers/misc/waterskin-leather-brown.webp" },
+  { id: "sup_rations", kind: "supply", type: "consumable", name: "Trail Rations (1 day)", basePrice: 0.5, weight: 1, img: "icons/svg/item-bag.svg" },
+  { id: "sup_waterskin", kind: "supply", type: "loot", name: "Waterskin", basePrice: 1, weight: 4, img: "icons/svg/barrel.svg" },
   { id: "sup_rope", kind: "supply", type: "loot", name: "Hempen Rope (50 ft)", basePrice: 1, weight: 10, img: "icons/sundries/survival/rope-coiled-brown.webp" },
   { id: "sup_torch", kind: "supply", type: "loot", name: "Torch", basePrice: 0.1, weight: 1, img: "icons/sundries/lights/torch-brown-lit.webp" },
   { id: "sup_arrows", kind: "supply", type: "loot", name: "Arrows (20)", basePrice: 1, weight: 3, img: "icons/weapons/ammunition/arrows-bodkin-yellow-red.webp" },
@@ -625,12 +625,12 @@ const PLAYER_SHOP_SUPPLIES = [
   { id: "sup_spellbook", kind: "supply", type: "loot", name: "Spellbook (Blank)", basePrice: 15, weight: 3, img: "icons/sundries/books/book-embossed-gold-purple.webp" },
   { id: "sup_spell_pouch", kind: "supply", type: "loot", name: "Spell Component Pouch", basePrice: 5, weight: 2, img: "icons/containers/bags/pouch-leather-purple.webp" },
   { id: "sup_holy_symbol", kind: "supply", type: "loot", name: "Silver Holy Symbol", basePrice: 25, weight: 1, img: "icons/equipment/neck/amulet-carved-stone-cross.webp" },
-  { id: "sup_potion_clw", kind: "consumable", type: "consumable", name: "Potion of Cure Light Wounds", priceOverride: 50, weight: 0.5, img: "icons/consumables/potions/potion-bottle-corked-red.webp" },
+  { id: "sup_potion_clw", kind: "consumable", type: "consumable", name: "Potion of Cure Light Wounds", priceOverride: 50, weight: 0.5, img: "icons/svg/acid.svg" },
   { id: "sup_alch_fire", kind: "consumable", type: "consumable", name: "Alchemist's Fire", priceOverride: 20, weight: 1, img: "icons/consumables/potions/potion-flask-corked-orange.webp" },
   { id: "sup_smith_tools", kind: "supply", type: "loot", name: "Blacksmith's Hammer & Tongs", basePrice: 15, weight: 6, img: "icons/tools/smithing/hammer-sledge-steel-grey.webp" },
   { id: "sup_alch_lab", kind: "supply", type: "loot", name: "Alchemist's Portable Kit", basePrice: 40, weight: 5, img: "icons/tools/laboratory/alembic-glass-green.webp" },
   { id: "sup_steel_ingot", kind: "supply", type: "loot", name: "Steel Ingot", basePrice: 5, weight: 2, img: "icons/commodities/metal/ingot-iron.webp" },
-  { id: "sup_timber", kind: "supply", type: "loot", name: "Crafting Timber", basePrice: 3, weight: 3, img: "icons/commodities/materials/wood-log.webp" },
+  { id: "sup_timber", kind: "supply", type: "loot", name: "Crafting Timber", basePrice: 3, weight: 3, img: "icons/svg/oak.svg" },
   { id: "sup_leather", kind: "supply", type: "loot", name: "Treated Leather", basePrice: 4, weight: 1.5, img: "icons/commodities/leather/leather-brown.webp" },
   { id: "sup_arcane_res", kind: "supply", type: "loot", name: "Arcane Residue", basePrice: 5, weight: 0.1, img: "icons/commodities/materials/powder-purple.webp" }
 ];
@@ -782,8 +782,8 @@ const STARTER_KITS = [
     items: [
       { name: "Backpack", type: "container", img: "icons/containers/bags/pack-leather-brown.webp", price: 2, weight: 2 },
       { name: "Bedroll", type: "loot", img: "icons/sundries/survival/bedroll-brown.webp", price: 0.1, weight: 5 },
-      { name: "Trail Rations (5 days)", type: "consumable", img: "icons/consumables/food/bread-loaf-brown.webp", price: 2.5, weight: 5, qty: 5 },
-      { name: "Waterskin", type: "loot", img: "icons/containers/misc/waterskin-leather-brown.webp", price: 1, weight: 4 },
+      { name: "Trail Rations (5 days)", type: "consumable", img: "icons/svg/item-bag.svg", price: 2.5, weight: 5, qty: 5 },
+      { name: "Waterskin", type: "loot", img: "icons/svg/barrel.svg", price: 1, weight: 4 },
       { name: "Hempen Rope (50 ft)", type: "loot", img: "icons/sundries/survival/rope-coiled-brown.webp", price: 1, weight: 10 },
       { name: "Torch", type: "loot", img: "icons/sundries/lights/torch-brown-lit.webp", price: 0.1, weight: 1, qty: 5 }
     ]
@@ -795,7 +795,7 @@ const STARTER_KITS = [
     items: [
       { name: "Backpack", type: "container", img: "icons/containers/bags/pack-leather-brown.webp", price: 2, weight: 2 },
       { name: "Steel Ingot", type: "loot", img: "icons/commodities/metal/ingot-iron.webp", price: 5, weight: 2, qty: 4 },
-      { name: "Crafting Timber", type: "loot", img: "icons/commodities/materials/wood-log.webp", price: 3, weight: 3, qty: 3 },
+      { name: "Crafting Timber", type: "loot", img: "icons/svg/oak.svg", price: 3, weight: 3, qty: 3 },
       { name: "Treated Leather", type: "loot", img: "icons/commodities/leather/leather-brown.webp", price: 4, weight: 1.5, qty: 3 }
     ]
   },
@@ -1253,25 +1253,41 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         if (doc) {
           const obj = doc.toObject();
           delete obj._id;
-          // Apply Human / Half-Elf / Half-Orc flexible +2 (+20 in D200 via main.mjs change scaler)
-          if (payload.race.hasFlexPlus2 && payload.race.flexAbility) {
-            obj.system = obj.system || {};
-            const existingChanges = getChangesList(obj.system.changes);
-            const alreadyHas = existingChanges.some(c => String(c?.target || c?.subTarget || "").toLowerCase() === payload.race.flexAbility);
-            if (!alreadyHas) {
-              const flexChange = {
-                _id: foundry.utils.randomID(8),
-                formula: "2",
-                target: payload.race.flexAbility,
-                type: "racial"
-              };
-              if (Array.isArray(obj.system.changes)) obj.system.changes.push(flexChange);
-              else obj.system.changes = [...existingChanges, flexChange];
+          // Scale fixed racial ability modifiers & apply Human / Half-Elf / Half-Orc flexible +2 (+20 in D200) directly
+          obj.system = obj.system || {};
+          const existingChanges = getChangesList(obj.system.changes).map(c => foundry.utils.deepClone(c));
+          if (isD200) {
+            for (const ch of existingChanges) {
+              if (!ch) continue;
+              const tgt = String(ch.target || ch.subTarget || "").toLowerCase();
+              if (/carrymult|weight|speed|critmult|size/.test(tgt)) continue;
+              const rawF = String(ch.formula ?? "").trim();
+              if (/^[+-]?\d+$/.test(rawF)) {
+                const n = Number(rawF);
+                if (n !== 0 && Math.abs(n) < 10) ch.formula = String(n * 10);
+              }
             }
           }
-          if (!isD200) {
-            obj.flags = { ...(obj.flags || {}), [MODULE_ID]: { ...(obj.flags?.[MODULE_ID] || {}), disable10x: true } };
+          if (payload.race.hasFlexPlus2 && payload.race.flexAbility) {
+            const alreadyHas = existingChanges.some(c => String(c?.target || c?.subTarget || "").toLowerCase() === payload.race.flexAbility);
+            if (!alreadyHas) {
+              existingChanges.push({
+                _id: foundry.utils.randomID(8),
+                formula: isD200 ? "20" : "2",
+                operator: "add",
+                target: payload.race.flexAbility,
+                type: "racial"
+              });
+            }
           }
+          obj.system.changes = existingChanges;
+          obj.flags = {
+            ...(obj.flags || {}),
+            [MODULE_ID]: {
+              ...(obj.flags?.[MODULE_ID] || {}),
+              ...(isD200 ? { is10xScaled: true } : { disable10x: true })
+            }
+          };
           embeddedToCreate.push(obj);
         }
       } catch (e) {
@@ -1284,7 +1300,8 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         if (modVal !== 0) {
           changes.push({
             _id: foundry.utils.randomID(8),
-            formula: `${modVal}`,
+            formula: `${isD200 ? modVal * 10 : modVal}`,
+            operator: "add",
             target: ab.key,
             type: "racial"
           });
@@ -1301,7 +1318,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
             value: `<p>${payload.race.traits || "Custom heritage created via Character Creator."}</p><p><strong>Base Speed:</strong> ${payload.race.speed || 30} ft · <strong>Languages:</strong> ${payload.race.languages || "Common"}</p>`
           }
         },
-        ...(!isD200 ? { flags: { [MODULE_ID]: { disable10x: true } } } : {})
+        flags: { [MODULE_ID]: isD200 ? { is10xScaled: true } : { disable10x: true } }
       });
     }
   }
@@ -1625,7 +1642,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         embeddedToCreate.push({
           name: displayName,
           type: "weapon",
-          img: g.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+          img: g.img || "icons/svg/sword.svg",
           system: {
             quantity: qty,
             equipped,
@@ -1636,7 +1653,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
             actions: [{
               _id: actId,
               name: "Attack",
-              img: g.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+              img: g.img || "icons/svg/sword.svg",
               activation: { type: "attack", cost: 1 },
               actionType: g.isRanged ? "rwak" : "mwak",
               damage: { parts: [{ formula: g.die || "1d8", types: ["slashing"] }] },
@@ -1675,20 +1692,21 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
         });
       } else if (g.kind === "magic") {
         const t = Math.max(1, Number(g.tier || 1));
+        const tVal = isD200 ? t * 10 : t;
         const changes = [];
         let suffix = ` +${t}`;
-        if (g.bonusType === "saveRes") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "allSavingThrows", type: "resist" });
-        else if (g.bonusType === "deflect") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "ac", type: "deflection" });
-        else if (g.bonusType === "natAc") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "nac", type: "enh" });
-        else if (g.bonusType === "armorAc") changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: "aac", type: "base" });
+        if (g.bonusType === "saveRes") changes.push({ _id: foundry.utils.randomID(8), formula: `${tVal}`, operator: "add", target: "allSavingThrows", type: "resist" });
+        else if (g.bonusType === "deflect") changes.push({ _id: foundry.utils.randomID(8), formula: `${tVal}`, operator: "add", target: "ac", type: "deflection" });
+        else if (g.bonusType === "natAc") changes.push({ _id: foundry.utils.randomID(8), formula: `${tVal}`, operator: "add", target: "nac", type: "enh" });
+        else if (g.bonusType === "armorAc") changes.push({ _id: foundry.utils.randomID(8), formula: `${tVal}`, operator: "add", target: "aac", type: "base" });
         else if (String(g.bonusType || "").startsWith("ab_")) {
           const abKey = g.bonusType.slice(3);
-          changes.push({ _id: foundry.utils.randomID(8), formula: `${t}`, target: abKey, type: "enh" });
+          changes.push({ _id: foundry.utils.randomID(8), formula: `${tVal}`, operator: "add", target: abKey, type: "enh" });
         } else suffix = "";
         embeddedToCreate.push({
           name: `${g.name}${suffix}`,
           type: "equipment",
-          img: g.img || "icons/equipment/finger/ring-band-engraved-gold.webp",
+          img: g.img || "icons/svg/aura.svg",
           system: {
             subType: "wondrous",
             slot: g.slot || "slotless",
@@ -1698,7 +1716,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
             identified: true,
             changes
           },
-          flags: foundry.utils.deepClone(itemFlags)
+          flags: isD200 ? { [MODULE_ID]: { is10xScaled: true } } : foundry.utils.deepClone(itemFlags)
         });
       } else {
         embeddedToCreate.push({

@@ -312,21 +312,21 @@ export class MonsterHarvestApp extends ApplicationV2 {
 
       <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
         <label class="aeris-field-label">Choose Field Harvesting Method (Time vs. Risk vs. Drop Odds)</label>
-        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;">
-          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="targeted" style="padding:8px; text-align:left; ${data.mode === "targeted" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <strong>🗡️ Careful Extract</strong><br/>
-            <span style="font-size:0.8em; color:#f39c12; font-weight:700;">⏱ ${formatDurationMinutes(times.targeted)} (Slow!)</span><br/>
-            <span style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc - 20} (-20) · 1 reagent, +20% odds &amp; higher qty</span>
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="targeted" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "targeted" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
+            <div style="font-weight:700; font-size:0.95em;">🗡️ Careful Extract</div>
+            <div style="font-size:0.82em; color:#f39c12; font-weight:700;">⏱ ${formatDurationMinutes(times.targeted)} (Slow!)</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc - 20} (-20) · 1 reagent, +20% odds &amp; higher qty</div>
           </button>
-          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="full" style="padding:8px; text-align:left; ${data.mode === "full" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <strong>⚒️ Full Field Dress</strong><br/>
-            <span style="font-size:0.8em; color:#5dade2; font-weight:700;">⏱ ${formatDurationMinutes(times.full)}</span><br/>
-            <span style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc} · Rolls chance for ALL reagents</span>
+          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="full" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "full" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
+            <div style="font-weight:700; font-size:0.95em;">⚒️ Full Field Dress</div>
+            <div style="font-size:0.82em; color:#5dade2; font-weight:700;">⏱ ${formatDurationMinutes(times.full)}</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc} · Rolls chance for ALL reagents</div>
           </button>
-          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="rushed" style="padding:8px; text-align:left; ${data.mode === "rushed" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <strong>⚡ Rushed Grab</strong><br/>
-            <span style="font-size:0.8em; color:#58d68d; font-weight:700;">⏱ ${formatDurationMinutes(times.rushed)} (Fast!)</span><br/>
-            <span style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc + 40} (+40) · -25% odds, reduced qty</span>
+          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="rushed" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "rushed" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
+            <div style="font-weight:700; font-size:0.95em;">⚡ Rushed Grab</div>
+            <div style="font-size:0.82em; color:#58d68d; font-weight:700;">⏱ ${formatDurationMinutes(times.rushed)} (Fast!)</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc + 40} (+40) · -25% odds, reduced qty</div>
           </button>
         </div>
       </div>
@@ -808,40 +808,56 @@ export function injectCombatQuickHarvestModifier(app, html) {
   })();
   const rawPen = Number(cfg.combatQuickHarvestAttackPenalty ?? -20);
   const effPen = is10x ? rawPen : Math.round(rawPen / 10);
+  const tokenKey = `${actor.id}`;
+  const existingPending = _pendingCombatQuickHarvestByActor.get(tokenKey);
+  const isAlreadyActive = Boolean(existingPending && (Date.now() - existingPending.ts) < 60000);
+  if (isAlreadyActive) existingPending.ts = Date.now();
 
   const box = document.createElement("div");
   box.className = "form-group aeris-quick-harvest-mod";
-  box.style.cssText = "margin:4px 0; padding:5px 8px; border-radius:5px; background:rgba(230,126,34,0.12); border:1px solid rgba(230,126,34,0.45);";
+  box.style.cssText = isAlreadyActive
+    ? "margin:4px 0; padding:6px 8px; border-radius:5px; background:rgba(46,204,113,0.14); border:1px solid rgba(46,204,113,0.65);"
+    : "margin:4px 0; padding:6px 8px; border-radius:5px; background:rgba(230,126,34,0.12); border:1px solid rgba(230,126,34,0.45);";
   box.innerHTML = `
     <label class="checkbox" style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:0.9em; width:100%;">
-      <input type="checkbox" class="aeris-quick-harvest-cb" />
+      <input type="checkbox" class="aeris-quick-harvest-cb" ${isAlreadyActive ? "checked" : ""} />
       <span><strong>🗡️ Quick Harvest / Carve Flesh</strong> <span style="opacity:0.85;">(${effPen} Atk · ~${cfg.combatQuickHarvestBaseChancePct ?? 20}% chance on hit to carve a monster reagent)</span></span>
     </label>
   `;
 
   const cb = box.querySelector(".aeris-quick-harvest-cb");
   const atkInput = root.querySelector('input[name="attack-bonus"], input[name="attackBonus"], input[name="bonus"]');
-  let appliedPenaltyStr = "";
+  const penToken = effPen !== 0 ? `${effPen}[Quick Harvest]` : "";
+  const penPlain = effPen !== 0 ? `${effPen}` : "";
 
   cb.addEventListener("change", () => {
-    const tokenKey = `${actor.id}`;
     if (cb.checked) {
       _pendingCombatQuickHarvestByActor.set(tokenKey, {
         ts: Date.now(),
         actorId: actor.id,
-        penalty: effPen
+        penalty: effPen,
+        penaltyStr: penToken || penPlain
       });
+      box.style.background = "rgba(46,204,113,0.14)";
+      box.style.borderColor = "rgba(46,204,113,0.65)";
       if (atkInput && effPen !== 0) {
         const cur = String(atkInput.value || "").trim();
-        appliedPenaltyStr = `${effPen}`;
-        atkInput.value = cur ? `${cur} ${effPen}` : `${effPen}`;
-        atkInput.dispatchEvent(new Event("change", { bubbles: true }));
+        if (!cur.includes(penToken) && !cur.endsWith(penPlain)) {
+          atkInput.value = cur ? `${cur} + ${penToken}` : penToken;
+          atkInput.dispatchEvent(new Event("change", { bubbles: true }));
+        }
       }
     } else {
       _pendingCombatQuickHarvestByActor.delete(tokenKey);
-      if (atkInput && appliedPenaltyStr) {
-        atkInput.value = String(atkInput.value || "").replace(new RegExp(`\\s*${appliedPenaltyStr.replace("-", "\\-")}$`), "").trim();
-        appliedPenaltyStr = "";
+      box.style.background = "rgba(230,126,34,0.12)";
+      box.style.borderColor = "rgba(230,126,34,0.45)";
+      if (atkInput && effPen !== 0) {
+        const escPen = penPlain.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const cleaned = String(atkInput.value || "")
+          .replace(new RegExp(`(?:\\s*\\+\\s*)?${escPen}\\[Quick Harvest\\]`, "g"), "")
+          .replace(new RegExp(`\\s*${escPen}$`), "")
+          .trim();
+        atkInput.value = cleaned;
         atkInput.dispatchEvent(new Event("change", { bubbles: true }));
       }
     }

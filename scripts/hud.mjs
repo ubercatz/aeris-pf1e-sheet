@@ -499,7 +499,7 @@ Hooks.once("init", () => {
       border: 1px solid #4a5568;
       border-radius: 6px;
       box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65);
-      z-index: 100;
+      z-index: 500;
       display: flex;
       align-items: center;
       padding: 3px 6px;
@@ -540,7 +540,7 @@ Hooks.once("init", () => {
       padding: 5px;
       flex-direction: column;
       gap: 4px;
-      z-index: 105;
+      z-index: 510;
     }
     #aeris-floating-hud .aeris-gm-item {
       background: #1b202b;

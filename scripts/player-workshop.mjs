@@ -1724,9 +1724,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     this.combinedItems = combinedItems;
 
     const allowedWondrousCats = getRelevantWondrousCategoryIdsForActor(this.actor, disciplines, spellcraftSkill?.rank || 0);
-    const enforceWondrousFilter = gmConfig.gateWorkshopTabsBySkill !== false && !game.user.isGM && allowedWondrousCats.size > 0;
+    const enforceWondrousFilter = gmConfig.gateWorkshopTabsBySkill !== false && !game.user.isGM;
     const visibleWondrousCategories = enforceWondrousFilter
-      ? WONDROUS_MEANINGFUL_CATEGORIES.filter(c => c.id === "all" || allowedWondrousCats.has(c.id))
+      ? WONDROUS_MEANINGFUL_CATEGORIES.filter(c => (c.id === "all" && allowedWondrousCats.size > 0) || allowedWondrousCats.has(c.id))
       : WONDROUS_MEANINGFUL_CATEGORIES;
     if (enforceWondrousFilter && this.wondrousCategory !== "all" && !allowedWondrousCats.has(this.wondrousCategory)) {
       this.wondrousCategory = "all";
@@ -2179,9 +2179,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }, {
       pageSize: 80,
       countEl,
-      emptyHtml: this.wondrousOnlyCraftable
-        ? `<div class="aeris-empty-state">No Wondrous/Arcane items match your current inventory materials.</div>`
-        : `<div class="aeris-empty-state">No matching Wondrous Items, Rings, Potions, or Scrolls found. Configure Wondrous compendiums in ⚙️ GM Control Center.</div>`
+      emptyHtml: (this._allowedWondrousCats && this._allowedWondrousCats.size === 0)
+        ? `<div class="aeris-empty-state">No Wondrous specialties unlocked yet — train a matching Craft skill (Jewelry, Leather, Clothing, Alchemy, Calligraphy, Weapons/Armor, or Woodcraft) or gain Craft Wondrous Item / 50+ Spellcraft ranks.</div>`
+        : this.wondrousOnlyCraftable
+          ? `<div class="aeris-empty-state">No Wondrous/Arcane items match your current inventory materials.</div>`
+          : `<div class="aeris-empty-state">No matching Wondrous Items, Rings, Potions, or Scrolls found. Configure Wondrous compendiums in ⚙️ GM Control Center.</div>`
     });
   }
 
@@ -6436,7 +6438,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <div><strong>ACP:</strong> ${itemData.system.armor.acp}</div>
             ` : isWeapon && firstAction ? `
               <div><strong>Damage:</strong> ${firstAction.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
-              <div><strong>Crit:</strong> ${firstAction.critRange}–200 / ×${firstAction.critMult}</div>
+              <div><strong>Crit:</strong> ${firstAction.ability?.critRange ?? firstAction.critRange ?? 191}–200 / ×${firstAction.ability?.critMult ?? firstAction.critMult ?? 2}</div>
             ` : ""}
           </div>
 

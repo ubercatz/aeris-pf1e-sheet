@@ -246,7 +246,7 @@ export const ALL_MAGICAL_CATALYSTS = [
   { name: "Umbral Onyx", price: 500, weight: 0.1, img: "icons/commodities/gems/gem-faceted-cushion-black.webp" },
   { name: "Eelskin Oil", price: 500, weight: 0.5, img: "icons/consumables/potions/bottle-flask-shimmering-blue.webp" },
   { name: "Liquid Mica", price: 500, weight: 0.5, img: "icons/consumables/potions/vial-cork-silver.webp" },
-  { name: "Ironwood Core", price: 500, weight: 2.0, img: "icons/commodities/materials/wood-log.webp" },
+  { name: "Ironwood Core", price: 500, weight: 2.0, img: "icons/svg/oak.svg" },
   { name: "Guardian Beryl", price: 500, weight: 0.1, img: "icons/commodities/gems/gem-rough-emerald-green.webp" },
   { name: "Adamantine Plate Fragment", price: 1500, weight: 2.0, img: "icons/commodities/metal/scrap-iron.webp" },
   { name: "Citadel Tourmaline", price: 1500, weight: 0.2, img: "icons/commodities/gems/gem-faceted-radiant-teal.webp" },

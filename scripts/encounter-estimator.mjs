@@ -283,7 +283,7 @@ export function buildSimulatedPartyProfiles({ partySize = 4, avgLevel = 4, optTi
   const lvl = Math.max(1, Math.min(20, Number(avgLevel || 4)));
   const optOffset = optTier === "low" ? -1 : optTier === "optimized" ? 1.5 : optTier === "mythic" ? 3 : 0;
   const roles = [
-    { name: "Frontline Fighter", acOff: 2, hpMult: 10, atkOff: 2, dprMult: 1.25, fOff: 2, rOff: 0, wOff: -1, img: "icons/weapons/swords/sword-broad-steel-grey.webp" },
+    { name: "Frontline Fighter", acOff: 2, hpMult: 10, atkOff: 2, dprMult: 1.25, fOff: 2, rOff: 0, wOff: -1, img: "icons/svg/sword.svg" },
     { name: "Arcane Caster",     acOff: -2, hpMult: 6, atkOff: -2, dprMult: 1.15, fOff: -1, rOff: 0, wOff: 2, img: "icons/magic/symbols/runes-star-blue.webp" },
     { name: "Divine Support",    acOff: 1, hpMult: 8, atkOff: 0, dprMult: 0.85, fOff: 1, rOff: -1, wOff: 2, img: "icons/magic/holy/chalice-glowing-gold.webp" },
     { name: "Skirmisher Rogue",  acOff: 0, hpMult: 8, atkOff: 1, dprMult: 1.15, fOff: -1, rOff: 2, wOff: 0, img: "icons/weapons/daggers/dagger-straight-steel.webp" }

@@ -236,7 +236,7 @@ export const NATURAL_ATTACK_PRESETS = [
   { id: "hoof",     name: "Hoof",      medDie: "1d4", count: 2, primary: false, dmgType: "B",     strMult: 0.5, img: "icons/creatures/abilities/paw-print-tan.webp" },
   { id: "tentacle", name: "Tentacle",  medDie: "1d4", count: 2, primary: false, dmgType: "B",     strMult: 0.5, img: "icons/creatures/tentacles/tentacles-suctioncups-pink.webp" },
   { id: "pincer",   name: "Pincer",    medDie: "1d6", count: 2, primary: false, dmgType: "B",     strMult: 0.5, img: "icons/creatures/claws/pincer-crab-red.webp" },
-  { id: "sword",    name: "Manufactured Weapon", medDie: "1d8", count: 1, primary: true, dmgType: "S", strMult: 1.0, isWeapon: true, img: "icons/weapons/swords/sword-broad-steel-grey.webp" },
+  { id: "sword",    name: "Manufactured Weapon", medDie: "1d8", count: 1, primary: true, dmgType: "S", strMult: 1.0, isWeapon: true, img: "icons/svg/sword.svg" },
   { id: "bow",      name: "Ranged Attack / Bow", medDie: "1d8", count: 1, primary: true, dmgType: "P", strMult: 0, isRanged: true, isWeapon: true, img: "icons/weapons/bows/shortbow-recurve-brown.webp" },
   { id: "touch",    name: "Incorporeal / Energy Touch", medDie: "1d6", count: 1, primary: true, dmgType: "Negative", strMult: 0, isTouch: true, img: "icons/magic/death/hand-withered-gray.webp" }
 ];
@@ -873,7 +873,7 @@ export const WEAPON_ENCHANT_QUALITIES = [
 
 export const MAGIC_GEAR_PRESETS = [
   // Weapons
-  { id: "wpn_longsword",  kind: "weapon", name: "Longsword",        die: "1d8",  basePrice: 15,   enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/weapons/swords/sword-broad-steel-grey.webp" },
+  { id: "wpn_longsword",  kind: "weapon", name: "Longsword",        die: "1d8",  basePrice: 15,   enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/svg/sword.svg" },
   { id: "wpn_greatsword", kind: "weapon", name: "Greatsword",       die: "2d6",  basePrice: 50,   enh: 0, qualities: [], isRanged: false, strMult: 1.5, img: "icons/weapons/swords/greatsword-crossguard-steel.webp" },
   { id: "wpn_greataxe",   kind: "weapon", name: "Greataxe",         die: "1d12", basePrice: 20,   enh: 0, qualities: [], isRanged: false, strMult: 1.5, img: "icons/weapons/axes/axe-battle-curved-steel.webp" },
   { id: "wpn_rapier",     kind: "weapon", name: "Rapier",           die: "1d6",  basePrice: 20,   enh: 0, qualities: [], isRanged: false, strMult: 1.0, img: "icons/weapons/swords/sword-guard-flanged-purple.webp" },
@@ -890,8 +890,8 @@ export const MAGIC_GEAR_PRESETS = [
   { id: "shd_buckler",    kind: "shield", name: "Buckler",          acBase: 1,   basePrice: 5,    enh: 0, acp: -1, img: "icons/equipment/shield/buckler-wooden-boss-brown.webp" },
   { id: "shd_heavy",      kind: "shield", name: "Heavy Steel Shield",acBase: 2,  basePrice: 20,   enh: 0, acp: -2, img: "icons/equipment/shield/heater-steel-worn.webp" },
   // Big Six & Iconic Wondrous / Magic Gear
-  { id: "mag_cloak_res",  kind: "magic",  name: "Cloak of Resistance",    slot: "shoulders", bonusType: "saveRes",   tier: 1, img: "icons/equipment/back/cloak-layered-red-gold.webp" },
-  { id: "mag_ring_prot",  kind: "magic",  name: "Ring of Protection",     slot: "ring",      bonusType: "deflect",   tier: 1, img: "icons/equipment/finger/ring-band-engraved-gold.webp" },
+  { id: "mag_cloak_res",  kind: "magic",  name: "Cloak of Resistance",    slot: "shoulders", bonusType: "saveRes",   tier: 1, img: "icons/svg/wing.svg" },
+  { id: "mag_ring_prot",  kind: "magic",  name: "Ring of Protection",     slot: "ring",      bonusType: "deflect",   tier: 1, img: "icons/svg/aura.svg" },
   { id: "mag_amulet_nac", kind: "magic",  name: "Amulet of Natural Armor",slot: "neck",      bonusType: "natAc",     tier: 1, img: "icons/equipment/neck/amulet-gem-green-gold.webp" },
   { id: "mag_belt_str",   kind: "magic",  name: "Belt of Giant Strength", slot: "belt",      bonusType: "ab_str",    tier: 2, img: "icons/equipment/waist/belt-buckle-gold-red.webp" },
   { id: "mag_belt_dex",   kind: "magic",  name: "Belt of Incredible Dex", slot: "belt",      bonusType: "ab_dex",    tier: 2, img: "icons/equipment/waist/belt-leather-brown.webp" },
@@ -902,7 +902,7 @@ export const MAGIC_GEAR_PRESETS = [
   { id: "mag_bracers_ac", kind: "magic",  name: "Bracers of Armor",       slot: "wrists",    bonusType: "armorAc",   tier: 2, img: "icons/equipment/wrist/bracer-engraved-gold.webp" },
   { id: "mag_boots_spd",  kind: "magic",  name: "Boots of Speed (Haste)", slot: "feet",      bonusType: "haste",     tier: 1, priceOverride: 12000, img: "icons/equipment/feet/boots-winged-gold.webp" },
   { id: "mag_cloak_disp", kind: "magic",  name: "Cloak of Displacement (20%)", slot: "shoulders", bonusType: "miss20", tier: 1, priceOverride: 24000, img: "icons/equipment/back/cloak-hooded-purple.webp" },
-  { id: "mag_potion_heal",kind: "consumable", name: "Potion of Cure Moderate Wounds", priceOverride: 300, qty: 2, img: "icons/consumables/potions/potion-bottle-corked-red.webp" }
+  { id: "mag_potion_heal",kind: "consumable", name: "Potion of Cure Moderate Wounds", priceOverride: 300, qty: 2, img: "icons/svg/acid.svg" }
 ];
 
 export function computeGearItemPriceGp(item) {

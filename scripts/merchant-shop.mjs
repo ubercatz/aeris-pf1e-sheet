@@ -49,8 +49,8 @@ export const SHOP_SPECIALTIES = [
 const SHOP_BASE_SUPPLIES = [
   { name: "Backpack", type: "container", kind: "supply", price: 2, weight: 2, tags: ["general", "artisan"], img: "icons/containers/bags/pack-leather-brown.webp" },
   { name: "Bedroll", type: "loot", kind: "supply", price: 0.1, weight: 5, tags: ["general"], img: "icons/sundries/survival/bedroll-brown.webp" },
-  { name: "Trail Rations (5 days)", type: "consumable", kind: "supply", price: 2.5, weight: 5, tags: ["general"], img: "icons/consumables/food/bread-loaf-brown.webp" },
-  { name: "Waterskin", type: "loot", kind: "supply", price: 1, weight: 4, tags: ["general"], img: "icons/containers/misc/waterskin-leather-brown.webp" },
+  { name: "Trail Rations (5 days)", type: "consumable", kind: "supply", price: 2.5, weight: 5, tags: ["general"], img: "icons/svg/item-bag.svg" },
+  { name: "Waterskin", type: "loot", kind: "supply", price: 1, weight: 4, tags: ["general"], img: "icons/svg/barrel.svg" },
   { name: "Hempen Rope (50 ft)", type: "loot", kind: "supply", price: 1, weight: 10, tags: ["general", "blackmarket"], img: "icons/sundries/survival/rope-coiled-brown.webp" },
   { name: "Silk Rope (50 ft)", type: "loot", kind: "supply", price: 10, weight: 5, tags: ["general", "blackmarket"], img: "icons/sundries/survival/rope-coiled-tan.webp" },
   { name: "Torch (Bundle of 5)", type: "loot", kind: "supply", price: 0.5, weight: 5, tags: ["general"], img: "icons/sundries/lights/torch-brown-lit.webp" },
@@ -61,9 +61,9 @@ const SHOP_BASE_SUPPLIES = [
   { name: "Spellbook (Blank)", type: "loot", kind: "supply", price: 15, weight: 3, tags: ["arcane"], img: "icons/sundries/books/book-embossed-gold-purple.webp" },
   { name: "Spell Component Pouch", type: "loot", kind: "supply", price: 5, weight: 2, tags: ["arcane", "general"], img: "icons/containers/bags/pouch-leather-purple.webp" },
   { name: "Silver Holy Symbol", type: "loot", kind: "supply", price: 25, weight: 1, tags: ["general", "arcane"], img: "icons/equipment/neck/amulet-carved-stone-cross.webp" },
-  { name: "Potion of Cure Light Wounds", type: "consumable", kind: "consumable", price: 50, weight: 0.5, tags: ["general", "alchemist", "arcane"], img: "icons/consumables/potions/potion-bottle-corked-red.webp" },
-  { name: "Potion of Cure Moderate Wounds", type: "consumable", kind: "consumable", price: 300, weight: 0.5, tags: ["alchemist", "arcane"], img: "icons/consumables/potions/potion-bottle-corked-red.webp" },
-  { name: "Potion of Cure Serious Wounds", type: "consumable", kind: "consumable", price: 750, weight: 0.5, tags: ["alchemist", "arcane"], img: "icons/consumables/potions/potion-bottle-corked-red.webp" },
+  { name: "Potion of Cure Light Wounds", type: "consumable", kind: "consumable", price: 50, weight: 0.5, tags: ["general", "alchemist", "arcane"], img: "icons/svg/acid.svg" },
+  { name: "Potion of Cure Moderate Wounds", type: "consumable", kind: "consumable", price: 300, weight: 0.5, tags: ["alchemist", "arcane"], img: "icons/svg/acid.svg" },
+  { name: "Potion of Cure Serious Wounds", type: "consumable", kind: "consumable", price: 750, weight: 0.5, tags: ["alchemist", "arcane"], img: "icons/svg/acid.svg" },
   { name: "Alchemist's Fire", type: "consumable", kind: "consumable", price: 20, weight: 1, tags: ["alchemist", "general", "blackmarket"], img: "icons/consumables/potions/potion-flask-corked-orange.webp" },
   { name: "Acid Flask", type: "consumable", kind: "consumable", price: 10, weight: 1, tags: ["alchemist", "blackmarket"], img: "icons/consumables/potions/potion-flask-corked-green.webp" },
   { name: "Antitoxin", type: "consumable", kind: "consumable", price: 50, weight: 0.2, tags: ["alchemist", "general"], img: "icons/consumables/potions/vial-cork-green.webp" },
@@ -73,7 +73,7 @@ const SHOP_BASE_SUPPLIES = [
   { name: "Alchemical Silver Bar", type: "loot", kind: "material", price: 25, weight: 2, tags: ["artisan", "blacksmith", "alchemist"], img: "icons/commodities/metal/bar-silver.webp" },
   { name: "Mithral Ingot", type: "loot", kind: "material", price: 500, weight: 1, tags: ["artisan", "blacksmith", "blackmarket"], img: "icons/commodities/metal/bar-steel-silver.webp" },
   { name: "Adamantine Ingot", type: "loot", kind: "material", price: 1500, weight: 2, tags: ["artisan", "blacksmith", "blackmarket"], img: "icons/commodities/metal/ingot-black.webp" },
-  { name: "Crafting Timber", type: "loot", kind: "material", price: 3, weight: 3, tags: ["artisan", "general"], img: "icons/commodities/materials/wood-log.webp" },
+  { name: "Crafting Timber", type: "loot", kind: "material", price: 3, weight: 3, tags: ["artisan", "general"], img: "icons/svg/oak.svg" },
   { name: "Darkwood Plank", type: "loot", kind: "material", price: 50, weight: 1.5, tags: ["artisan", "arcane"], img: "icons/commodities/wood/wood-plank-brown.webp" },
   { name: "Treated Leather", type: "loot", kind: "material", price: 4, weight: 1.5, tags: ["artisan", "general", "blacksmith"], img: "icons/commodities/leather/leather-brown.webp" },
   { name: "Dragonhide Pelt", type: "loot", kind: "material", price: 250, weight: 2, tags: ["artisan", "blackmarket"], img: "icons/commodities/leather/leather-scales-red.webp" },
@@ -359,7 +359,7 @@ function buildPf1eItemPayloadFromShopEntry(entry, qty = 1, isD200 = true) {
     return {
       name: entry.name,
       type: "weapon",
-      img: entry.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+      img: entry.img || "icons/svg/sword.svg",
       system: {
         quantity: qty,
         equipped: false,
@@ -371,7 +371,7 @@ function buildPf1eItemPayloadFromShopEntry(entry, qty = 1, isD200 = true) {
         actions: [{
           _id: actId,
           name: "Attack",
-          img: entry.img || "icons/weapons/swords/sword-broad-steel-grey.webp",
+          img: entry.img || "icons/svg/sword.svg",
           activation: { type: "attack", cost: 1 },
           actionType: entry.isRanged ? "rwak" : "mwak",
           damage: { parts: dmgParts },
@@ -425,7 +425,7 @@ function buildPf1eItemPayloadFromShopEntry(entry, qty = 1, isD200 = true) {
     return {
       name: entry.name,
       type: "equipment",
-      img: entry.img || "icons/equipment/finger/ring-band-engraved-gold.webp",
+      img: entry.img || "icons/svg/aura.svg",
       system: {
         subType: "wondrous",
         slot: entry.slot || "slotless",
