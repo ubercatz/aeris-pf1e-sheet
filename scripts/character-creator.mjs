@@ -621,18 +621,18 @@ const PLAYER_SHOP_SUPPLIES = [
   { id: "sup_arrows", kind: "supply", type: "loot", name: "Arrows (20)", basePrice: 1, weight: 3, img: "icons/weapons/ammunition/arrows-bodkin-yellow-red.webp" },
   { id: "sup_bolts", kind: "supply", type: "loot", name: "Crossbow Bolts (10)", basePrice: 1, weight: 1, img: "icons/weapons/ammunition/arrow-simple-grey.webp" },
   { id: "sup_thieves_tools", kind: "supply", type: "loot", name: "Thieves' Tools", basePrice: 30, weight: 1, img: "icons/tools/hand/lockpicks-steel-grey.webp" },
-  { id: "sup_healer_kit", kind: "supply", type: "consumable", name: "Healer's Kit (10 uses)", basePrice: 50, weight: 1, img: "icons/containers/bags/pouch-leather-brown.webp" },
-  { id: "sup_spellbook", kind: "supply", type: "loot", name: "Spellbook (Blank)", basePrice: 15, weight: 3, img: "icons/sundries/books/book-embossed-gold-purple.webp" },
-  { id: "sup_spell_pouch", kind: "supply", type: "loot", name: "Spell Component Pouch", basePrice: 5, weight: 2, img: "icons/containers/bags/pouch-leather-purple.webp" },
+  { id: "sup_healer_kit", kind: "supply", type: "consumable", name: "Healer's Kit (10 uses)", basePrice: 50, weight: 1, img: "icons/svg/item-bag.svg" },
+  { id: "sup_spellbook", kind: "supply", type: "loot", name: "Spellbook (Blank)", basePrice: 15, weight: 3, img: "icons/svg/book.svg" },
+  { id: "sup_spell_pouch", kind: "supply", type: "loot", name: "Spell Component Pouch", basePrice: 5, weight: 2, img: "icons/svg/item-bag.svg" },
   { id: "sup_holy_symbol", kind: "supply", type: "loot", name: "Silver Holy Symbol", basePrice: 25, weight: 1, img: "icons/equipment/neck/amulet-carved-stone-cross.webp" },
   { id: "sup_potion_clw", kind: "consumable", type: "consumable", name: "Potion of Cure Light Wounds", priceOverride: 50, weight: 0.5, img: "icons/svg/acid.svg" },
   { id: "sup_alch_fire", kind: "consumable", type: "consumable", name: "Alchemist's Fire", priceOverride: 20, weight: 1, img: "icons/consumables/potions/potion-flask-corked-orange.webp" },
   { id: "sup_smith_tools", kind: "supply", type: "loot", name: "Blacksmith's Hammer & Tongs", basePrice: 15, weight: 6, img: "icons/tools/smithing/hammer-sledge-steel-grey.webp" },
-  { id: "sup_alch_lab", kind: "supply", type: "loot", name: "Alchemist's Portable Kit", basePrice: 40, weight: 5, img: "icons/tools/laboratory/alembic-glass-green.webp" },
+  { id: "sup_alch_lab", kind: "supply", type: "loot", name: "Alchemist's Portable Kit", basePrice: 40, weight: 5, img: "icons/svg/acid.svg" },
   { id: "sup_steel_ingot", kind: "supply", type: "loot", name: "Steel Ingot", basePrice: 5, weight: 2, img: "icons/commodities/metal/ingot-iron.webp" },
   { id: "sup_timber", kind: "supply", type: "loot", name: "Crafting Timber", basePrice: 3, weight: 3, img: "icons/svg/oak.svg" },
-  { id: "sup_leather", kind: "supply", type: "loot", name: "Treated Leather", basePrice: 4, weight: 1.5, img: "icons/commodities/leather/leather-brown.webp" },
-  { id: "sup_arcane_res", kind: "supply", type: "loot", name: "Arcane Residue", basePrice: 5, weight: 0.1, img: "icons/commodities/materials/powder-purple.webp" }
+  { id: "sup_leather", kind: "supply", type: "loot", name: "Treated Leather", basePrice: 4, weight: 1.5, img: "icons/svg/cowled.svg" },
+  { id: "sup_arcane_res", kind: "supply", type: "loot", name: "Arcane Residue", basePrice: 5, weight: 0.1, img: "icons/svg/daze.svg" }
 ];
 
 const PLAYER_SHOP_CATALOG = [
@@ -796,7 +796,7 @@ const STARTER_KITS = [
       { name: "Backpack", type: "container", img: "icons/containers/bags/pack-leather-brown.webp", price: 2, weight: 2 },
       { name: "Steel Ingot", type: "loot", img: "icons/commodities/metal/ingot-iron.webp", price: 5, weight: 2, qty: 4 },
       { name: "Crafting Timber", type: "loot", img: "icons/svg/oak.svg", price: 3, weight: 3, qty: 3 },
-      { name: "Treated Leather", type: "loot", img: "icons/commodities/leather/leather-brown.webp", price: 4, weight: 1.5, qty: 3 }
+      { name: "Treated Leather", type: "loot", img: "icons/svg/cowled.svg", price: 4, weight: 1.5, qty: 3 }
     ]
   },
   {
@@ -804,9 +804,9 @@ const STARTER_KITS = [
     label: "Arcanist's Scholar Kit (40 GP)",
     cost: 40,
     items: [
-      { name: "Spell Component Pouch", type: "loot", img: "icons/containers/bags/pouch-leather-purple.webp", price: 5, weight: 2 },
-      { name: "Spellbook", type: "loot", img: "icons/sundries/books/book-embossed-gold-purple.webp", price: 15, weight: 3 },
-      { name: "Arcane Residue", type: "loot", img: "icons/commodities/materials/powder-purple.webp", price: 5, weight: 0.1, qty: 4 }
+      { name: "Spell Component Pouch", type: "loot", img: "icons/svg/item-bag.svg", price: 5, weight: 2 },
+      { name: "Spellbook", type: "loot", img: "icons/svg/book.svg", price: 15, weight: 3 },
+      { name: "Arcane Residue", type: "loot", img: "icons/svg/daze.svg", price: 5, weight: 0.1, qty: 4 }
     ]
   }
 ];
@@ -1520,7 +1520,7 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
       embeddedToCreate.push({
         name: `${oObj.group}: ${oObj.name} (${clsName})`,
         type: "feat",
-        img: "icons/sundries/books/book-embossed-gold-purple.webp",
+        img: "icons/svg/book.svg",
         system: {
           subType: "classFeat",
           description: {

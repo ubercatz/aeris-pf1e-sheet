@@ -1665,7 +1665,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
       embeddedToCreate.push({
         name: `${o.group}: ${o.name} (${effCls.name})`,
         type: "feat",
-        img: "icons/sundries/books/book-embossed-gold-purple.webp",
+        img: "icons/svg/book.svg",
         system: { subType: "classFeat", description: { value: `<p>${o.summary || ""}</p>` } }
       });
     }

@@ -6431,11 +6431,11 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           <div style="background: #f1f2f6; border-radius: 4px; padding: 6px; margin-bottom: 6px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
             <div><strong>Quality:</strong> <span style="color:${overallTier < 0 ? "#c0392b" : "#27ae60"}; font-weight:bold;">${prefix}</span></div>
             <div><strong>Material:</strong> ${mat.name}</div>
-            <div><strong>Hardness / HP:</strong> ${itemData.system.hardness} / ${createdDoc?.system?.hp?.value ?? createdDoc?.system?.hp?.max ?? itemData.system.hp?.base ?? 10} HP</div>
-            <div><strong>Weight:</strong> ${itemData.system.weight.value} lbs</div>
+            <div><strong>Hardness / HP:</strong> ${itemData.system?.hardness ?? createdDoc?.system?.hardness ?? 0} / ${createdDoc?.system?.hp?.value ?? createdDoc?.system?.hp?.max ?? itemData.system?.hp?.base ?? 10} HP</div>
+            <div><strong>Weight:</strong> ${itemData.system?.weight?.value ?? createdDoc?.system?.weight?.value ?? 0} lbs</div>
             ${isArmor ? `
-              <div><strong>Armor AC:</strong> +${itemData.system.armor.value}</div>
-              <div><strong>ACP:</strong> ${itemData.system.armor.acp}</div>
+              <div><strong>Armor AC:</strong> +${itemData.system?.armor?.value ?? 0}</div>
+              <div><strong>ACP:</strong> ${itemData.system?.armor?.acp ?? 0}</div>
             ` : isWeapon && firstAction ? `
               <div><strong>Damage:</strong> ${firstAction.damage?.parts?.map(p => p.formula).join(" + ") || "N/A"}</div>
               <div><strong>Crit:</strong> ${firstAction.ability?.critRange ?? firstAction.critRange ?? 191}–200 / ×${firstAction.ability?.critMult ?? firstAction.critMult ?? 2}</div>
