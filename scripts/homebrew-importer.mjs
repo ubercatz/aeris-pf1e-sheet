@@ -11,6 +11,11 @@ import {
   getWorkshopGmConfig,
   formatCraftEffectPills
 } from "./artisan-tools-registry.mjs";
+import {
+  AerisDataVault,
+  ensureArchetypeAbilitiesCompendium,
+  ARCHETYPE_ABILITIES_COLLECTION
+} from "./data-storage.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -239,6 +244,9 @@ export class GmHomebrewImporterApp extends ApplicationV2 {
     const customCraftRules = Array.isArray(wsCfg.customAbilityRules) ? wsCfg.customAbilityRules : [];
     const itemPacks = Array.from(game.packs || []).filter(p => p.documentName === "Item");
     const actors = (game.actors?.contents || []).filter(a => a.type === "character" || a.type === "npc");
+    const vaultStats = AerisDataVault.getStorageStats();
+    const archComp = game.packs?.get(ARCHETYPE_ABILITIES_COLLECTION);
+    const archCompCount = archComp ? archComp.index?.size || 0 : 0;
     return {
       forbidden: false,
       activeTab: this.activeTab,
@@ -247,6 +255,8 @@ export class GmHomebrewImporterApp extends ApplicationV2 {
       customCraftRules,
       itemPacks,
       actors,
+      vaultStats,
+      archCompCount,
       searchTerm: this.searchTerm
     };
   }
@@ -502,7 +512,7 @@ export class GmHomebrewImporterApp extends ApplicationV2 {
     }
 
     // ── TAB 3: GM CRAFTING MODIFIER RULES & 1-CLICK RELIC / ABILITY SPAWNER ──
-    else {
+    else if (activeTab === "craftRules") {
       const editRule = this.editingRuleId ? customCraftRules.find(r => r.id === this.editingRuleId) : null;
       const scopeOpts = Object.entries(CRAFT_EFFECT_SCOPE_CHOICES)
         .map(([k, lbl]) => `<option value="${escHtml(k)}" ${(editRule?.scope || "all") === k ? "selected" : ""}>${escHtml(lbl)}</option>`)
@@ -612,6 +622,74 @@ export class GmHomebrewImporterApp extends ApplicationV2 {
           </div>
         </div>
       `;
+    } else if (activeTab === "vault") {
+      const vs = data.vaultStats || {};
+      const entries = Object.entries(vs.settings || {});
+      bodyHtml = `
+        <div class="aeris-columns" style="flex:1; min-height:0;">
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.05; gap:10px;">
+            <div class="aeris-section-title">💾 Unified Data Vault — Persistent World Storage &amp; Compendiums</div>
+            <div class="aeris-callout" style="font-size:0.84em;">
+              All large PF1e D200 Master data piles (Custom Archetypes, Favored Class Bonuses, Workshop Recipes, Custom Craft Effects, Merchant Shops, Creator Rules, Harvest/Quick-Carve Rules, and World Compendiums) can be inspected, exported to a single JSON backup, or restored onto another Foundry server!
+            </div>
+
+            <div class="aeris-card" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+              <div style="background:#11141c; padding:8px; border-radius:6px; border:1px solid var(--aeris-border); text-align:center;">
+                <div class="aeris-field-label">Archetype Abilities Compendium</div>
+                <strong style="font-size:1.2em; color:#d6b8ff;">${data.archCompCount || 0} Items</strong>
+              </div>
+              <div style="background:#11141c; padding:8px; border-radius:6px; border:1px solid var(--aeris-border); text-align:center;">
+                <div class="aeris-field-label">Settings Data Footprint</div>
+                <strong style="font-size:1.2em; color:var(--aeris-accent-strong);">${((vs.totalBytes || 0) / 1024).toFixed(1)} KB</strong>
+              </div>
+              <div style="background:#11141c; padding:8px; border-radius:6px; border:1px solid var(--aeris-border); text-align:center;">
+                <div class="aeris-field-label">Tracked Storage Buckets</div>
+                <strong style="font-size:1.2em; color:var(--aeris-success);">${entries.length} Buckets</strong>
+              </div>
+            </div>
+
+            <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
+              <strong style="color:var(--aeris-accent-strong); font-size:0.9em;">📚 Persistent World Compendiums (GM-Editable PF1e Items)</strong>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="hb-vault-open-arch-comp" class="aeris-btn-primary" style="padding:7px 12px;">🧬 Open / Seed Archetype Abilities Compendium</button>
+                <button type="button" id="hb-vault-open-tools-comp" class="aeris-btn-mini" style="padding:7px 12px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">🛠️ Open / Seed Artisan Tools Compendium</button>
+              </div>
+            </div>
+
+            <div class="aeris-card" style="display:flex; flex-direction:column; gap:5px; font-size:0.82em;">
+              <strong style="color:var(--aeris-accent-strong);">📊 Storage Breakdown by Setting Bucket</strong>
+              ${entries.map(([k, info]) => `
+                <div style="display:flex; justify-content:space-between; padding:4px 6px; border-bottom:1px solid rgba(255,255,255,0.06);">
+                  <code>${escHtml(k)}</code>
+                  <span style="color:var(--aeris-text-muted);">${info.count !== null ? `${info.count} entries · ` : ""}${(info.bytes / 1024).toFixed(2)} KB</span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:0.95; gap:10px;">
+            <div class="aeris-section-title">📤 Backup &amp; 📥 Restore Full World Vault (JSON)</div>
+            <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
+              <p style="margin:0; font-size:0.83em; color:var(--aeris-text-muted);">Export every custom archetype, FCB, recipe, merchant shop, craft modifier, harvest config, and creator rule into one portable JSON snapshot.</p>
+              <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                <button type="button" id="hb-vault-download-btn" class="aeris-btn-primary" style="padding:7px 14px;">💾 Download Backup (.json)</button>
+                <button type="button" id="hb-vault-copy-btn" class="aeris-btn-mini" style="padding:7px 12px;">📋 Copy JSON to Clipboard</button>
+              </div>
+            </div>
+
+            <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px; flex:1;">
+              <label class="aeris-field-label">Restore from JSON Backup (Paste JSON or Choose File)</label>
+              <input type="file" id="hb-vault-file-input" accept=".json,application/json" style="font-size:0.82em;">
+              <textarea id="hb-vault-import-text" rows="10" placeholder="Paste an exported PF1e D200 Master Data Vault JSON backup here..." style="width:100%; background:#0e1118; color:var(--aeris-text); border:1px solid var(--aeris-border-strong); border-radius:5px; padding:7px; font-family:monospace; font-size:0.78em;"></textarea>
+              <label style="display:flex; align-items:center; gap:6px; font-size:0.82em; cursor:pointer;">
+                <input type="checkbox" id="hb-vault-merge-cb" checked>
+                <span>Merge with existing custom lists (uncheck to overwrite completely)</span>
+              </label>
+              <button type="button" id="hb-vault-restore-btn" class="aeris-btn-magic" style="padding:8px 14px;">📥 Restore World Data Vault</button>
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     wrapper.innerHTML = `
@@ -619,6 +697,7 @@ export class GmHomebrewImporterApp extends ApplicationV2 {
         <button type="button" class="hb-tab-btn aeris-tab-btn ${activeTab === "archetypes" ? "active" : ""}" data-tab="archetypes">🧬 Archetypes (${customArchetypes.length})</button>
         <button type="button" class="hb-tab-btn aeris-tab-btn ${activeTab === "fcb" ? "active" : ""}" data-tab="fcb">⭐ Favored Class Bonuses (${customFcbs.length})</button>
         <button type="button" class="hb-tab-btn aeris-tab-btn tab-magic ${activeTab === "craftRules" ? "active" : ""}" data-tab="craftRules">⚒️ Custom Craft Effects (${customCraftRules.length})</button>
+        <button type="button" class="hb-tab-btn aeris-tab-btn ${activeTab === "vault" ? "active" : ""}" data-tab="vault">💾 Data Vault &amp; Compendiums</button>
       </nav>
       ${bodyHtml}
     `;
@@ -950,6 +1029,63 @@ export class GmHomebrewImporterApp extends ApplicationV2 {
       if (this.onChanged) this.onChanged();
       this.render();
     }));
+
+    // ── DATA VAULT & COMPENDIUM HANDLERS ──
+    root.querySelector("#hb-vault-open-arch-comp")?.addEventListener("click", async () => {
+      await ensureArchetypeAbilitiesCompendium({ openAfter: true, notify: true });
+      this.render();
+    });
+    root.querySelector("#hb-vault-open-tools-comp")?.addEventListener("click", async () => {
+      await game.aeris?.openArtisanToolsCompendium?.();
+    });
+    root.querySelector("#hb-vault-download-btn")?.addEventListener("click", () => {
+      const json = AerisDataVault.exportAllToJson();
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `pf1e-d200-master-vault-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      ui.notifications.info("💾 Downloaded PF1e D200 Master Data Vault backup!");
+    });
+    root.querySelector("#hb-vault-copy-btn")?.addEventListener("click", async () => {
+      const json = AerisDataVault.exportAllToJson();
+      try {
+        await navigator.clipboard.writeText(json);
+        ui.notifications.info("📋 Copied full Data Vault JSON backup to clipboard!");
+      } catch (e) {
+        console.log(json);
+        ui.notifications.info("Exported Data Vault JSON to browser console.");
+      }
+    });
+    root.querySelector("#hb-vault-file-input")?.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const ta = root.querySelector("#hb-vault-import-text");
+        if (ta) ta.value = text;
+        ui.notifications.info(`Loaded "${file.name}" — click "Restore World Data Vault" to apply.`);
+      } catch (err) {
+        ui.notifications.error(`Could not read file: ${err.message}`);
+      }
+    });
+    root.querySelector("#hb-vault-restore-btn")?.addEventListener("click", async () => {
+      const raw = root.querySelector("#hb-vault-import-text")?.value?.trim();
+      if (!raw) return ui.notifications.warn("Paste a Data Vault JSON backup or select a .json file first.");
+      const merge = Boolean(root.querySelector("#hb-vault-merge-cb")?.checked);
+      try {
+        const res = await AerisDataVault.importAllFromJson(raw, { merge });
+        ui.notifications.info(`📥 Restored ${res.restoredKeys.length} Data Vault storage bucket(s)!`);
+        if (this.onChanged) this.onChanged();
+        this.render();
+      } catch (err) {
+        ui.notifications.error(`Vault restore failed: ${err.message}`);
+      }
+    });
   }
 }
 

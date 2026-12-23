@@ -277,7 +277,7 @@ export function readItemVarianceProfile(item) {
 
 /**
  * Injects subtle, non-obnoxious quality pills (`★ 94%`) with rich hover tooltips
- * next to variance-rolled items on PF1e v12 Actor Inventory sheets!
+ * AND sleek mini durability bars beneath item names on PF1e v12 Actor Inventory sheets!
  */
 export function injectInventoryVarianceBadges(app, html) {
   const actor = app?.actor || app?.document;
@@ -285,36 +285,72 @@ export function injectInventoryVarianceBadges(app, html) {
   const root = html instanceof HTMLElement ? html : html?.[0] || app?.element;
   if (!root) return;
 
+  const durabilityTypes = new Set(["weapon", "armor", "shield", "equipment", "container"]);
   const rows = root.querySelectorAll("[data-item-id]");
   for (const row of rows) {
     const itemId = row.dataset.itemId;
     if (!itemId) continue;
     const item = actor.items?.get(itemId);
     if (!item) continue;
-    const profile = readItemVarianceProfile(item);
-    if (!profile) continue;
 
     // Locate the item name cell without breaking PF1e roll buttons
     const nameHost = row.querySelector(".item-name h4, .item-name .item-name-text, .item-name a, .item-name");
-    if (!nameHost || nameHost.querySelector(".aeris-var-pill")) continue;
+    if (!nameHost) continue;
 
-    const vis = getVarianceVisualMeta(profile.overallPct, profile.qualityLabel);
-    const tipLines = [
-      `${vis.symbol} ${profile.qualityLabel} (${profile.overallPct}th %ile · ${profile.source})`,
-      ...profile.facets.map(f => `• ${f.label}: ${f.value}${f.range ? ` [${f.range}]` : ""} (${f.pct}%)`)
-    ];
+    // 1. Variance Quality Pill (only on variance-rolled items)
+    const profile = readItemVarianceProfile(item);
+    if (profile && !nameHost.querySelector(".aeris-var-pill")) {
+      const vis = getVarianceVisualMeta(profile.overallPct, profile.qualityLabel);
+      const tipLines = [
+        `${vis.symbol} ${profile.qualityLabel} (${profile.overallPct}th %ile · ${profile.source})`,
+        ...profile.facets.map(f => `• ${f.label}: ${f.value}${f.range ? ` [${f.range}]` : ""} (${f.pct}%)`)
+      ];
 
-    const pill = document.createElement("span");
-    pill.className = "aeris-var-pill";
-    pill.title = tipLines.join("\n");
-    pill.textContent = `${vis.symbol} ${profile.overallPct}%`;
-    pill.style.cssText = `
-      display:inline-flex; align-items:center; gap:2px; margin-left:5px; padding:0 5px;
-      border-radius:9px; font-size:0.72em; font-weight:700; line-height:1.45;
-      color:${vis.color}; background:${vis.bg}; border:1px solid ${vis.border};
-      vertical-align:middle; cursor:help; letter-spacing:0.02em; white-space:nowrap;
-    `;
-    nameHost.appendChild(pill);
+      const pill = document.createElement("span");
+      pill.className = "aeris-var-pill";
+      pill.title = tipLines.join("\n");
+      pill.textContent = `${vis.symbol} ${profile.overallPct}%`;
+      pill.style.cssText = `
+        display:inline-flex; align-items:center; gap:2px; margin-left:5px; padding:0 5px;
+        border-radius:9px; font-size:0.72em; font-weight:700; line-height:1.45;
+        color:${vis.color}; background:${vis.bg}; border:1px solid ${vis.border};
+        vertical-align:middle; cursor:help; letter-spacing:0.02em; white-space:nowrap;
+      `;
+      nameHost.appendChild(pill);
+    }
+
+    // 2. Sleek Mini Durability Bar directly beneath item name (weapons, armor, shields, equipment, or damaged items)
+    const hpObj = item.system?.hp;
+    const maxHp = Number(hpObj?.max ?? hpObj?.base ?? 0);
+    const curHp = hpObj?.value !== undefined ? Number(hpObj.value) : maxHp;
+    const isBroken = item.system?.broken === true;
+    const showBar = maxHp > 0 && (durabilityTypes.has(item.type) || curHp < maxHp || isBroken) && !item.flags?.[MODULE_ID]?.isCraftingProjectItem;
+    const nameCell = row.querySelector(".item-name") || nameHost.parentElement;
+
+    if (showBar && nameCell && !nameCell.querySelector(".aeris-mini-durability")) {
+      const pct = Math.max(0, Math.min(100, Math.round((curHp / Math.max(1, maxHp)) * 100)));
+      const barCol = (isBroken || pct <= 25) ? "#e74c3c" : pct <= 60 ? "#f39c12" : "#2ecc71";
+      const barWrap = document.createElement("div");
+      barWrap.className = "aeris-mini-durability";
+      barWrap.title = `Durability: ${Math.max(0, curHp)} / ${maxHp} HP (${pct}%)${isBroken ? " — BROKEN" : ""}`;
+      barWrap.style.cssText = `
+        display:flex; align-items:center; gap:5px; margin-top:2px; max-width:160px; pointer-events:auto;
+      `;
+      barWrap.innerHTML = `
+        <div style="flex:1; height:3px; background:rgba(255,255,255,0.12); border-radius:2px; overflow:hidden;">
+          <div style="width:${pct}%; height:100%; background:${barCol}; transition:width 0.2s ease;"></div>
+        </div>
+        <span style="font-size:0.65em; line-height:1; color:${isBroken || pct <= 25 ? "#ec7063" : "#9aa5b1"}; font-weight:${isBroken || pct < 100 ? "700" : "500"}; white-space:nowrap;">${Math.max(0, curHp)}/${maxHp}${isBroken ? " ⚠" : ""}</span>
+      `;
+      // Ensure nameCell stacks cleanly if it's flex-row
+      const cs = typeof window !== "undefined" ? window.getComputedStyle(nameCell) : null;
+      if (cs && cs.display === "flex" && cs.flexDirection === "row") {
+        nameCell.style.flexWrap = "wrap";
+        barWrap.style.flexBasis = "100%";
+        barWrap.style.paddingLeft = nameCell.querySelector("img, .item-image") ? "30px" : "0";
+      }
+      nameCell.appendChild(barWrap);
+    }
   }
 }
 

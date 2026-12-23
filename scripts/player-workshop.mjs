@@ -15,6 +15,7 @@ import {
   evaluateActorCraftingAbilities,
   isMagicOrWondrousItem,
   classifyWondrousCategory,
+  getRelevantWondrousCategoryIdsForActor,
   doesWondrousFitCraftDiscipline,
   evaluateActorWondrousPrereq,
   checkCraftingStationProximity,
@@ -1722,9 +1723,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
     this.combinedItems = combinedItems;
 
+    const allowedWondrousCats = getRelevantWondrousCategoryIdsForActor(this.actor, disciplines, spellcraftSkill?.rank || 0);
+    const enforceWondrousFilter = gmConfig.gateWorkshopTabsBySkill !== false && !game.user.isGM && allowedWondrousCats.size > 0;
+    const visibleWondrousCategories = enforceWondrousFilter
+      ? WONDROUS_MEANINGFUL_CATEGORIES.filter(c => c.id === "all" || allowedWondrousCats.has(c.id))
+      : WONDROUS_MEANINGFUL_CATEGORIES;
+    if (enforceWondrousFilter && this.wondrousCategory !== "all" && !allowedWondrousCats.has(this.wondrousCategory)) {
+      this.wondrousCategory = "all";
+    }
+    this._allowedWondrousCats = enforceWondrousFilter ? allowedWondrousCats : null;
+
     let wondrousItems = [];
     if (this.activeTab === "wondrous") {
       wondrousItems = await this._loadWondrousCompendiumItems();
+      if (enforceWondrousFilter) {
+        wondrousItems = wondrousItems.filter(i => allowedWondrousCats.has(i.wondrousCategory));
+      }
     }
     this.wondrousItems = wondrousItems;
 
@@ -1977,6 +1991,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       selectedBaseItem: this.selectedBaseItem,
       isSelectedBaseWondrous,
       wondrousItems,
+      visibleWondrousCategories,
       selectedWondrousItem: this.selectedWondrousItem,
       wondrousCategory: this.wondrousCategory,
       wondrousSearchTerm: this.wondrousSearchTerm,
@@ -2132,6 +2147,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     };
 
     let filtered = (this.wondrousItems || []).filter(i => {
+      if (this._allowedWondrousCats && !this._allowedWondrousCats.has(i.wondrousCategory)) return false;
       if (this.wondrousCategory !== "all" && i.wondrousCategory !== this.wondrousCategory) return false;
       if (term && !(i._searchName ?? String(i.name || "").toLowerCase()).includes(term)) return false;
       return true;
@@ -3378,9 +3394,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           <div class="aeris-col aeris-panel" style="flex:1.05;">
             <div style="display:flex; gap:8px;">
               <div style="flex:1;">
-                <label class="aeris-field-label">Wondrous Craft Category (10 Meaningful Specialties)</label>
+                <label class="aeris-field-label">Wondrous Craft Category (${(data.visibleWondrousCategories || WONDROUS_MEANINGFUL_CATEGORIES).length - 1} Relevant Specialties)</label>
                 <select id="workshop-wondrous-cat" style="width:100%;">
-                  ${WONDROUS_MEANINGFUL_CATEGORIES.map(c => `<option value="${c.id}" ${data.wondrousCategory === c.id ? "selected" : ""}>${c.label}</option>`).join("")}
+                  ${(data.visibleWondrousCategories || WONDROUS_MEANINGFUL_CATEGORIES).map(c => `<option value="${c.id}" ${data.wondrousCategory === c.id ? "selected" : ""}>${c.label}</option>`).join("")}
                 </select>
               </div>
               <div style="flex:0.8;">
@@ -3590,6 +3606,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               const prev = data.salvagePreview;
               const craftMod = (data.currentDiscipline?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
               const scMod = (data.spellcraftSkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
+              const isHeavyItem = Number(prev.item.system?.weight?.value || 0) >= 15 || String(prev.item.system?.subType || "").toLowerCase() === "heavy";
+              const salvageMins = isHeavyItem ? Number(data.gmConfig.salvageMinutesHeavy ?? 30) : Number(data.gmConfig.salvageMinutesLight ?? 15);
+              const disenchantMins = Number(data.gmConfig.disenchantMinutes ?? 30);
               return `
                 <div style="display:flex; flex-direction:column; gap:10px; font-size:0.84em;">
                   <div class="aeris-card" style="display:flex; align-items:center; gap:10px;">
@@ -3602,7 +3621,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
                   <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
                     <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px; border-color:rgba(230,126,34,0.45);">
-                      <strong style="color:var(--aeris-warn); font-size:0.96em;">♻️ Physical Salvage</strong>
+                      <strong style="color:var(--aeris-warn); font-size:0.96em;">♻️ Physical Salvage <span style="font-size:0.82em; color:var(--aeris-text-muted); font-weight:500;">(⏱ ${salvageMins} min)</span></strong>
                       <div style="font-size:0.82em; color:var(--aeris-text-muted);">Break down metal, hide, or timber into raw crafting stock.</div>
                       <div class="aeris-req-row ok">
                         <span>Base Yield: <strong>${prev.physical.qty}× ${prev.physical.name}</strong></span>
@@ -3613,17 +3632,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                         </div>
                       ` : ""}
                       <div style="font-size:0.78em; color:var(--aeris-text-muted);">
+                        • <strong>Time Allotment:</strong> ${salvageMins} minutes (${isHeavyItem ? "Heavy Gear" : "Standard Gear"})<br/>
                         • <strong>Check:</strong> ${data.currentDiscipline?.label || "Craft"} (${craftMod >= 0 ? "+" : ""}${craftMod}) vs <strong>DC ${prev.salvageDc}</strong><br/>
                         • <strong>MoS +50 / Nat 191+:</strong> 1.5× yield<br/>
                         • <strong>MoS +60 / Nat 191+:</strong> Upgrades to <strong>Refined</strong> stock!
                       </div>
                       <button type="button" id="execute-salvage-btn" class="aeris-btn-repair" style="margin-top:auto;">
-                        ♻️ Break Down for Materials
+                        ♻️ Break Down (${salvageMins} min)
                       </button>
                     </div>
 
                     <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px; border-color:${prev.isMagic ? "rgba(155,89,182,0.5)" : "var(--aeris-border)"}; opacity:${prev.isMagic ? "1" : "0.52"};">
-                      <strong style="color:var(--aeris-magic); font-size:0.96em;">🔮 Arcane Disenchant</strong>
+                      <strong style="color:var(--aeris-magic); font-size:0.96em;">🔮 Arcane Disenchant <span style="font-size:0.82em; color:var(--aeris-text-muted); font-weight:500;">(⏱ ${disenchantMins} min)</span></strong>
                       <div style="font-size:0.82em; color:var(--aeris-text-muted);">Unravel arcane matrices into Arcane Residue &amp; Elemental Catalyst Gems.</div>
                       ${prev.isMagic ? `
                         <div class="aeris-req-row ok">
@@ -3635,6 +3655,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                           </div>
                         ` : ""}
                         <div style="font-size:0.78em; color:var(--aeris-text-muted);">
+                          • <strong>Time Allotment:</strong> ${disenchantMins} minutes (Arcane Unraveling)<br/>
                           • <strong>Check:</strong> Spellcraft (${scMod >= 0 ? "+" : ""}${scMod}) vs <strong>DC ${prev.disenchantDc}</strong><br/>
                           • <strong>MoS +50 / Nat 191+:</strong> 1.5× Arcane Residue<br/>
                           • <strong>MoS +40+:</strong> Also recovers 1× ${prev.physical.name}
@@ -3643,7 +3664,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                         <div class="aeris-empty-state" style="padding:18px 8px;">Not a magical item — use Physical Salvage instead.</div>
                       `}
                       <button type="button" id="execute-disenchant-btn" class="aeris-btn-magic" ${!prev.isMagic ? "disabled" : ""} style="margin-top:auto;">
-                        🔮 Disenchant for Residue
+                        🔮 Disenchant (${disenchantMins} min)
                       </button>
                     </div>
                   </div>
@@ -3724,10 +3745,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const targetItem = this.actor.items.get(this.selectedSalvageItem.id);
       if (!targetItem) return;
       const isDis = mode === "disenchant";
+      const gmCfgSalv = getWorkshopGmConfig();
+      const isHeavyTarget = Number(targetItem.system?.weight?.value || 0) >= 15 || String(targetItem.system?.subType || "").toLowerCase() === "heavy";
+      const timeMinutes = isDis
+        ? Number(gmCfgSalv.disenchantMinutes ?? 30)
+        : (isHeavyTarget ? Number(gmCfgSalv.salvageMinutesHeavy ?? 30) : Number(gmCfgSalv.salvageMinutesLight ?? 15));
       const ok = await DialogV2.confirm({
         window: { title: isDis ? "🔮 Confirm Arcane Disenchant" : "♻️ Confirm Physical Salvage" },
-        content: `<p>Destroy <strong>1× ${targetItem.name}</strong> to ${isDis ? "unravel its magic into Arcane Residue &amp; Catalysts" : "break it down into raw crafting materials"}?</p>`,
-        yes: { label: isDis ? "Disenchant Item" : "Salvage Item" },
+        content: `<p>Spend <strong>${timeMinutes} minutes</strong> and destroy <strong>1× ${targetItem.name}</strong> to ${isDis ? "unravel its magic into Arcane Residue &amp; Catalysts" : "break it down into raw crafting materials"}?</p>`,
+        yes: { label: isDis ? `Disenchant (${timeMinutes} min)` : `Salvage (${timeMinutes} min)` },
         no: { label: "Cancel" }
       });
       if (!ok) return;
@@ -3736,7 +3762,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const buffInfo = this._getActorBuffModifiers(isDis ? "magic" : (disc?.type || "general"));
       const skillMod = (isDis ? sc.mod : (disc?.mod || 0)) + (buffInfo?.totalCheckMod || 0);
       const skillLabel = isDis ? "Spellcraft" : (disc?.label || "Craft");
-      const res = await executeItemSalvageOrDisenchant(this.actor, targetItem, { mode, skillMod, skillLabel });
+      const res = await executeItemSalvageOrDisenchant(this.actor, targetItem, { mode, skillMod, skillLabel, timeMinutes });
       if (res?.rewards?.length) {
         ui.notifications.info(`${isDis ? "🔮 Disenchanted" : "♻️ Salvaged"} ${targetItem.name}: ${res.rewards.join(", ")}`);
       }
@@ -5815,9 +5841,27 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const independentFacetsOn = gmConfig.enableIndependentFacets !== false;
     const cfgOwnWeight = Math.min(0.95, Math.max(0.1, Number(gmConfig.facetOwnRollWeight ?? 65) / 100));
 
-    // Partition logged work shifts into 3 phases to anchor the corresponding stat groups
+    // Partition logged work shifts into 3 phases to anchor the corresponding stat groups.
+    // IMPORTANT: Even when a fast craft completes in 1–2 shifts (e.g., cheap weapon/aklys),
+    // generate real independent pseudo-phase rolls using the crafter's stats so EVERY stage varies honestly!
     const shifts = proj.shiftsLogged || [];
     const totalShifts = shifts.length;
+    const rollPseudoPhase = async (phaseLabel) => {
+      const pr = await new Roll("1d200 + @mod", { mod: facetMod }).evaluate();
+      const dieRes = pr.terms[0]?.results?.[0]?.result ?? (pr.total - facetMod);
+      const mos = pr.total - proj.dc;
+      const isNatBoon = gmConfig.flawBoonEnabled && dieRes >= (buffInfo.boonThreshold || 191);
+      const isNatFlaw = gmConfig.flawBoonEnabled && dieRes <= 10;
+      const sStep = gmConfig.successStepMos || 50;
+      const fStep = gmConfig.failureStepMof || 40;
+      let shiftTier = mos >= 0
+        ? Math.min(maxTierCap, Math.max(1, Math.ceil((mos + 1) / sStep)))
+        : Math.max(minTierCap, -Math.ceil(Math.abs(mos) / fStep));
+      if (isNatBoon) shiftTier = Math.min(maxTierCap, Math.max(1, shiftTier) + 1);
+      if (isNatFlaw) shiftTier = Math.max(minTierCap, Math.min(-1, shiftTier) - 1);
+      return { phaseLabel, roll: pr.total, dieRes, mos, shiftTier, isNatBoon, isNatFlaw, isPseudo: true };
+    };
+
     let phase1 = [];
     let phase2 = [];
     let phase3 = [];
@@ -5829,12 +5873,16 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       phase3 = shifts.slice(cut2);
     } else if (totalShifts === 2) {
       phase1 = [shifts[0]];
-      phase2 = [shifts[0], shifts[1]];
+      phase2 = [await rollPseudoPhase("Auto-Stage 2: Shaping & Geometry")];
       phase3 = [shifts[1]];
     } else if (totalShifts === 1) {
-      phase1 = [shifts[0]];
-      phase2 = [shifts[0]];
+      phase1 = [await rollPseudoPhase("Auto-Stage 1: Material Prep")];
+      phase2 = [await rollPseudoPhase("Auto-Stage 2: Shaping & Balance")];
       phase3 = [shifts[0]];
+    } else {
+      phase1 = [await rollPseudoPhase("Auto-Stage 1: Material Prep")];
+      phase2 = [await rollPseudoPhase("Auto-Stage 2: Shaping & Balance")];
+      phase3 = [await rollPseudoPhase("Auto-Stage 3: Finishing & Honing")];
     }
 
     const getPhaseAvgTier = (phaseArr) => {
@@ -5850,10 +5898,20 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const rollIndependentFacet = async (label, phaseArr) => {
       const phaseAvg = getPhaseAvgTier(phaseArr);
       if (!independentFacetsOn && phaseAvg !== null) {
-        let tier = Math.round(phaseAvg);
+        let tier = Math.round(phaseAvg) + Number(buffInfo.tierBias || 0);
         if (tier === 0) tier = phaseAvg >= 0 ? 1 : -1;
         tier = Math.max(minTierCap, Math.min(maxTierCap, tier));
-        return { mult: 1.0 + (tier * tierStepMult), tier, isNatBoon: false, isNatFlaw: false, rollTotal: 0, dieRes: 0 };
+        const p0 = phaseArr[0];
+        facetRollBreakdown.push({
+          label: `${label}${p0?.isPseudo ? " (Auto-Stage)" : ""}`,
+          dieRes: p0?.dieRes ?? 0,
+          total: p0?.roll ?? 0,
+          mos: p0?.mos ?? 0,
+          tier,
+          isNatBoon: Boolean(p0?.isNatBoon),
+          isNatFlaw: Boolean(p0?.isNatFlaw)
+        });
+        return { mult: 1.0 + (tier * tierStepMult), tier, isNatBoon: Boolean(p0?.isNatBoon), isNatFlaw: Boolean(p0?.isNatFlaw), rollTotal: p0?.roll ?? 0, dieRes: p0?.dieRes ?? 0 };
       }
 
       const r = await new Roll("1d200 + @mod", { mod: facetMod }).evaluate();
@@ -5870,7 +5928,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       if (isNatBoon) ownTier = Math.min(maxTierCap, Math.max(1, ownTier) + 1);
       if (isNatFlaw) ownTier = Math.max(minTierCap, Math.min(-1, ownTier) - 1);
 
-      const ownWeight = totalShifts >= 3 ? cfgOwnWeight : Math.min(0.9, cfgOwnWeight + 0.1);
+      const ownWeight = totalShifts >= 3 ? cfgOwnWeight : 0.72;
       const blended = phaseAvg === null ? ownTier : ((ownTier * ownWeight) + (phaseAvg * (1 - ownWeight)));
 
       let tier = Math.round(blended) + Number(buffInfo.tierBias || 0);
@@ -6538,10 +6596,15 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <div><label class="aeris-field-label">Max Rank Mastery ×</label><input type="number" step="0.1" id="gm-max-mastery" value="${gmSettings.maxRankMasteryMult ?? 3.0}" min="1.0" max="10.0"></div>
               <div><label class="aeris-field-label">Facet Roll Weight %</label><input type="number" id="gm-facet-weight" value="${gmSettings.facetOwnRollWeight ?? 65}" min="10" max="95"></div>
             </div>
-            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:8px;">
               <div><label class="aeris-field-label">Rough Margin (&lt;MoF)</label><input type="number" id="gm-rough-thresh" value="${gmSettings.roughWorkThreshold ?? 50}" min="5" max="150"></div>
               <div><label class="aeris-field-label">Rough Progress %</label><input type="number" id="gm-rough-pct" value="${gmSettings.roughWorkProgressPct ?? 40}" min="5" max="95"></div>
               <div><label class="aeris-field-label">Eureka Speed ×</label><input type="number" step="0.1" id="gm-eureka-mult" value="${gmSettings.eurekaSpeedMult ?? 1.5}" min="1.0" max="5.0"></div>
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+              <div><label class="aeris-field-label">Salvage Time (Std, min)</label><input type="number" id="gm-salv-light" value="${gmSettings.salvageMinutesLight ?? 15}" min="1" max="120"></div>
+              <div><label class="aeris-field-label">Salvage Time (Heavy, min)</label><input type="number" id="gm-salv-heavy" value="${gmSettings.salvageMinutesHeavy ?? 30}" min="1" max="240"></div>
+              <div><label class="aeris-field-label">Disenchant Time (min)</label><input type="number" id="gm-disench-min" value="${gmSettings.disenchantMinutes ?? 30}" min="1" max="240"></div>
             </div>
           </div>
 
@@ -6743,6 +6806,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               enable4HourShift: checked("#gm-shift-4h"),
               enable8HourShift: checked("#gm-shift-8h"),
               enableWeeklyShift: checked("#gm-shift-56h"),
+              salvageMinutesLight: Math.max(1, numInt("#gm-salv-light", 15)),
+              salvageMinutesHeavy: Math.max(1, numInt("#gm-salv-heavy", 30)),
+              disenchantMinutes: Math.max(1, numInt("#gm-disench-min", 30)),
               mundaneSpeedDivisor: numInt("#gm-mundane-div", 1500),
               magicSpeedDivisor: numInt("#gm-magic-div", 300),
               maxRankMasteryMult: numFloat("#gm-max-mastery", 3.0),

@@ -38,6 +38,11 @@ import {
   getEnabledPackPowers,
   getPackPowerById
 } from "./packs/content-pack-manager.mjs";
+import {
+  stripReplacedClassAssociations,
+  removeReplacedActorFeatures,
+  resolveArchetypeFeaturesForLevel
+} from "./data-storage.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -54,6 +59,9 @@ export const DEFAULT_CREATOR_GM_CONFIG = {
   allowCustomClass: true,
   allowCustomFeats: true,
   allow3ppFavoredClass: true,
+  enforceArchetypeConflicts: true,
+  enforceFeatPrereqs: true,
+  allowGranularPointBuy: true,
   // Modular Expansion Content Packs (d20PFSRD 1PP + Library of Metzofitz 3PP + External Compendiums)
   enabledPacks: {},
   enabledExternalPacks: {},
@@ -181,6 +189,385 @@ const ALIGNMENTS = [
 const POINT_BUY_COSTS = {
   7: -4, 8: -2, 9: -1, 10: 0, 11: 1, 12: 2, 13: 3, 14: 5, 15: 7, 16: 10, 17: 13, 18: 17
 };
+
+/**
+ * Granular D200 Point Buy cost calculator (interpolates linearly between 10-point tiers in D200 mode,
+ * e.g., 140 -> 50 pts, 145 -> 60 pts, 150 -> 70 pts; in 1x mode returns classic POINT_BUY_COSTS).
+ */
+export function getPointBuyCostNative(scoreNative, isD200 = true) {
+  const n = Number(scoreNative);
+  if (!isD200) return POINT_BUY_COSTS[Math.round(n)] ?? 0;
+  const clamped = Math.max(70, Math.min(180, Math.round(n)));
+  const lowTier = Math.floor(clamped / 10);
+  const highTier = Math.min(18, Math.ceil(clamped / 10));
+  const cLow = (POINT_BUY_COSTS[lowTier] ?? 0) * 10;
+  const cHigh = (POINT_BUY_COSTS[highTier] ?? 0) * 10;
+  if (lowTier === highTier) return cLow;
+  const frac = (clamped - lowTier * 10) / 10;
+  return Math.round(cLow + frac * (cHigh - cLow));
+}
+
+/**
+ * Built-in prerequisite lookup for iconic PF1e Core/APG/UC/UM feats so prerequisite enforcement
+ * works instantaneously even when lightweight Foundry compendium index entries omit `system.prereqs`.
+ */
+const CORE_FEAT_PREREQS = {
+  "power attack": "Str 13, BAB +1",
+  "cleave": "Str 13, Power Attack, BAB +1",
+  "great cleave": "Str 13, Power Attack, Cleave, BAB +4",
+  "cleaving finish": "Str 13, Power Attack, Cleave",
+  "improved bull rush": "Str 13, Power Attack, BAB +1",
+  "greater bull rush": "Str 13, Power Attack, Improved Bull Rush, BAB +6",
+  "improved overrun": "Str 13, Power Attack, BAB +1",
+  "improved sunder": "Str 13, Power Attack, BAB +1",
+  "greater sunder": "Str 13, Power Attack, Improved Sunder, BAB +6",
+  "furious focus": "Str 13, Power Attack, BAB +1",
+  "cornugon smash": "Power Attack, Intimidate 6 ranks",
+  "dazzling display": "Weapon Focus",
+  "shatter defenses": "Weapon Focus, Dazzling Display, BAB +6",
+  "dodge": "Dex 13",
+  "mobility": "Dex 13, Dodge",
+  "spring attack": "Dex 13, Dodge, Mobility, BAB +4",
+  "whirlwind attack": "Dex 13, Int 13, Combat Expertise, Dodge, Mobility, Spring Attack, BAB +4",
+  "wind stance": "Dex 15, Dodge, BAB +6",
+  "lightning stance": "Dex 17, Dodge, Wind Stance, BAB +11",
+  "combat expertise": "Int 13",
+  "improved disarm": "Int 13, Combat Expertise",
+  "greater disarm": "Int 13, Combat Expertise, Improved Disarm, BAB +6",
+  "improved feint": "Int 13, Combat Expertise",
+  "greater feint": "Int 13, Combat Expertise, Improved Feint, BAB +6",
+  "improved trip": "Int 13, Combat Expertise",
+  "greater trip": "Int 13, Combat Expertise, Improved Trip, BAB +6",
+  "improved reposition": "Int 13, Combat Expertise",
+  "improved steal": "Int 13, Combat Expertise",
+  "improved dirty trick": "Int 13, Combat Expertise",
+  "two-weapon fighting": "Dex 15",
+  "improved two-weapon fighting": "Dex 17, Two-Weapon Fighting, BAB +6",
+  "greater two-weapon fighting": "Dex 19, Two-Weapon Fighting, Improved Two-Weapon Fighting, BAB +11",
+  "two-weapon defense": "Dex 15, Two-Weapon Fighting",
+  "two-weapon rend": "Dex 17, Double Slice, Two-Weapon Fighting, Improved Two-Weapon Fighting, BAB +11",
+  "double slice": "Dex 15, Two-Weapon Fighting",
+  "precise shot": "Point-Blank Shot",
+  "improved precise shot": "Dex 19, Point-Blank Shot, Precise Shot, BAB +11",
+  "rapid shot": "Dex 13, Point-Blank Shot",
+  "manyshot": "Dex 17, Point-Blank Shot, Rapid Shot, BAB +6",
+  "clustered shots": "Point-Blank Shot, Precise Shot, BAB +6",
+  "far shot": "Point-Blank Shot",
+  "shot on the run": "Dex 13, Dodge, Mobility, Point-Blank Shot, BAB +4",
+  "snap shot": "Dex 13, Point-Blank Shot, Rapid Shot, Weapon Focus, BAB +6",
+  "deadly aim": "Dex 13, BAB +1",
+  "piranha strike": "Weapon Finesse, BAB +1",
+  "fencing grace": "Dex 13, Weapon Finesse, Weapon Focus",
+  "slashing grace": "Dex 13, Weapon Finesse, Weapon Focus",
+  "weapon focus": "BAB +1",
+  "weapon specialization": "Weapon Focus, Fighter level 4",
+  "greater weapon focus": "Weapon Focus, Fighter level 8",
+  "greater weapon specialization": "Weapon Focus, Greater Weapon Focus, Weapon Specialization, Fighter level 12",
+  "vital strike": "BAB +6",
+  "improved vital strike": "Vital Strike, BAB +11",
+  "greater vital strike": "Vital Strike, Improved Vital Strike, BAB +16",
+  "improved critical": "BAB +8",
+  "critical focus": "BAB +9",
+  "bleeding critical": "Critical Focus, BAB +11",
+  "staggering critical": "Critical Focus, BAB +13",
+  "stunning critical": "Critical Focus, Staggering Critical, BAB +17",
+  "critical mastery": "Critical Focus, Fighter level 14",
+  "lunge": "BAB +6",
+  "step up and strike": "Dex 13, Step Up, Following Step, BAB +6",
+  "following step": "Dex 13, Step Up",
+  "mounted archery": "Ride 1 rank, Mounted Combat",
+  "ride-by attack": "Ride 1 rank, Mounted Combat",
+  "spirited charge": "Ride 1 rank, Mounted Combat, Ride-By Attack",
+  "trample": "Ride 1 rank, Mounted Combat",
+  "mounted combat": "Ride 1 rank",
+  "greater spell focus": "Spell Focus",
+  "greater spell penetration": "Spell Penetration",
+  "augmented summoning": "Spell Focus",
+  "augment summoning": "Spell Focus",
+  "leadership": "Character level 7",
+  "brew potion": "Caster level 3",
+  "craft wondrous item": "Caster level 3",
+  "craft magic arms and armor": "Caster level 5",
+  "craft wand": "Caster level 5",
+  "forge ring": "Caster level 7",
+  "craft rod": "Caster level 9",
+  "craft staff": "Caster level 11",
+  "craft construct": "Craft Magic Arms and Armor, Craft Wondrous Item, Caster level 5",
+  "natural spell": "Wis 13, Druid level 4",
+  "improved initiative": "",
+  "toughness": "",
+  "weapon finesse": "",
+  "point-blank shot": "",
+  "combat reflexes": "",
+  "iron will": "",
+  "lightning reflexes": "",
+  "great fortitude": "",
+  "skill focus": ""
+};
+
+/**
+ * Evaluates PF1e / D200 feat prerequisites against a character draft/actor context.
+ * Returns `{ eligible: boolean, prereqText: string, unmet: string[] }`.
+ */
+export function evaluateFeatPrerequisites(feat, ctx = {}) {
+  const isD200 = ctx.isD200 !== false;
+  const scale = isD200 ? 10 : 1;
+  const nameKey = String(feat?.name || "").toLowerCase().replace(/\([^)]*\)/g, "").trim();
+  const rawPrereq = String(feat?.prereqs || feat?.system?.prereqs || CORE_FEAT_PREREQS[nameKey] || "").trim();
+  if (!rawPrereq || /^none$/i.test(rawPrereq) || feat?.isTrait) {
+    return { eligible: true, prereqText: rawPrereq, unmet: [] };
+  }
+
+  const abilitiesNative = ctx.abilitiesNative || {};
+  const babNative = Number(ctx.babNative ?? 0);
+  const totalLevel = Number(ctx.totalLevel ?? 1);
+  const classLevels = ctx.classLevels || {}; // { fighter: 4, wizard: 2 }
+  const maxCasterLevel = Number(ctx.maxCasterLevel ?? 0);
+  const ownedFeats = new Set((ctx.ownedFeats || []).map(n => String(n || "").toLowerCase().replace(/\([^)]*\)/g, "").trim()));
+  const skillRanksNative = ctx.skillRanksNative || {}; // { rid: 10, int: 60 }
+
+  const unmet = [];
+  const clauses = rawPrereq.split(/[,;]+/).map(s => s.trim()).filter(Boolean);
+  const abMap = { str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA" };
+  const skillNameToId = {
+    acrobatics: "acr", appraise: "apr", bluff: "blf", climb: "clm", diplomacy: "dip",
+    "disable device": "dev", disguise: "dis", "escape artist": "esc", fly: "fly",
+    "handle animal": "han", heal: "hea", intimidate: "int", linguistics: "lin",
+    perception: "per", ride: "rid", "sense motive": "sen", "sleight of hand": "slt",
+    spellcraft: "spl", stealth: "ste", survival: "sur", swim: "swm", "use magic device": "umd"
+  };
+
+  for (const clause of clauses) {
+    // 1. Ability score prereq (e.g., "Str 13", "Dex 15")
+    const abM = clause.match(/^(str|dex|con|int|wis|cha)\s+(\d+)$/i);
+    if (abM) {
+      const k = abM[1].toLowerCase();
+      const req1x = Number(abM[2]);
+      const reqNat = req1x * scale;
+      const curNat = Number(abilitiesNative[k] ?? (10 * scale));
+      if (curNat < reqNat) unmet.push(`${abMap[k]} ${reqNat} (have ${Math.round(curNat)})`);
+      continue;
+    }
+
+    // 2. BAB prereq (e.g., "BAB +1", "Base Attack Bonus +6")
+    const babM = clause.match(/^(?:bab|base attack bonus)\s*\+?(\d+)$/i);
+    if (babM) {
+      const reqNat = Number(babM[1]) * scale;
+      if (babNative < reqNat) unmet.push(`BAB +${reqNat} (have +${babNative})`);
+      continue;
+    }
+
+    // 3. Caster Level prereq (e.g., "Caster level 3")
+    const clM = clause.match(/^caster level\s+(\d+)$/i);
+    if (clM) {
+      const reqCl = Number(clM[1]);
+      if (maxCasterLevel < reqCl) unmet.push(`Caster Level ${reqCl} (have CL ${maxCasterLevel})`);
+      continue;
+    }
+
+    // 4. Character Level prereq (e.g., "Character level 7")
+    const chLvlM = clause.match(/^character level\s+(\d+)$/i);
+    if (chLvlM) {
+      const reqLv = Number(chLvlM[1]);
+      if (totalLevel < reqLv) unmet.push(`Character Level ${reqLv} (have Lvl ${totalLevel})`);
+      continue;
+    }
+
+    // 5. Class Level prereq (e.g., "Fighter level 4")
+    const clsLvlM = clause.match(/^([a-z][a-z\s-]+?)\s+level\s+(\d+)$/i);
+    if (clsLvlM) {
+      const clsLow = clsLvlM[1].trim().toLowerCase();
+      const reqLv = Number(clsLvlM[2]);
+      const haveLv = Object.entries(classLevels).reduce((acc, [k, v]) => k.toLowerCase().includes(clsLow) ? acc + Number(v || 0) : acc, 0);
+      if (haveLv < reqLv) unmet.push(`${clsLvlM[1].trim()} Level ${reqLv} (have ${haveLv})`);
+      continue;
+    }
+
+    // 6. Skill Ranks prereq (e.g., "Ride 1 rank", "Intimidate 6 ranks")
+    const skM = clause.match(/^([a-z\s()]+?)\s+(\d+)\s+ranks?$/i);
+    if (skM) {
+      const skLow = skM[1].trim().toLowerCase();
+      const reqNat = Number(skM[2]) * scale;
+      const skId = skillNameToId[skLow];
+      if (skId) {
+        const haveNat = Number(skillRanksNative[skId] || 0);
+        if (haveNat < reqNat) unmet.push(`${skM[1].trim()} ${reqNat} ranks (have ${haveNat})`);
+      }
+      continue;
+    }
+
+    // 7. Required Feat name check (only for clean feat-like clauses, ignoring vague prose like "ability to cast..." or "proficient with...")
+    if (!/\b(ability|proficient|proficiency|feature|class|racial|size|alignment|worship|patron|domain|bloodline|or\b)/i.test(clause) && clause.length <= 42) {
+      const reqNorm = clause.toLowerCase().replace(/\([^)]*\)/g, "").trim();
+      if (reqNorm && !ownedFeats.has(reqNorm)) {
+        unmet.push(`Feat: ${clause}`);
+      }
+    }
+  }
+
+  return { eligible: unmet.length === 0, prereqText: rawPrereq, unmet };
+}
+
+// ── Universal Floating Hover Preview Controller (Cached Compendium + Inline Summaries) ──
+const _HOVER_DOC_CACHE = new Map();
+let _hoverEl = null;
+
+function ensureHoverPreviewElement() {
+  if (typeof document === "undefined") return null;
+  if (_hoverEl && document.body.contains(_hoverEl)) return _hoverEl;
+  _hoverEl = document.getElementById("aeris-hover-preview");
+  if (!_hoverEl) {
+    _hoverEl = document.createElement("div");
+    _hoverEl.id = "aeris-hover-preview";
+    _hoverEl.style.display = "none";
+    document.body.appendChild(_hoverEl);
+  }
+  return _hoverEl;
+}
+
+export function hideUniversalHoverPreview() {
+  if (_hoverEl) _hoverEl.style.display = "none";
+}
+
+function positionHoverPreview(el, ev) {
+  if (!el || !ev) return;
+  const pad = 16;
+  const vw = window.innerWidth || 1280;
+  const vh = window.innerHeight || 800;
+  const rect = el.getBoundingClientRect();
+  const w = Math.max(280, rect.width || 360);
+  const h = Math.max(80, rect.height || 160);
+  let left = ev.clientX + pad;
+  let top = ev.clientY + pad;
+  if (left + w > vw - 12) left = Math.max(12, ev.clientX - w - pad);
+  if (top + h > vh - 12) top = Math.max(12, ev.clientY - h - pad);
+  el.style.left = `${Math.round(left)}px`;
+  el.style.top = `${Math.round(top)}px`;
+}
+
+/**
+ * Binds delegated universal hover previews onto any ApplicationV2 root element.
+ * Any descendant with `data-preview-title` will show a rich floating popover on hover,
+ * lazily fetching and caching Compendium descriptions when `data-preview-pack` + `data-preview-id` are present.
+ */
+export function bindUniversalHoverPreviews(root) {
+  if (!root || root._aerisHoverBound) return;
+  root._aerisHoverBound = true;
+  let activeTarget = null;
+  let reqToken = 0;
+
+  const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+  const renderCard = (title, meta, bodyHtml, isRawHtml = false) => {
+    const el = ensureHoverPreviewElement();
+    if (!el) return null;
+    el.innerHTML = `
+      <div class="aeris-hp-title">${esc(title)}</div>
+      ${meta ? `<div class="aeris-hp-meta">${esc(meta)}</div>` : ""}
+      <div class="aeris-hp-body">${isRawHtml ? bodyHtml : esc(bodyHtml || "Hover details loading...")}</div>
+    `;
+    el.style.display = "block";
+    return el;
+  };
+
+  root.addEventListener("mouseover", async (ev) => {
+    const target = ev.target?.closest?.("[data-preview-title]");
+    if (!target || !root.contains(target)) return;
+    if (target === activeTarget) return;
+    activeTarget = target;
+    const myToken = ++reqToken;
+
+    const title = target.dataset.previewTitle || "";
+    const meta = target.dataset.previewMeta || "";
+    const body = target.dataset.previewBody || "";
+    const pack = target.dataset.previewPack || "";
+    const id = target.dataset.previewId || "";
+
+    const el = renderCard(title, meta, body || (pack && id ? "Loading full PF1e description..." : ""), false);
+    positionHoverPreview(el, ev);
+
+    if (pack && id && !String(pack).startsWith("pack:") && !body) {
+      const cacheKey = `${pack}:${id}`;
+      let html = _HOVER_DOC_CACHE.get(cacheKey);
+      if (html === undefined) {
+        try {
+          const doc = await CompendiumCache.getDocument(pack, id);
+          const raw = String(doc?.system?.description?.value || "").replace(/<script[\s\S]*?<\/script>/gi, "");
+          const plain = raw.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          html = plain ? plain.slice(0, 620) + (plain.length > 620 ? "…" : "") : "Official PF1e Compendium entry.";
+          _HOVER_DOC_CACHE.set(cacheKey, html);
+        } catch (e) {
+          html = "Compendium entry details unavailable.";
+        }
+      }
+      if (myToken === reqToken && activeTarget === target) {
+        const el2 = renderCard(title, meta, html, false);
+        positionHoverPreview(el2, ev);
+      }
+    }
+  });
+
+  root.addEventListener("mousemove", (ev) => {
+    if (!activeTarget) return;
+    const el = ensureHoverPreviewElement();
+    if (el && el.style.display !== "none") positionHoverPreview(el, ev);
+  });
+
+  root.addEventListener("mouseout", (ev) => {
+    if (!activeTarget) return;
+    const rel = ev.relatedTarget;
+    if (rel && activeTarget.contains(rel)) return;
+    const next = rel?.closest?.("[data-preview-title]");
+    if (next === activeTarget) return;
+    activeTarget = null;
+    hideUniversalHoverPreview();
+  });
+
+  root.addEventListener("mouseleave", () => {
+    activeTarget = null;
+    hideUniversalHoverPreview();
+  });
+}
+
+// ── Live "📨 Ask GM Permission" Socket Bypass Registry ──
+const _pendingGmBypassResolvers = new Map();
+
+/**
+ * Sends a real-time socket permission request to the active GM for a one-time exception
+ * (e.g. stacking conflicting archetypes or bypassing an unmet feat prerequisite).
+ * Returns `Promise<{ approved: boolean, message?: string }>`.
+ */
+export function requestGmPermissionBypass({ kind = "feat", itemKey = "", itemName = "", reason = "", details = "" } = {}) {
+  if (game.user?.isGM) return Promise.resolve({ approved: true, message: "GM auto-approved." });
+  const onlineGm = game.users?.find(u => u.active && u.isGM);
+  if (!onlineGm || !game.socket) {
+    ui.notifications?.warn("No active GM is currently online to approve a one-time bypass.");
+    return Promise.resolve({ approved: false, message: "No active GM online." });
+  }
+  const requestId = foundry.utils.randomID(10);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      _pendingGmBypassResolvers.delete(requestId);
+      resolve({ approved: false, message: "GM permission request timed out (90s)." });
+    }, 90000);
+    _pendingGmBypassResolvers.set(requestId, (result) => {
+      clearTimeout(timer);
+      resolve(result);
+    });
+    game.socket.emit(`module.${MODULE_ID}`, {
+      action: "requestGmBypass",
+      requestId,
+      userId: game.user.id,
+      userName: game.user.name,
+      kind,
+      itemKey,
+      itemName,
+      reason,
+      details
+    });
+    ui.notifications?.info(`📨 Sent one-time permission request to GM for "${itemName}"...`);
+  });
+}
 
 const WBL_BY_LEVEL = {
   1: 150, 2: 1000, 3: 3000, 4: 6000, 5: 10500,
@@ -845,7 +1232,9 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
       [MODULE_ID]: {
         createdViaWizard: true,
         rulesetMode: isD200 ? "d200" : "pf1e",
-        disable10x: !isD200
+        disable10x: !isD200,
+        archetypesByClass: foundry.utils.deepClone(payload.archetypesByClass || {}),
+        classOptionsByClass: foundry.utils.deepClone(payload.classOptionsByClass || {})
       }
     }
   };
@@ -950,9 +1339,13 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     }
   }
 
+  const classesWithArchetypes = [];
   for (const agg of classSummaryMap.values()) {
     const classArchIds = payload.archetypesByClass?.[agg.def.name] || [];
     const classArchObjs = classArchIds.map(id => getArchetypeById(id)).filter(Boolean);
+    if (classArchObjs.length > 0) {
+      classesWithArchetypes.push({ className: agg.def.name, levels: agg.levels, archIds: classArchIds, archObjs: classArchObjs });
+    }
     const effDef = applyArchetypeOverrides(agg.def, classArchObjs);
 
     if (getMaxCastableSpellLevel(effDef, agg.levels) >= 0) anySpellcaster = true;
@@ -976,15 +1369,23 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
             obj.system.hd = Number(def.hd || obj.system.hd || 8);
             obj.system.bab = def.bab || obj.system.bab || "med";
             obj.system.skillsPerLevel = Number(def.skillsPerLevel ?? obj.system.skillsPerLevel ?? 2);
+            // Strip replaced base class features BEFORE creation so PF1e v12 never auto-adds Bravery/Armor Training/etc.!
+            stripReplacedClassAssociations(obj, classArchObjs);
           }
           obj.system.fc = {
             hp: { value: agg.fcHp * scale },
             skill: { value: agg.fcSkill * scale },
             alt: { value: agg.fcAlt, notes: altNotesText }
           };
-          if (!isD200) {
-            obj.flags = { ...(obj.flags || {}), [MODULE_ID]: { ...(obj.flags?.[MODULE_ID] || {}), disable10x: true } };
-          }
+          obj.flags = {
+            ...(obj.flags || {}),
+            [MODULE_ID]: {
+              ...(obj.flags?.[MODULE_ID] || {}),
+              ...(!isD200 ? { disable10x: true } : {}),
+              archetypeIds: [...classArchIds],
+              archetypeNames: classArchObjs.map(a => a.name)
+            }
+          };
           embeddedToCreate.push(obj);
           continue;
         }
@@ -1025,12 +1426,24 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           alt: { value: agg.fcAlt, notes: altNotesText }
         }
       },
-      ...(!isD200 ? { flags: { [MODULE_ID]: { disable10x: true } } } : {})
+      flags: {
+        [MODULE_ID]: {
+          ...(!isD200 ? { disable10x: true } : {}),
+          archetypeIds: [...classArchIds],
+          archetypeNames: classArchObjs.map(a => a.name)
+        }
+      }
     });
   }
 
-  // 2b. Selected Archetypes & Class Options (Domains, Bloodlines, Disciplines, Spheres, Passions, etc.)
+  // 2b. Selected Archetypes (Summary Marker + Real Level-Unlocked Replacement Class Features!) & Class Options
+  const classLevelTotals = new Map();
+  for (const agg of classSummaryMap.values()) {
+    classLevelTotals.set(agg.def.name, agg.levels);
+  }
+  const seenArchFeatNames = new Set();
   for (const [clsName, archIds] of Object.entries(payload.archetypesByClass || {})) {
+    const clsLvl = classLevelTotals.get(clsName) || Number(payload.startingLevel || 1);
     for (const aId of (Array.isArray(archIds) ? archIds : [])) {
       const aObj = getArchetypeById(aId);
       if (!aObj) continue;
@@ -1043,8 +1456,44 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
           description: {
             value: `<p><strong>Base Class:</strong> ${clsName} · <strong>Source:</strong> ${aObj._packShortName || "Expansion Pack"}</p>${aObj.replaces?.length ? `<p><strong>Alters / Replaces:</strong> ${aObj.replaces.join(", ")}</p>` : ""}<p>${aObj.summary || ""}</p>`
           }
+        },
+        flags: {
+          [MODULE_ID]: {
+            isArchetypeMarker: true,
+            archetypeId: aObj.id,
+            archetypeName: aObj.name,
+            baseClass: clsName
+          }
         }
       });
+
+      // Grant real mechanical archetype replacement features from World Compendium / pf1.class-abilities / Curated Table!
+      try {
+        const resolvedFeats = await resolveArchetypeFeaturesForLevel(clsName, aObj, { maxLevel: clsLvl, includeDocs: true });
+        for (const rf of resolvedFeats) {
+          const dedupeKey = `${clsName.toLowerCase()}::${String(rf.name || "").toLowerCase()}`;
+          if (seenArchFeatNames.has(dedupeKey)) continue;
+          seenArchFeatNames.add(dedupeKey);
+          if (rf.itemData) {
+            const copy = foundry.utils.deepClone(rf.itemData);
+            delete copy._id;
+            copy.flags = {
+              ...(copy.flags || {}),
+              [MODULE_ID]: {
+                ...(copy.flags?.[MODULE_ID] || {}),
+                isArchetypeFeature: true,
+                archetypeId: aObj.id,
+                archetypeName: aObj.name,
+                baseClass: clsName,
+                unlockLevel: rf.level
+              }
+            };
+            embeddedToCreate.push(copy);
+          }
+        }
+      } catch (err) {
+        console.warn(`[${MODULE_ID}] Could not resolve archetype features for ${aObj.name}:`, err);
+      }
     }
   }
   for (const [clsName, optIds] of Object.entries(payload.classOptionsByClass || {})) {
@@ -1289,7 +1738,17 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
     await actor.createEmbeddedDocuments("Item", embeddedToCreate);
   }
 
-  // 6. Apply Skill Ranks (PF1e v12 embedded skills AND legacy system.skills fallback)
+  // 5b. Post-creation archetype verification: remove any base class features PF1e v12 auto-added that are replaced!
+  for (const cwa of classesWithArchetypes) {
+    try {
+      await removeReplacedActorFeatures(actor, cwa.archObjs, cwa.className);
+    } catch (e) {
+      console.warn(`[${MODULE_ID}] Post-creation archetype feature cleanup failed:`, e);
+    }
+  }
+
+  // 6. Apply Granular Skill Ranks (PF1e v12 embedded skills AND legacy system.skills fallback)
+  const skillRanksNative = payload.skillRanksNative || null;
   const skillRanks = payload.skillRanks || {};
   const customSubskills = payload.customSubskills || [];
   const skillItemUpdates = [];
@@ -1297,10 +1756,15 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
   const newCustomSkillDocs = [];
 
   const embeddedSkills = actor.itemTypes?.skill || [];
-  for (const [sId, rankVal] of Object.entries(skillRanks)) {
-    const r = Math.max(0, Math.floor(Number(rankVal || 0)));
-    if (r <= 0) continue;
-    const rankScaled = isD200 ? r * 10 : r;
+  const skillKeys = new Set([
+    ...Object.keys(skillRanks),
+    ...Object.keys(skillRanksNative || {})
+  ]);
+  for (const sId of skillKeys) {
+    const rankScaled = skillRanksNative && skillRanksNative[sId] !== undefined
+      ? Math.max(0, Math.floor(Number(skillRanksNative[sId] || 0)))
+      : Math.max(0, Math.floor(Number(skillRanks[sId] || 0))) * scale;
+    if (rankScaled <= 0) continue;
     const matchItem = embeddedSkills.find(s =>
       String(s.system?.identifier || "").toLowerCase() === sId.toLowerCase()
       || String(s.system?.fullIdentifier || "").toLowerCase() === sId.toLowerCase()
@@ -1313,9 +1777,10 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
   }
 
   for (const cs of customSubskills) {
-    const r = Math.max(0, Math.floor(Number(cs.rank || 0)));
+    const rankScaled = cs.rankNative !== undefined
+      ? Math.max(0, Math.floor(Number(cs.rankNative || 0)))
+      : Math.max(0, Math.floor(Number(cs.rank || 0))) * scale;
     if (!cs.name?.trim()) continue;
-    const rankScaled = isD200 ? r * 10 : r;
     const grp = cs.group || "craft";
     const ident = cs.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "custom";
     newCustomSkillDocs.push({
@@ -1429,6 +1894,60 @@ export function initCharacterCreatorSocket() {
         ui.notifications.error(`Character creation failed: ${msg.error || "Unknown error"}`);
       }
     }
+
+    // Live "Ask GM Permission" One-Time Rule Bypass (Archetype Conflicts / Feat Prereqs)
+    if (msg.action === "requestGmBypass" && game.user.isGM) {
+      const activeGms = game.users.filter(u => u.active && u.isGM).sort((a, b) => a.id.localeCompare(b.id));
+      if (activeGms[0]?.id !== game.user.id) return;
+
+      const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+      let approved = false;
+      try {
+        approved = await DialogV2.confirm({
+          window: {
+            title: `📨 Player Permission Request — ${msg.userName || "Player"}`,
+            icon: "fas fa-gavel"
+          },
+          content: `
+            <div style="display:flex; flex-direction:column; gap:8px; font-size:0.92em;">
+              <p style="margin:0;"><strong>${esc(msg.userName || "A player")}</strong> is requesting a one-time rule exception:</p>
+              <div style="padding:8px 10px; border-radius:6px; background:rgba(214,162,74,0.12); border-left:3px solid #d6a24a;">
+                <div><strong>Type:</strong> ${msg.kind === "archetype" ? "Archetype Conflict Stacking" : "Feat Prerequisite Bypass"}</div>
+                <div><strong>Selection:</strong> ${esc(msg.itemName)}</div>
+                ${msg.reason ? `<div><strong>Blocked By:</strong> ${esc(msg.reason)}</div>` : ""}
+                ${msg.details ? `<div style="margin-top:4px; color:#b8c2d4;">${esc(msg.details)}</div>` : ""}
+              </div>
+              <p style="margin:0; font-size:0.85em; color:#a8b2c2;">Allow this one-time exception for this character build?</p>
+            </div>
+          `,
+          yes: { label: "✅ Approve One-Time Exception", icon: "fas fa-check" },
+          no: { label: "🚫 Deny", icon: "fas fa-times" }
+        });
+      } catch (e) {
+        approved = false;
+      }
+
+      game.socket.emit(`module.${MODULE_ID}`, {
+        action: "gmBypassResult",
+        requestId: msg.requestId,
+        userId: msg.userId,
+        approved: Boolean(approved),
+        itemName: msg.itemName
+      });
+    }
+
+    if (msg.action === "gmBypassResult" && msg.userId === game.user.id) {
+      const resolver = _pendingGmBypassResolvers.get(msg.requestId);
+      if (resolver) {
+        _pendingGmBypassResolvers.delete(msg.requestId);
+        resolver({
+          approved: Boolean(msg.approved),
+          message: msg.approved
+            ? `✅ GM approved one-time exception for "${msg.itemName}"!`
+            : `🚫 GM declined exception for "${msg.itemName}".`
+        });
+      }
+    }
   });
 }
 
@@ -1517,12 +2036,46 @@ export class WorldWelcomeApp extends ApplicationV2 {
     } else {
       this._restoreFocusId = null;
     }
+    // Preserve scroll positions across re-renders (Archetype list, Feat list, Race/Class lists, Main pane!)
+    this._savedScrollPositions = {};
+    content.querySelectorAll("[data-scroll-key]").forEach(el => {
+      if (el.dataset.scrollKey) this._savedScrollPositions[el.dataset.scrollKey] = el.scrollTop;
+    });
+    const mainScroll = content.querySelector("main .aeris-col-scroll");
+    if (mainScroll) this._savedScrollPositions.__main = mainScroll.scrollTop;
+    const rightColScroll = content.querySelector(".aeris-columns > .aeris-col-scroll");
+    if (rightColScroll) this._savedScrollPositions.__rightCol = rightColScroll.scrollTop;
+
     content.replaceChildren(result);
+  }
+
+  async close(options = {}) {
+    hideUniversalHoverPreview();
+    return super.close(options);
   }
 
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    // Restore scroll positions cleanly so toggling an archetype or skill never jumps to the top!
+    if (this._savedScrollPositions) {
+      for (const [k, pos] of Object.entries(this._savedScrollPositions)) {
+        if (k === "__main") {
+          const el = root.querySelector("main .aeris-col-scroll");
+          if (el) el.scrollTop = pos;
+        } else if (k === "__rightCol") {
+          const el = root.querySelector(".aeris-columns > .aeris-col-scroll");
+          if (el) el.scrollTop = pos;
+        } else {
+          const el = root.querySelector(`[data-scroll-key="${CSS.escape(k)}"]`);
+          if (el) el.scrollTop = pos;
+        }
+      }
+    }
+
+    // Bind universal floating hover previews across all selectable items
+    bindUniversalHoverPreviews(root);
 
     if (this._restoreFocusId) {
       const target = root.querySelector(`#${CSS.escape(this._restoreFocusId)}`);
@@ -1660,6 +2213,48 @@ export class CharacterCreatorApp extends ApplicationV2 {
     if (!Array.isArray(d.draftedQuirkIds)) {
       d.draftedQuirkIds = [];
     }
+    if (!d.gmApprovedBypasses || typeof d.gmApprovedBypasses !== "object") {
+      d.gmApprovedBypasses = { archetypes: [], feats: [] };
+    } else {
+      if (!Array.isArray(d.gmApprovedBypasses.archetypes)) d.gmApprovedBypasses.archetypes = [];
+      if (!Array.isArray(d.gmApprovedBypasses.feats)) d.gmApprovedBypasses.feats = [];
+    }
+
+    const scale = d.isD200 ? 10 : 1;
+    // Migrate Point Buy / Manual base scores into granular `baseAbilitiesNative`
+    if (!d.baseAbilitiesNative || typeof d.baseAbilitiesNative !== "object") {
+      d.baseAbilitiesNative = {};
+      for (const ab of ABILITIES) {
+        d.baseAbilitiesNative[ab.key] = Math.round(Number(d.baseAbilities?.[ab.key] ?? 10) * scale);
+      }
+    }
+    // Migrate levelPlan ASI into granular `asiSplit` (e.g. +7 DEX, +3 INT in D200!)
+    if (Array.isArray(d.levelPlan)) {
+      for (const lvl of d.levelPlan) {
+        if (lvl.level % 4 === 0 && (!lvl.asiSplit || typeof lvl.asiSplit !== "object")) {
+          lvl.asiSplit = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+          if (lvl.asiAbility && lvl.asiSplit[lvl.asiAbility] !== undefined) {
+            lvl.asiSplit[lvl.asiAbility] = scale;
+          }
+        }
+        if (lvl.hpRerollsUsed === undefined) lvl.hpRerollsUsed = 0;
+      }
+    }
+    // Migrate skillRanks into granular `skillRanksNative`
+    if (!d.skillRanksNative || typeof d.skillRanksNative !== "object") {
+      d.skillRanksNative = {};
+      for (const [k, v] of Object.entries(d.skillRanks || {})) {
+        const n = Math.max(0, Math.floor(Number(v || 0)));
+        if (n > 0) d.skillRanksNative[k] = n * scale;
+      }
+    }
+    if (Array.isArray(d.customSubskills)) {
+      for (const cs of d.customSubskills) {
+        if (cs && cs.rankNative === undefined) {
+          cs.rankNative = Math.max(0, Math.floor(Number(cs.rank || 0))) * scale;
+        }
+      }
+    }
   }
 
   _createInitialState(gmCfg) {
@@ -1687,6 +2282,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
       },
       statMethod: defaultMethod,
       baseAbilities: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      baseAbilitiesNative: {
+        str: gmCfg.defaultD200Mode !== false ? 100 : 10,
+        dex: gmCfg.defaultD200Mode !== false ? 100 : 10,
+        con: gmCfg.defaultD200Mode !== false ? 100 : 10,
+        int: gmCfg.defaultD200Mode !== false ? 100 : 10,
+        wis: gmCfg.defaultD200Mode !== false ? 100 : 10,
+        cha: gmCfg.defaultD200Mode !== false ? 100 : 10
+      },
       rolledPools: { roll_4d6_drop: [], roll_2d6_plus_6: [], roll_3d6: [], custom_roll: [] },
       rerollsByMethod: { roll_4d6_drop: 0, roll_2d6_plus_6: 0, roll_3d6: 0, custom_roll: 0 },
       poolAssignmentsByMethod: {
@@ -1702,13 +2305,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
         classDef: null,
         hpGained: 0,
         hpRolled: false,
+        hpRerollsUsed: 0,
         favoredBonus: "hp",
-        asiAbility: (i + 1) % 4 === 0 ? "str" : ""
+        asiAbility: (i + 1) % 4 === 0 ? "str" : "",
+        asiSplit: (i + 1) % 4 === 0 ? { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 } : null
       })),
       skillRanks: {},
+      skillRanksNative: {},
       customSubskills: [],
       archetypesByClass: {},
       classOptionsByClass: {},
+      gmApprovedBypasses: { archetypes: [], feats: [] },
       feats: [],
       selectedQuirkIds: [],
       draftedQuirkIds: [],
@@ -1768,8 +2375,10 @@ export class CharacterCreatorApp extends ApplicationV2 {
         classDef: prevClass ? foundry.utils.deepClone(prevClass) : null,
         hpGained: autoHp,
         hpRolled: false,
+        hpRerollsUsed: 0,
         favoredBonus: "hp",
-        asiAbility: lvlNum % 4 === 0 ? "str" : ""
+        asiAbility: lvlNum % 4 === 0 ? "str" : "",
+        asiSplit: lvlNum % 4 === 0 ? { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 } : null
       });
     }
     if (this.draft.levelPlan.length > target) {
@@ -1826,13 +2435,21 @@ export class CharacterCreatorApp extends ApplicationV2 {
       }
     } else {
       for (const ab of ABILITIES) {
-        const v1x = Number(st.baseAbilities?.[ab.key] ?? 10);
-        base[ab.key] = v1x;
-        baseNative[ab.key] = v1x * scale;
+        const rawNat = st.baseAbilitiesNative?.[ab.key];
+        if (rawNat !== undefined && Number.isFinite(Number(rawNat))) {
+          baseNative[ab.key] = isD200
+            ? Math.round(Number(rawNat) > 25 ? Number(rawNat) : Number(rawNat) * 10)
+            : Math.round(Number(rawNat) > 25 ? Number(rawNat) / 10 : Number(rawNat));
+          base[ab.key] = baseNative[ab.key] / scale;
+        } else {
+          const v1x = Number(st.baseAbilities?.[ab.key] ?? 10);
+          base[ab.key] = v1x;
+          baseNative[ab.key] = Math.round(v1x * scale);
+        }
       }
     }
 
-    // Racial & Level-up ASIs
+    // Racial & Granular Split Level-up ASIs (e.g. +7 DEX & +3 INT at Level 4 in D200!)
     const racial = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
     if (st.race?.mods) {
       for (const ab of ABILITIES) racial[ab.key] += Number(st.race.mods[ab.key] || 0);
@@ -1840,12 +2457,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
     if (st.race?.hasFlexPlus2 && st.race.flexAbility) {
       racial[st.race.flexAbility] += 2;
     }
-    const asi = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+    const asiNative = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
     for (const lvl of st.levelPlan) {
-      if (lvl.level % 4 === 0 && lvl.asiAbility && asi[lvl.asiAbility] !== undefined) {
-        asi[lvl.asiAbility] += 1;
+      if (lvl.level % 4 !== 0) continue;
+      if (lvl.asiSplit && typeof lvl.asiSplit === "object") {
+        for (const ab of ABILITIES) {
+          asiNative[ab.key] += Math.max(0, Math.round(Number(lvl.asiSplit[ab.key] || 0)));
+        }
+      } else if (lvl.asiAbility && asiNative[lvl.asiAbility] !== undefined) {
+        asiNative[lvl.asiAbility] += scale;
       }
     }
+    const asi = {};
+    for (const ab of ABILITIES) asi[ab.key] = asiNative[ab.key] / scale;
 
     const basePlusAsi = {};
     const basePlusAsiNative = {};
@@ -1853,8 +2477,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
     const finalAbilitiesNative = {};
     const finalMods = {};
     for (const ab of ABILITIES) {
-      basePlusAsiNative[ab.key] = Math.round(baseNative[ab.key] + (asi[ab.key] * scale));
-      finalAbilitiesNative[ab.key] = Math.round(baseNative[ab.key] + (racial[ab.key] * scale) + (asi[ab.key] * scale));
+      basePlusAsiNative[ab.key] = Math.round(baseNative[ab.key] + asiNative[ab.key]);
+      finalAbilitiesNative[ab.key] = Math.round(baseNative[ab.key] + (racial[ab.key] * scale) + asiNative[ab.key]);
       basePlusAsi[ab.key] = basePlusAsiNative[ab.key] / scale;
       finalAbilities[ab.key] = finalAbilitiesNative[ab.key] / scale;
       finalMods[ab.key] = isD200
@@ -1862,11 +2486,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
         : Math.floor((finalAbilitiesNative[ab.key] - 10) / 2);
     }
 
-    // Point buy spent
-    let pbSpent = 0;
+    // Point buy spent (native granular D200 or 1x classic)
+    const pbBudgetNative = Number(gmCfg.pointBuyBudget || 20) * (isD200 ? 10 : 1);
+    let pbSpentNative = 0;
     for (const ab of ABILITIES) {
-      pbSpent += POINT_BUY_COSTS[base[ab.key]] ?? 0;
+      pbSpentNative += getPointBuyCostNative(baseNative[ab.key], isD200);
     }
+    const pbSpent = isD200 ? Number((pbSpentNative / 10).toFixed(1)) : pbSpentNative;
 
     // Class aggregates (applying selected Archetype overrides live!)
     const classCounts = new Map();
@@ -1938,8 +2564,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
     }
     hasCaster = casterClasses.length > 0;
 
-    const totalSkillSpent = Object.values(st.skillRanks || {}).reduce((a, b) => a + Math.max(0, Number(b || 0)), 0)
-      + (st.customSubskills || []).reduce((a, cs) => a + Math.max(0, Number(cs.rank || 0)), 0);
+    const totalSkillPointsNative = totalSkillPoints * scale;
+    const totalSkillSpentNative = Object.values(st.skillRanksNative || {}).reduce((a, b) => a + Math.max(0, Math.floor(Number(b || 0))), 0)
+      + (st.customSubskills || []).reduce((a, cs) => a + Math.max(0, Math.floor(Number(cs.rankNative ?? (Number(cs.rank || 0) * scale)))), 0);
+    const totalSkillSpent = totalSkillSpentNative / scale;
+
+    const classLevelsByName = {};
+    for (const entry of classCounts.values()) {
+      const k = String(entry.def.name || "").toLowerCase();
+      classLevelsByName[k] = (classLevelsByName[k] || 0) + entry.levels;
+    }
+    const maxCasterLevel = casterClasses.reduce((m, c) => Math.max(m, Number(c.levels || 0)), 0);
 
     const fighterLevels = Array.from(classCounts.values()).filter(c => /fighter/i.test(c.def.name)).reduce((a, c) => a + c.levels, 0);
     const fighterBonusFeats = fighterLevels > 0 ? (1 + Math.floor(fighterLevels / 2)) : 0;
@@ -1966,20 +2601,28 @@ export class CharacterCreatorApp extends ApplicationV2 {
       baseNative,
       racial,
       asi,
+      asiNative,
       basePlusAsi,
       basePlusAsiNative,
       finalAbilities,
       finalAbilitiesNative,
       finalMods,
       pbSpent,
+      pbSpentNative,
+      pbBudgetNative,
       pbRemaining: Number(gmCfg.pointBuyBudget || 20) - pbSpent,
+      pbRemainingNative: pbBudgetNative - pbSpentNative,
       totalHp: totalHpScaled,
       bab: bab1x * scale,
       fort: fort1x * scale + finalMods.con,
       ref: ref1x * scale + finalMods.dex,
       will: will1x * scale + finalMods.wis,
       totalSkillPoints,
+      totalSkillPointsNative,
       totalSkillSpent,
+      totalSkillSpentNative,
+      classLevelsByName,
+      maxCasterLevel,
       classSkills,
       hasCaster,
       casterClasses,
@@ -2066,10 +2709,10 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
     const stepsMeta = [
       { num: 1, icon: "🪪", label: "Identity & Rules", ok: Boolean(st.identity.name?.trim()) },
-      { num: 2, icon: "📊", label: "Ability Scores", ok: st.statMethod !== "point_buy" || derived.pbRemaining >= 0 },
+      { num: 2, icon: "📊", label: "Ability Scores", ok: st.statMethod !== "point_buy" || derived.pbRemainingNative >= 0 },
       { num: 3, icon: "🧬", label: "Race / Heritage", ok: Boolean(st.race) },
       { num: 4, icon: "⚔️", label: "Classes (Per-Level)", ok: st.levelPlan.every(l => Boolean(l.classDef)) },
-      { num: 5, icon: "🎯", label: "Skills", ok: derived.totalSkillSpent <= derived.totalSkillPoints },
+      { num: 5, icon: "🎯", label: "Skills", ok: derived.totalSkillSpentNative <= derived.totalSkillPointsNative },
       { num: 6, icon: "🏅", label: "Feats & Traits", ok: true },
       { num: 7, icon: "✨", label: derived.hasCaster ? (() => {
         const sysSet = new Set(derived.casterClasses.map(c => c.powerSystem || "spells"));
@@ -2151,10 +2794,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
     // ── STEP 2: ABILITY SCORES ──
     else if (step === 2) {
       const scale = st.isD200 ? 10 : 1;
+      const granularPb = st.isD200 && gmCfg.allowGranularPointBuy !== false;
       const stdArrayNums = String(gmCfg.standardArrayCsv || "15,14,13,12,10,8").split(",").map(x => parseInt(x.trim(), 10)).filter(Number.isFinite);
       const stdArrayDisplay = stdArrayNums.map(n => n * scale).join(", ");
       const methodLabels = {
-        point_buy: `Point Buy (${gmCfg.pointBuyBudget} pts)`,
+        point_buy: granularPb ? `Granular Point Buy (${derived.pbBudgetNative} D200 pts)` : `Point Buy (${gmCfg.pointBuyBudget} pts)`,
         roll_4d6_drop: st.isD200 ? "Roll 4d60 Drop Lowest (Granular)" : "Roll 4d6 Drop Lowest",
         roll_2d6_plus_6: st.isD200 ? "Roll 2d60 + 60 (Heroic Granular)" : "Roll 2d6 + 6 (Heroic)",
         roll_3d6: st.isD200 ? "Roll 3d60 (Classic Granular)" : "Roll 3d6 (Classic)",
@@ -2187,8 +2831,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
             </select>
           </div>
           ${st.statMethod === "point_buy" ? `
-            <div class="aeris-count-pill" style="font-size:0.95em; padding:6px 14px; color:${derived.pbRemaining < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">
-              Points Remaining: ${derived.pbRemaining} / ${gmCfg.pointBuyBudget}
+            <div class="aeris-count-pill" style="font-size:0.95em; padding:6px 14px; color:${derived.pbRemainingNative < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">
+              Points Remaining: ${granularPb ? `${derived.pbRemainingNative} / ${derived.pbBudgetNative} D200 pts` : `${derived.pbRemaining} / ${gmCfg.pointBuyBudget} pts`}
             </div>
           ` : isRollMethod ? `
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -2202,25 +2846,37 @@ export class CharacterCreatorApp extends ApplicationV2 {
         </div>
 
         <div class="aeris-card">
-          <div style="display:grid; grid-template-columns: 1.3fr 1.25fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--aeris-border); font-size:0.78em; font-weight:700; color:var(--aeris-text-muted); text-transform:uppercase;">
+          <div style="display:grid; grid-template-columns: 1.2fr 1.6fr 0.65fr 0.65fr 0.75fr 0.85fr; gap:8px; padding-bottom:6px; border-bottom:1px solid var(--aeris-border); font-size:0.78em; font-weight:700; color:var(--aeris-text-muted); text-transform:uppercase;">
             <div>Ability</div><div>Base Score${st.isD200 ? " (Granular)" : ""}</div><div>Racial</div><div>Level ASI</div><div>Total${st.isD200 ? " (D200)" : ""}</div><div>${st.isD200 ? "D200 Mod" : "PF1e Mod"}</div>
           </div>
           ${ABILITIES.map(ab => {
             const baseVal = derived.base[ab.key];
             const baseDisp = Math.round(derived.baseNative[ab.key]);
             const racDisp = derived.racial[ab.key] * scale;
-            const asiDisp = derived.asi[ab.key] * scale;
+            const asiDisp = Math.round(derived.asiNative[ab.key] || 0);
             const totDisp = Math.round(derived.finalAbilitiesNative[ab.key]);
             const modVal = derived.finalMods[ab.key];
+            const minNat = Number(gmCfg.pointBuyMin ?? 7) * scale;
+            const maxNat = Number(gmCfg.pointBuyMax ?? 18) * scale;
+            const costDisp = getPointBuyCostNative(baseDisp, st.isD200);
 
             let baseControl = "";
             if (st.statMethod === "point_buy") {
-              baseControl = `
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <button type="button" class="cc-stat-dec aeris-btn-mini" data-ab="${ab.key}" ${baseVal <= gmCfg.pointBuyMin ? "disabled" : ""}>−</button>
+              baseControl = granularPb ? `
+                <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                  <button type="button" class="cc-stat-step aeris-btn-mini" data-ab="${ab.key}" data-delta="-10" ${baseDisp <= minNat ? "disabled" : ""} style="padding:2px 5px; font-size:0.75em;">−10</button>
+                  <button type="button" class="cc-stat-step aeris-btn-mini" data-ab="${ab.key}" data-delta="-1" ${baseDisp <= minNat ? "disabled" : ""} style="padding:2px 6px;">−1</button>
                   <strong style="min-width:34px; text-align:center;">${baseDisp}</strong>
-                  <button type="button" class="cc-stat-inc aeris-btn-mini" data-ab="${ab.key}" ${baseVal >= gmCfg.pointBuyMax ? "disabled" : ""}>+</button>
-                  <span style="font-size:0.78em; color:var(--aeris-text-muted);">(${POINT_BUY_COSTS[baseVal] ?? 0} pts)</span>
+                  <button type="button" class="cc-stat-step aeris-btn-mini" data-ab="${ab.key}" data-delta="1" ${baseDisp >= maxNat ? "disabled" : ""} style="padding:2px 6px;">+1</button>
+                  <button type="button" class="cc-stat-step aeris-btn-mini" data-ab="${ab.key}" data-delta="10" ${baseDisp >= maxNat ? "disabled" : ""} style="padding:2px 5px; font-size:0.75em;">+10</button>
+                  <span style="font-size:0.75em; color:var(--aeris-text-muted);">(${costDisp} pts)</span>
+                </div>
+              ` : `
+                <div style="display:flex; align-items:center; gap:6px;">
+                  <button type="button" class="cc-stat-step aeris-btn-mini" data-ab="${ab.key}" data-delta="${-scale}" ${baseVal <= gmCfg.pointBuyMin ? "disabled" : ""}>−</button>
+                  <strong style="min-width:34px; text-align:center;">${baseDisp}</strong>
+                  <button type="button" class="cc-stat-step aeris-btn-mini" data-ab="${ab.key}" data-delta="${scale}" ${baseVal >= gmCfg.pointBuyMax ? "disabled" : ""}>+</button>
+                  <span style="font-size:0.78em; color:var(--aeris-text-muted);">(${POINT_BUY_COSTS[Math.round(baseVal)] ?? 0} pts)</span>
                 </div>
               `;
             } else if (isPoolMethod) {
@@ -2239,7 +2895,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
             }
 
             return `
-              <div style="display:grid; grid-template-columns: 1.3fr 1.25fr 0.7fr 0.7fr 0.8fr 0.9fr; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
+              <div style="display:grid; grid-template-columns: 1.2fr 1.6fr 0.65fr 0.65fr 0.75fr 0.85fr; gap:8px; align-items:center; padding:8px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
                 <strong>${ab.label} (${ab.key.toUpperCase()})</strong>
                 <div>${baseControl}</div>
                 <span style="color:${racDisp > 0 ? "var(--aeris-success)" : racDisp < 0 ? "var(--aeris-danger)" : "var(--aeris-text-muted)"};">${racDisp >= 0 ? `+${racDisp}` : racDisp}</span>
@@ -2275,9 +2931,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
             ${gmCfg.allowCustomRace !== false ? `
               <button type="button" id="cc-custom-race-btn" class="aeris-btn-mini" style="padding:6px 10px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">✨ Create Custom Race</button>
             ` : ""}
-            <div class="aeris-list">
+            <div class="aeris-list" data-scroll-key="race-list">
               ${filteredRaces.map(r => `
-                <div class="aeris-list-row cc-race-row ${!st.race?.isCustom && st.race?.id === r._id ? "selected" : ""}" data-id="${r._id}" data-pack="${r._packCollection}">
+                <div class="aeris-list-row cc-race-row ${!st.race?.isCustom && st.race?.id === r._id ? "selected" : ""}" data-id="${r._id}" data-pack="${r._packCollection}" data-preview-title="${String(r.name).replace(/"/g, "&quot;")}" data-preview-meta="PF1e Race · ${classifyRaceCategory(r).toUpperCase()}" data-preview-pack="${r._packCollection}" data-preview-id="${r._id}">
                   <img src="${r.img || "icons/svg/mystery-man.svg"}" width="26" height="26" loading="lazy" />
                   <div class="aeris-row-main"><span class="aeris-row-title">${r.name}</span></div>
                 </div>
@@ -2440,13 +3096,19 @@ export class CharacterCreatorApp extends ApplicationV2 {
               ${gmCfg.allowCustomClass !== false ? `
                 <button type="button" id="cc-custom-class-btn" class="aeris-btn-mini" style="padding:6px 10px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">✨ Create Custom Class</button>
               ` : ""}
-              <div class="aeris-list">
+              <div class="aeris-list" data-scroll-key="class-list">
                 ${filteredClasses.map(c => {
                   const isPrC = Boolean(c.isPrestige || String(c.system?.subType || "").toLowerCase() === "prestige");
                   const is3pp = Boolean(c.is3pp);
                   const prereq = isPrC && c._isPackEntry ? checkPrestigePrerequisites(c, st, derived) : null;
+                  const metaParts = [
+                    isPrC ? "Prestige Class" : is3pp ? "3PP / Metzofitz Class" : "PF1e Class",
+                    c.hd ? `d${Number(c.hd) * scale} HD` : "",
+                    c.bab ? `${String(c.bab).toUpperCase()} BAB` : "",
+                    c._packShortName || ""
+                  ].filter(Boolean).join(" · ");
                   return `
-                    <div class="aeris-list-row cc-class-row ${curLvl.classDef && !curLvl.classDef.isCustom && curLvl.classDef.id === c._id ? "selected" : ""}" data-id="${esc(c._id)}" data-pack="${esc(c._packCollection)}" data-packentry="${c._isPackEntry ? "1" : "0"}">
+                    <div class="aeris-list-row cc-class-row ${curLvl.classDef && !curLvl.classDef.isCustom && curLvl.classDef.id === c._id ? "selected" : ""}" data-id="${esc(c._id)}" data-pack="${esc(c._packCollection)}" data-packentry="${c._isPackEntry ? "1" : "0"}" data-preview-title="${esc(c.name)}" data-preview-meta="${esc(metaParts)}" data-preview-body="${esc(c.summary || (c.prereqText ? `Prereqs: ${c.prereqText}` : ""))}" data-preview-pack="${c._isPackEntry ? "" : esc(c._packCollection)}" data-preview-id="${c._isPackEntry ? "" : esc(c._id)}">
                       <img src="${c.img || "icons/svg/sword.svg"}" width="24" height="24" loading="lazy" />
                       <div class="aeris-row-main">
                         <span class="aeris-row-title">${esc(c.name)}</span>
@@ -2533,14 +3195,21 @@ export class CharacterCreatorApp extends ApplicationV2 {
                     : selectedAlt
                       ? `${selectedAlt.is3pp ? `<span class="aeris-price-badge" style="margin-right:5px;">3PP</span>` : ""}${selectedAlt.description}${timesChosen > 1 ? ` (Selected ${timesChosen}× across your levels)` : ""}`
                       : "No standard bonus applied (use for custom house-rule favored class perks).";
-                return `
-                  <div class="aeris-card" style="display:grid; grid-template-columns: 0.8fr 1.2fr; gap:10px;">
+                  const maxHpRerolls = Math.max(0, Number(gmCfg.maxLevelUpHpRerolls ?? 0));
+                  const hpRerollsUsed = Number(curLvl.hpRerollsUsed || 0);
+                  const canRollLvlHp = gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || hpRerollsUsed < maxHpRerolls || isGM);
+                  return `
+                  <div class="aeris-card" style="display:grid; grid-template-columns: 0.9fr 1.1fr; gap:10px;">
                     <div>
                       <label class="aeris-field-label">Level ${curLvl.level} Hit Die Gain (Rule: ${gmCfg.hpRule})</label>
-                      <div style="display:flex; align-items:center; gap:8px;">
+                      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         <strong style="font-size:1.15em; color:var(--aeris-success);">+${Number(curLvl.hpGainedNative) > 0 ? Math.round(curLvl.hpGainedNative) : Math.round((curLvl.hpGained || 0) * scale)} HP</strong>
-                        ${gmCfg.hpRule === "rolled" && curLvl.level > 1 && (!curLvl.hpRolled || (curLvl.hpRerollsUsed || 0) < Number(gmCfg.maxLevelUpHpRerolls ?? 0) || isGM) ? `
-                          <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 ${curLvl.hpRolled ? "Reroll" : "Roll"} 1d${effCurDef.hd * scale}</button>
+                        ${gmCfg.hpRule === "rolled" && curLvl.level > 1 ? `
+                          ${canRollLvlHp ? `
+                            <button type="button" id="cc-roll-lvl-hp-btn" class="aeris-btn-mini">🎲 ${curLvl.hpRolled ? `Reroll (${isGM ? "GM" : `${hpRerollsUsed}/${maxHpRerolls}`})` : `Roll 1d${effCurDef.hd * scale}`}</button>
+                          ` : `
+                            <span class="aeris-count-pill" style="font-size:0.75em; color:#f5c542;">🔒 Locked (${hpRerollsUsed}/${maxHpRerolls} rerolls used)</span>
+                          `}
                         ` : ""}
                       </div>
                     </div>
@@ -2561,20 +3230,44 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 `;
               })()}
 
-              ${curLvl.level % 4 === 0 ? `
-                <div class="aeris-callout">
-                  <label class="aeris-field-label" style="color:var(--aeris-accent-strong);">Level ${curLvl.level} Ability Score Increase (+${1 * scale})</label>
-                  <select id="cc-lvl-asi" style="width:100%;">
-                    ${ABILITIES.map(ab => `<option value="${ab.key}" ${curLvl.asiAbility === ab.key ? "selected" : ""}>+${1 * scale} ${ab.label}</option>`).join("")}
-                  </select>
-                </div>
-              ` : ""}
+              ${curLvl.level % 4 === 0 ? (() => {
+                const asiBudget = scale;
+                const split = curLvl.asiSplit && typeof curLvl.asiSplit === "object"
+                  ? curLvl.asiSplit
+                  : { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0, ...(curLvl.asiAbility ? { [curLvl.asiAbility]: asiBudget } : {}) };
+                const spent = ABILITIES.reduce((a, ab) => a + Math.max(0, Number(split[ab.key] || 0)), 0);
+                const rem = asiBudget - spent;
+                return `
+                  <div class="aeris-callout" style="display:flex; flex-direction:column; gap:6px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                      <label class="aeris-field-label" style="margin:0; color:var(--aeris-accent-strong);">Level ${curLvl.level} Ability Score Increase (+${asiBudget} pts${st.isD200 ? " — Split Across Any Stats!" : ""})</label>
+                      <span class="aeris-count-pill" style="font-size:0.78em; color:${rem < 0 ? "var(--aeris-danger)" : rem === 0 ? "var(--aeris-success)" : "var(--aeris-accent-strong)"};">Remaining: ${rem} / ${asiBudget}</span>
+                    </div>
+                    <div style="display:grid; grid-template-columns: repeat(6, 1fr); gap:6px;">
+                      ${ABILITIES.map(ab => {
+                        const val = Math.max(0, Number(split[ab.key] || 0));
+                        return `
+                          <div style="background:#11141c; border:1px solid ${val > 0 ? "var(--aeris-accent)" : "var(--aeris-border)"}; border-radius:5px; padding:5px 4px; text-align:center; display:flex; flex-direction:column; gap:4px;">
+                            <strong style="font-size:0.78em; color:${val > 0 ? "var(--aeris-accent-strong)" : "var(--aeris-text-muted)"};">${ab.key.toUpperCase()}</strong>
+                            <div style="display:flex; justify-content:center; align-items:center; gap:4px;">
+                              <button type="button" class="cc-asi-step aeris-btn-mini" data-ab="${ab.key}" data-delta="-1" ${val <= 0 ? "disabled" : ""} style="padding:1px 6px;">−</button>
+                              <strong style="min-width:18px; font-size:0.9em; color:${val > 0 ? "var(--aeris-success)" : "var(--aeris-text)"};">+${val}</strong>
+                              <button type="button" class="cc-asi-step aeris-btn-mini" data-ab="${ab.key}" data-delta="1" ${rem <= 0 ? "disabled" : ""} style="padding:1px 6px;">+</button>
+                            </div>
+                            ${st.isD200 && rem > 0 ? `<button type="button" class="cc-asi-step aeris-btn-mini" data-ab="${ab.key}" data-delta="${rem}" style="padding:1px 4px; font-size:0.7em; color:var(--aeris-accent-strong);">+${rem} All</button>` : ""}
+                          </div>
+                        `;
+                      }).join("")}
+                    </div>
+                  </div>
+                `;
+              })() : ""}
 
               ${availArchs.length > 0 ? `
-                <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
+                <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px; flex:1 1 auto; min-height:310px;">
                   <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
                     <label class="aeris-field-label" style="margin:0; color:var(--aeris-accent-strong);">📜 ${esc(curClassName)} Archetypes (${selectedArchIds.length} selected / ${availArchs.length} available)</label>
-                    <input type="text" id="cc-arch-search" value="${esc(this.archSearch)}" placeholder="Filter archetypes..." style="width:170px; font-size:0.8em; padding:3px 7px;">
+                    <input type="text" id="cc-arch-search" value="${esc(this.archSearch)}" placeholder="Filter archetypes..." style="width:185px; font-size:0.8em; padding:3px 7px;">
                   </div>
                   ${curArchConflicts.length > 0 ? `
                     <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12); font-size:0.82em;">
@@ -2582,21 +3275,36 @@ export class CharacterCreatorApp extends ApplicationV2 {
                       ${curArchConflicts.map(c => `<div>• <strong>${esc(c.feature)}</strong> altered/replaced by BOTH <em>${esc(c.archetypes.join(" + "))}</em></div>`).join("")}
                     </div>
                   ` : ""}
-                  <div style="max-height:175px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; padding-right:4px;">
+                  <div class="cc-arch-list" data-scroll-key="arch-list" style="flex:1 1 auto; min-height:260px; max-height:430px; overflow-y:auto; display:flex; flex-direction:column; gap:5px; padding-right:4px;">
                     ${visibleArchs.map(a => {
                       const isSel = selectedArchIds.includes(a.id);
+                      const bypassKey = `${curClassName.toLowerCase()}::${a.id}`;
+                      const isBypassed = (st.gmApprovedBypasses?.archetypes || []).includes(bypassKey);
+                      const hypotheticalConflicts = !isSel && selectedArchObjs.length > 0
+                        ? checkArchetypeConflicts([...selectedArchObjs, a])
+                        : [];
+                      const conflictBlocked = !isSel && hypotheticalConflicts.length > 0
+                        && gmCfg.enforceArchetypeConflicts !== false && !isGM && !isBypassed;
+                      const conflictText = hypotheticalConflicts.map(c => `${c.feature} (${c.archetypes.join(" vs ")})`).join("; ");
+                      const previewMeta = `${a._packShortName || "PF1e Archetype"}${a.replaces?.length ? ` · Replaces: ${a.replaces.join(", ")}` : ""}`;
                       return `
-                        <label style="display:flex; align-items:flex-start; gap:7px; padding:5px 7px; border-radius:5px; background:#11141c; border:1px solid ${isSel ? "var(--aeris-accent)" : "var(--aeris-border)"}; cursor:pointer; font-size:0.82em;">
-                          <input type="checkbox" class="cc-arch-cb" data-cls="${esc(curClassName)}" data-archid="${esc(a.id)}" ${isSel ? "checked" : ""} style="margin-top:2px;">
+                        <div class="cc-arch-row" data-preview-title="${esc(a.name)} (${esc(curClassName)})" data-preview-meta="${esc(previewMeta)}" data-preview-body="${esc(a.summary || "Archetype for " + curClassName)}" style="display:flex; align-items:flex-start; gap:7px; padding:6px 8px; border-radius:5px; background:#11141c; border:1px solid ${isSel ? "var(--aeris-accent)" : conflictBlocked ? "rgba(242,108,108,0.45)" : "var(--aeris-border)"}; opacity:${conflictBlocked ? "0.78" : "1"}; font-size:0.82em;">
+                          <input type="checkbox" class="cc-arch-cb" data-cls="${esc(curClassName)}" data-archid="${esc(a.id)}" ${isSel ? "checked" : ""} ${conflictBlocked ? "disabled" : ""} style="margin-top:2px; cursor:${conflictBlocked ? "not-allowed" : "pointer"};">
                           <div style="min-width:0; flex:1;">
-                            <div style="display:flex; justify-content:space-between; gap:6px;">
-                              <strong>${esc(a.name)}</strong>
+                            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                              <strong>${esc(a.name)}${isBypassed ? ' <span style="color:#4cd98a; font-size:0.78em;">[GM Approved]</span>' : ""}</strong>
                               <span style="font-size:0.78em; color:var(--aeris-text-muted);">${esc(a._packShortName || "")}</span>
                             </div>
                             ${a.replaces?.length ? `<div style="font-size:0.82em; color:#f5c542;">Replaces: ${esc(a.replaces.join(", "))}</div>` : ""}
-                            <div style="font-size:0.85em; color:var(--aeris-text-muted);">${esc(a.summary)}</div>
+                            ${conflictBlocked ? `
+                              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:3px; padding:3px 6px; border-radius:4px; background:rgba(242,108,108,0.12); color:#ff9d9d; font-size:0.8em;">
+                                <span>🔒 Conflicts on: <strong>${esc(hypotheticalConflicts.map(c => c.feature).join(", "))}</strong></span>
+                                <button type="button" class="cc-ask-gm-arch-btn aeris-btn-mini" data-cls="${esc(curClassName)}" data-archid="${esc(a.id)}" data-archname="${esc(a.name)}" data-reason="${esc(conflictText)}" style="padding:2px 7px; font-size:0.9em; border-color:#f5c542; color:#f5c542; flex-shrink:0;">📨 Ask GM</button>
+                              </div>
+                            ` : ""}
+                            <div style="font-size:0.85em; color:var(--aeris-text-muted); margin-top:2px;">${esc(a.summary)}</div>
                           </div>
-                        </label>
+                        </div>
                       `;
                     }).join("") || '<div style="font-size:0.82em; color:var(--aeris-text-muted);">No archetypes match filter.</div>'}
                   </div>
@@ -2609,7 +3317,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                     <label class="aeris-field-label" style="margin:0; color:var(--aeris-accent-strong);">🎭 ${esc(curClassName)} Class Options (${selectedOptIds.length} chosen · Domains, Bloodlines, Disciplines, Spheres...)</label>
                     <input type="text" id="cc-opt-search" value="${esc(this.optSearch)}" placeholder="Filter options..." style="width:170px; font-size:0.8em; padding:3px 7px;">
                   </div>
-                  <div style="max-height:175px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px;">
+                  <div class="cc-opt-list" data-scroll-key="opt-list" style="max-height:220px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:4px;">
                     ${Array.from(optGroups.entries()).map(([grpName, grpItems]) => `
                       <div>
                         <div style="font-size:0.76em; font-weight:700; text-transform:uppercase; color:var(--aeris-accent); margin-bottom:3px;">${esc(grpName)} (${grpItems.length})</div>
@@ -2617,7 +3325,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                           ${grpItems.map(o => {
                             const isSel = selectedOptIds.includes(o.id);
                             return `
-                              <label title="${esc(o.summary)}" style="display:flex; align-items:flex-start; gap:6px; padding:4px 6px; border-radius:4px; background:#11141c; border:1px solid ${isSel ? "var(--aeris-success)" : "var(--aeris-border)"}; cursor:pointer; font-size:0.8em;">
+                              <label data-preview-title="${esc(o.name)} (${esc(grpName)})" data-preview-meta="${esc(curClassName)} · ${esc(o._packShortName || "Class Option")}" data-preview-body="${esc(o.summary)}" style="display:flex; align-items:flex-start; gap:6px; padding:4px 6px; border-radius:4px; background:#11141c; border:1px solid ${isSel ? "var(--aeris-success)" : "var(--aeris-border)"}; cursor:pointer; font-size:0.8em;">
                                 <input type="checkbox" class="cc-opt-cb" data-cls="${esc(curClassName)}" data-optid="${esc(o.id)}" ${isSel ? "checked" : ""} style="margin-top:2px;">
                                 <div style="min-width:0;">
                                   <strong style="display:block;">${esc(o.name)}</strong>
@@ -2638,14 +3346,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 5: SKILLS ──
+    // ── STEP 5: GRANULAR SKILLS (Single-Rank ±1 and ±10 Allocation in D200!) ──
     else if (step === 5) {
-      const remSkills = derived.totalSkillPoints - derived.totalSkillSpent;
       const scale = st.isD200 ? 10 : 1;
+      const maxRankNative = st.startingLevel * scale;
+      const totalPtsNative = derived.totalSkillPointsNative;
+      const spentNative = derived.totalSkillSpentNative;
+      const remNative = totalPtsNative - spentNative;
       bodyHtml = `
         <div class="aeris-section-title">
-          <span>Step 5: Allocate Skill Ranks (Max ${st.startingLevel * scale} ranks per skill · Class Skill +${3 * scale})</span>
-          <span class="aeris-count-pill" style="color:${remSkills < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remSkills * scale} / ${derived.totalSkillPoints * scale}</span>
+          <span>Step 5: Allocate Skill Ranks (Max ${maxRankNative} ranks per skill · Class Skill +${3 * scale}${st.isD200 ? " · True Granular ±1 / ±10!" : ""})</span>
+          <span class="aeris-count-pill" style="color:${remNative < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remNative} / ${totalPtsNative}</span>
         </div>
 
         <div class="aeris-card" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
@@ -2659,7 +3370,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
           </div>
           <div style="flex:1.4;">
             <label class="aeris-field-label">Specialty Name (Connects to Artisan's Workbench!)</label>
-            <input type="text" id="cc-new-sub-name" placeholder="e.g. Weapons, Blacksmithing, Alchemy, Cobbler..." style="width:100%;">
+            <input type="text" id="cc-new-sub-name" placeholder="e.g. Weapons, Armorsmith, Alchemy, Bowyer, Alchemy..." style="width:100%;">
           </div>
           <button type="button" id="cc-add-subskill-btn" class="aeris-btn-primary" style="padding:6px 12px;">+ Add Skill</button>
         </div>
@@ -2669,14 +3380,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
             <label class="aeris-field-label">Custom Craft / Profession / Perform Skills</label>
             ${st.customSubskills.map((cs, idx) => {
               const abKey = cs.group === "profession" ? "wis" : cs.group === "perform" ? "cha" : "int";
-              const totalBonus = (cs.rank * scale) + derived.finalMods[abKey] + (cs.rank > 0 ? 3 * scale : 0);
+              const rNat = Math.max(0, Math.floor(Number(cs.rankNative ?? (Number(cs.rank || 0) * scale))));
+              const totalBonus = rNat + derived.finalMods[abKey] + (rNat > 0 ? 3 * scale : 0);
               return `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
                   <span><strong>${cs.group === "profession" ? "Profession" : cs.group === "perform" ? "Perform" : "Craft"} (${cs.name})</strong> <span style="color:var(--aeris-text-muted);">(${abKey.toUpperCase()})</span></span>
-                  <div style="display:flex; align-items:center; gap:6px;">
-                    <button type="button" class="cc-sub-dec aeris-btn-mini" data-idx="${idx}">−</button>
-                    <strong style="min-width:28px; text-align:center;">${cs.rank * scale}</strong>
-                    <button type="button" class="cc-sub-inc aeris-btn-mini" data-idx="${idx}" ${cs.rank >= st.startingLevel || remSkills <= 0 ? "disabled" : ""}>+</button>
+                  <div style="display:flex; align-items:center; gap:4px;">
+                    ${st.isD200 ? `<button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="-10" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">−10</button>` : ""}
+                    <button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="-1" ${rNat <= 0 ? "disabled" : ""}>−${st.isD200 ? "1" : ""}</button>
+                    <strong style="min-width:30px; text-align:center;">${rNat}</strong>
+                    <button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="1" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""}>+${st.isD200 ? "1" : ""}</button>
+                    ${st.isD200 ? `<button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="10" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">+10</button>` : ""}
                     <span class="aeris-price-badge" style="min-width:48px; text-align:center;">${totalBonus >= 0 ? `+${totalBonus}` : totalBonus}</span>
                     <button type="button" class="cc-sub-del aeris-btn-mini" data-idx="${idx}" style="color:var(--aeris-danger);">✕</button>
                   </div>
@@ -2688,19 +3402,22 @@ export class CharacterCreatorApp extends ApplicationV2 {
 
         <div class="aeris-card" style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px 16px;">
           ${CORE_SKILLS.map(sk => {
-            const rank = Number(st.skillRanks?.[sk.id] || 0);
+            const rNat = Math.max(0, Math.floor(Number(st.skillRanksNative?.[sk.id] ?? (Number(st.skillRanks?.[sk.id] || 0) * scale))));
             const isCs = derived.classSkills.has(sk.id);
-            const bonus = (rank * scale) + derived.finalMods[sk.ability] + (isCs && rank > 0 ? 3 * scale : 0);
+            const bonus = rNat + derived.finalMods[sk.ability] + (isCs && rNat > 0 ? 3 * scale : 0);
+            const skMeta = `${sk.ability.toUpperCase()}-based Skill${isCs ? " · ★ Class Skill (+" + (3 * scale) + " once trained)" : ""}${sk.rt ? " · Trained Only" : ""}`;
             return `
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.84em;">
+              <div data-preview-title="${sk.name}" data-preview-meta="${skMeta}" data-preview-body="Current Ranks: ${rNat}/${maxRankNative}. Total Bonus: ${bonus >= 0 ? "+" + bonus : bonus} (Ranks ${rNat} + ${sk.ability.toUpperCase()} ${derived.finalMods[sk.ability] >= 0 ? "+" + derived.finalMods[sk.ability] : derived.finalMods[sk.ability]}${isCs && rNat > 0 ? ` + Class Skill +${3 * scale}` : ""})." style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.84em;">
                 <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                   ${isCs ? '<span style="color:var(--aeris-accent-strong); font-weight:700;" title="Class Skill">★</span> ' : ""}
                   <strong>${sk.name}</strong> <span style="color:var(--aeris-text-muted);">(${sk.ability.toUpperCase()})</span>
                 </span>
-                <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-                  <button type="button" class="cc-sk-dec aeris-btn-mini" data-id="${sk.id}" ${rank <= 0 ? "disabled" : ""}>−</button>
-                  <strong style="min-width:26px; text-align:center;">${rank * scale}</strong>
-                  <button type="button" class="cc-sk-inc aeris-btn-mini" data-id="${sk.id}" ${rank >= st.startingLevel || remSkills <= 0 ? "disabled" : ""}>+</button>
+                <div style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
+                  ${st.isD200 ? `<button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="-10" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">−10</button>` : ""}
+                  <button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="-1" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 5px;">−</button>
+                  <strong style="min-width:26px; text-align:center;">${rNat}</strong>
+                  <button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="1" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""} style="padding:1px 5px;">+</button>
+                  ${st.isD200 ? `<button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="10" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">+10</button>` : ""}
                   <span class="aeris-price-badge" style="min-width:44px; text-align:center;">${bonus >= 0 ? `+${bonus}` : bonus}</span>
                 </div>
               </div>
@@ -2710,7 +3427,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 6: FEATS & TRAITS (PF1e COMPENDIUM + 115+ TRAITS + ENABLED EXPANSION PACKS) ──
+    // ── STEP 6: FEATS & TRAITS (PF1e COMPENDIUM + 115+ TRAITS + PREREQ ENFORCEMENT + HOVER PREVIEWS) ──
     else if (step === 6) {
       const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
       const term = (this.featSearch || "").trim().toLowerCase();
@@ -2738,6 +3455,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const chosenFeats = st.feats.filter(f => !f.isTrait);
       const chosenTraits = st.feats.filter(f => f.isTrait);
       const enabledFeatPacks = (data.packSummaries || []).filter(p => p.enabled && p.counts.feats > 0);
+      const prereqCtx = {
+        isD200: Boolean(st.isD200),
+        abilitiesNative: derived.finalAbilitiesNative,
+        babNative: derived.bab,
+        totalLevel: st.startingLevel,
+        classLevels: derived.classLevelsByName,
+        maxCasterLevel: derived.maxCasterLevel,
+        ownedFeats: st.feats.map(x => x.name),
+        skillRanksNative: st.skillRanksNative || {}
+      };
+      const approvedFeatBypasses = new Set(st.gmApprovedBypasses?.feats || []);
 
       bodyHtml = `
         <div class="aeris-section-title">
@@ -2771,17 +3499,39 @@ export class CharacterCreatorApp extends ApplicationV2 {
                 </select>
               `}
             </div>
-            <div class="aeris-list">
-              ${filteredFeats.map(f => `
-                <div class="aeris-list-row cc-add-feat-row" data-id="${esc(f._id)}" data-pack="${esc(f._packCollection)}" data-name="${esc(f.name)}" data-img="${esc(f.img || "")}" data-packentry="${f._isPackEntry ? "1" : "0"}" data-istrait="${f.isTrait ? "1" : "0"}">
-                  <img src="${f.img || "icons/svg/book.svg"}" width="24" height="24" loading="lazy" />
-                  <div class="aeris-row-main">
-                    <span class="aeris-row-title">${f.isTrait ? `<span style="color:#4cd98a; font-size:0.78em;">[Trait]</span> ` : ""}${esc(f.name)}${f._packShortName ? ` <span style="font-size:0.75em; color:var(--aeris-accent-strong);">[${esc(f._packShortName)}]</span>` : ""}</span>
-                    ${f.summary ? `<span class="aeris-row-sub">${f.prereqs ? `Req: ${esc(f.prereqs)} · ` : ""}${esc(f.summary)}</span>` : ""}
+            <div class="aeris-list" data-scroll-key="feat-list">
+              ${filteredFeats.map(f => {
+                const alreadyPicked = st.feats.some(x => x.id === f._id || x.name.toLowerCase() === f.name.toLowerCase());
+                const prereqRes = evaluateFeatPrerequisites(f, prereqCtx);
+                const featBypassKey = normalizeEntityKey(f.name);
+                const isBypassed = approvedFeatBypasses.has(featBypassKey);
+                const blocked = !prereqRes.eligible && gmCfg.enforceFeatPrereqs !== false && !isGM && !isBypassed;
+                const previewMeta = [
+                  f.isTrait ? `Trait (${f.traitCategory || "General"})` : (f._packShortName || "PF1e Feat"),
+                  prereqRes.prereqText ? `Prereqs: ${prereqRes.prereqText}` : ""
+                ].filter(Boolean).join(" · ");
+                return `
+                  <div class="aeris-list-row ${blocked ? "cc-feat-blocked" : "cc-add-feat-row"}" data-id="${esc(f._id)}" data-pack="${esc(f._packCollection)}" data-name="${esc(f.name)}" data-img="${esc(f.img || "")}" data-packentry="${f._isPackEntry ? "1" : "0"}" data-istrait="${f.isTrait ? "1" : "0"}" data-blocked="${blocked ? "1" : "0"}" data-preview-title="${esc(f.name)}" data-preview-meta="${esc(previewMeta)}" data-preview-body="${esc(f.summary || "")}" data-preview-pack="${f._isPackEntry ? "" : esc(f._packCollection)}" data-preview-id="${f._isPackEntry ? "" : esc(f._id)}" style="${blocked ? "opacity:0.78; cursor:default; border-color:rgba(242,108,108,0.35);" : ""}">
+                    <img src="${f.img || "icons/svg/book.svg"}" width="24" height="24" loading="lazy" />
+                    <div class="aeris-row-main">
+                      <span class="aeris-row-title">
+                        ${f.isTrait ? `<span style="color:#4cd98a; font-size:0.78em;">[Trait]</span> ` : ""}
+                        ${esc(f.name)}
+                        ${f._packShortName ? ` <span style="font-size:0.75em; color:var(--aeris-accent-strong);">[${esc(f._packShortName)}]</span>` : ""}
+                        ${isBypassed ? ` <span style="font-size:0.74em; color:#4cd98a;">[GM Approved]</span>` : ""}
+                      </span>
+                      ${!prereqRes.eligible ? `<span class="aeris-row-sub" style="color:${blocked ? "#ff9d9d" : "#f5c542"};">🔒 Missing: ${esc(prereqRes.unmet.join(", "))}</span>` : (f.summary ? `<span class="aeris-row-sub">${prereqRes.prereqText ? `Req: ${esc(prereqRes.prereqText)} · ` : ""}${esc(f.summary)}</span>` : (prereqRes.prereqText ? `<span class="aeris-row-sub" style="color:#4cd98a;">✓ Prereqs met (${esc(prereqRes.prereqText)})</span>` : ""))}
+                    </div>
+                    ${alreadyPicked ? `
+                      <span class="aeris-price-badge" style="color:#4cd98a;">✓ Added</span>
+                    ` : blocked ? `
+                      <button type="button" class="cc-ask-gm-feat-btn aeris-btn-mini" data-id="${esc(f._id)}" data-pack="${esc(f._packCollection)}" data-name="${esc(f.name)}" data-img="${esc(f.img || "")}" data-packentry="${f._isPackEntry ? "1" : "0"}" data-istrait="${f.isTrait ? "1" : "0"}" data-reason="${esc(prereqRes.unmet.join(", "))}" style="padding:2px 7px; font-size:0.76em; border-color:#f5c542; color:#f5c542; flex-shrink:0;">📨 Ask GM</button>
+                    ` : `
+                      <span class="aeris-price-badge">+ Add</span>
+                    `}
                   </div>
-                  <span class="aeris-price-badge">+ Add</span>
-                </div>
-              `).join("") || '<div class="aeris-empty-state">No feats or traits match your filter.</div>'}
+                `;
+              }).join("") || '<div class="aeris-empty-state">No feats or traits match your filter.</div>'}
             </div>
           </div>
 
@@ -3009,9 +3759,9 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   }).join("")}
                 </select>
               </div>
-              <div class="aeris-list">
+              <div class="aeris-list" data-scroll-key="spell-list">
                 ${visibleEntries.map(en => `
-                  <div class="aeris-list-row cc-add-spell-row" data-id="${esc(en.id)}" data-pack="${esc(en.pack)}" data-name="${esc(en.name)}" data-img="${esc(en.img)}" data-caster="${esc(activeCaster.name)}" data-splvl="${en.spLvl}" data-packentry="${en.isPackEntry ? "1" : "0"}" data-psys="${esc(en.powerSystem)}">
+                  <div class="aeris-list-row cc-add-spell-row" data-id="${esc(en.id)}" data-pack="${esc(en.pack)}" data-name="${esc(en.name)}" data-img="${esc(en.img)}" data-caster="${esc(activeCaster.name)}" data-splvl="${en.spLvl}" data-packentry="${en.isPackEntry ? "1" : "0"}" data-psys="${esc(en.powerSystem)}" data-preview-title="${esc(en.name)}" data-preview-meta="${esc(en.sub)}" data-preview-body="${esc(en.summary || "")}" data-preview-pack="${en.isPackEntry ? "" : esc(en.pack)}" data-preview-id="${en.isPackEntry ? "" : esc(en.id)}">
                     <img src="${en.img}" width="24" height="24" loading="lazy" />
                     <div class="aeris-row-main">
                       <span class="aeris-row-title">${esc(en.name)}</span>
@@ -3105,7 +3855,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
                       ? `Magic Gear (${item.slot || "wondrous"})`
                       : `Adventuring / Crafting Supply`;
                 return `
-                  <div class="aeris-list-row" style="justify-content:space-between; opacity:${canAfford ? "1" : "0.55"};">
+                  <div class="aeris-list-row" data-preview-title="${esc(item.name)}" data-preview-meta="${esc(sub)} · ${price.toLocaleString()} GP" data-preview-body="${esc(item.desc || `${item.name} (${sub}). Base Price: ${price.toLocaleString()} GP.`)}" style="justify-content:space-between; opacity:${canAfford ? "1" : "0.55"};">
                     <div style="display:flex; align-items:center; gap:7px; min-width:0; flex:1;">
                       <img src="${item.img || "icons/svg/item-bag.svg"}" width="24" height="24" loading="lazy" />
                       <div style="min-width:0;">
@@ -3179,9 +3929,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (!st.identity.name?.trim()) missing.push("Character Name (Step 1)");
       if (!st.race) missing.push("Race / Heritage (Step 3)");
       if (!st.levelPlan.every(l => Boolean(l.classDef))) missing.push("Class for every level (Step 4)");
-      if (st.statMethod === "point_buy" && derived.pbRemaining < 0) missing.push("Point Buy budget exceeded (Step 2)");
-      if (derived.totalSkillSpent > derived.totalSkillPoints) missing.push("Too many skill ranks spent (Step 5)");
+      if (st.statMethod === "point_buy" && derived.pbRemainingNative < 0) missing.push("Point Buy budget exceeded (Step 2)");
+      if (derived.totalSkillSpentNative > derived.totalSkillPointsNative) missing.push("Too many skill ranks spent (Step 5)");
       if (derived.remainingGold < 0 && !isGM) missing.push("Starting Gold budget exceeded (Step 8)");
+      if (gmCfg.enforceArchetypeConflicts !== false && !isGM && (derived.archetypeConflicts || []).length > 0) {
+        const unapproved = derived.archetypeConflicts.filter(c => {
+          const ids = st.archetypesByClass?.[c.className] || [];
+          const approved = st.gmApprovedBypasses?.archetypes || [];
+          return !ids.some(id => approved.includes(`${c.className.toLowerCase()}::${id}`));
+        });
+        if (unapproved.length > 0) missing.push("Unresolved Archetype Conflict (Step 4)");
+      }
 
       bodyHtml = `
         <div class="aeris-section-title">Step 9: Final Review &amp; Character Creation</div>
@@ -3263,7 +4021,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
             ` : ""}
           </div>
           <div class="aeris-card">
-            <label class="aeris-field-label">Spells / Powers / Talents (${st.spells.length}) &amp; Skills (${derived.totalSkillSpent * scale}/${derived.totalSkillPoints * scale} ranks)</label>
+            <label class="aeris-field-label">Spells / Powers / Talents (${st.spells.length}) &amp; Skills (${derived.totalSkillSpentNative}/${derived.totalSkillPointsNative} ranks)</label>
             <div style="font-size:0.84em;">${st.spells.length ? st.spells.map(s => s.name).join(", ") : "None selected"}</div>
           </div>
         </div>
@@ -3328,12 +4086,46 @@ export class CharacterCreatorApp extends ApplicationV2 {
     } else {
       this._restoreFocusId = null;
     }
+    // Preserve scroll positions across re-renders (Archetype list, Feat list, Race/Class lists, Main pane!)
+    this._savedScrollPositions = {};
+    content.querySelectorAll("[data-scroll-key]").forEach(el => {
+      if (el.dataset.scrollKey) this._savedScrollPositions[el.dataset.scrollKey] = el.scrollTop;
+    });
+    const mainScroll = content.querySelector("main .aeris-col-scroll");
+    if (mainScroll) this._savedScrollPositions.__main = mainScroll.scrollTop;
+    const rightColScroll = content.querySelector(".aeris-columns > .aeris-col-scroll");
+    if (rightColScroll) this._savedScrollPositions.__rightCol = rightColScroll.scrollTop;
+
     content.replaceChildren(result);
+  }
+
+  async close(options = {}) {
+    hideUniversalHoverPreview();
+    return super.close(options);
   }
 
   _onRender() {
     const root = this.element;
     if (!root) return;
+
+    // Restore scroll positions cleanly so toggling an archetype or skill never jumps to the top!
+    if (this._savedScrollPositions) {
+      for (const [k, pos] of Object.entries(this._savedScrollPositions)) {
+        if (k === "__main") {
+          const el = root.querySelector("main .aeris-col-scroll");
+          if (el) el.scrollTop = pos;
+        } else if (k === "__rightCol") {
+          const el = root.querySelector(".aeris-columns > .aeris-col-scroll");
+          if (el) el.scrollTop = pos;
+        } else {
+          const el = root.querySelector(`[data-scroll-key="${CSS.escape(k)}"]`);
+          if (el) el.scrollTop = pos;
+        }
+      }
+    }
+
+    // Bind universal floating hover previews across all selectable items
+    bindUniversalHoverPreviews(root);
 
     if (this._restoreFocusId) {
       const target = root.querySelector(`#${CSS.escape(this._restoreFocusId)}`);
@@ -3415,7 +4207,33 @@ export class CharacterCreatorApp extends ApplicationV2 {
       }).render(true);
     });
     root.querySelector("#cc-d200-mode")?.addEventListener("change", e => {
-      this.draft.isD200 = e.target.checked;
+      const prevD200 = Boolean(this.draft.isD200);
+      const nextD200 = e.target.checked;
+      this.draft.isD200 = nextD200;
+      if (prevD200 !== nextD200) {
+        const factor = nextD200 ? 10 : 0.1;
+        this.draft.baseAbilitiesNative = this.draft.baseAbilitiesNative || {};
+        for (const ab of ABILITIES) {
+          const cur = Number(this.draft.baseAbilitiesNative[ab.key] ?? (Number(this.draft.baseAbilities?.[ab.key] ?? 10) * (prevD200 ? 10 : 1)));
+          this.draft.baseAbilitiesNative[ab.key] = Math.round(cur * factor);
+        }
+        for (const lvl of (this.draft.levelPlan || [])) {
+          if (lvl.asiSplit) {
+            for (const ab of ABILITIES) {
+              lvl.asiSplit[ab.key] = Math.round(Number(lvl.asiSplit[ab.key] || 0) * factor);
+            }
+          }
+          if (lvl.hpGainedNative) lvl.hpGainedNative = Math.max(1, Math.round(lvl.hpGainedNative * factor));
+        }
+        if (this.draft.skillRanksNative) {
+          for (const k of Object.keys(this.draft.skillRanksNative)) {
+            this.draft.skillRanksNative[k] = Math.round(Number(this.draft.skillRanksNative[k] || 0) * factor);
+          }
+        }
+        for (const cs of (this.draft.customSubskills || [])) {
+          if (cs.rankNative !== undefined) cs.rankNative = Math.round(Number(cs.rankNative || 0) * factor);
+        }
+      }
       this.render();
     });
     root.querySelector("#cc-start-level")?.addEventListener("change", e => {
@@ -3431,14 +4249,18 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this._normalizeDraftStructure();
       this.render();
     });
-    root.querySelectorAll(".cc-stat-dec").forEach(btn => btn.addEventListener("click", () => {
+    root.querySelectorAll(".cc-stat-step").forEach(btn => btn.addEventListener("click", () => {
       const ab = btn.dataset.ab;
-      this.draft.baseAbilities[ab] = Math.max(gmCfg.pointBuyMin, (this.draft.baseAbilities[ab] || 10) - 1);
-      this.render();
-    }));
-    root.querySelectorAll(".cc-stat-inc").forEach(btn => btn.addEventListener("click", () => {
-      const ab = btn.dataset.ab;
-      this.draft.baseAbilities[ab] = Math.min(gmCfg.pointBuyMax, (this.draft.baseAbilities[ab] || 10) + 1);
+      const delta = parseInt(btn.dataset.delta, 10) || 0;
+      const isD200 = Boolean(this.draft.isD200);
+      const scale = isD200 ? 10 : 1;
+      const minNat = Number(gmCfg.pointBuyMin ?? 7) * scale;
+      const maxNat = Number(gmCfg.pointBuyMax ?? 18) * scale;
+      this.draft.baseAbilitiesNative = this.draft.baseAbilitiesNative || {};
+      const curNat = Number(this.draft.baseAbilitiesNative[ab] ?? Math.round((this.draft.baseAbilities[ab] || 10) * scale));
+      const nextNat = Math.max(minNat, Math.min(maxNat, curNat + delta));
+      this.draft.baseAbilitiesNative[ab] = nextNat;
+      this.draft.baseAbilities[ab] = nextNat / scale;
       this.render();
     }));
     root.querySelectorAll(".cc-manual-stat").forEach(inp => inp.addEventListener("change", () => {
@@ -3575,9 +4397,14 @@ export class CharacterCreatorApp extends ApplicationV2 {
     const assignClassToCurrentLevel = (classDef) => {
       const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur) return;
+      const sameClass = cur.classDef && cur.classDef.name === classDef.name && Number(cur.classDef.hd) === Number(classDef.hd);
       cur.classDef = foundry.utils.deepClone(classDef);
-      cur.hpGained = this._calcDefaultHpForLevel(classDef.hd || 8, cur.level, gmCfg.hpRule);
-      cur.hpRolled = false;
+      // Do NOT clear an already-rolled HP lock unless the class actually changed Hit Die (or GM)!
+      if (!sameClass && (!cur.hpRolled || game.user.isGM)) {
+        cur.hpGained = this._calcDefaultHpForLevel(classDef.hd || 8, cur.level, gmCfg.hpRule);
+        cur.hpGainedNative = 0;
+        cur.hpRolled = false;
+      }
       this.render();
     };
     root.querySelectorAll(".cc-class-row").forEach(row => row.addEventListener("click", async () => {
@@ -3603,9 +4430,23 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const archId = cb.dataset.archid;
       if (!cls || !archId) return;
       this.draft.archetypesByClass = this.draft.archetypesByClass || {};
-      const list = new Set(this.draft.archetypesByClass[cls] || []);
-      if (cb.checked) list.add(archId);
-      else list.delete(archId);
+      const currentIds = Array.from(this.draft.archetypesByClass[cls] || []);
+      const list = new Set(currentIds);
+      if (cb.checked) {
+        const candidateObj = getArchetypeById(archId);
+        const existingObjs = currentIds.map(id => getArchetypeById(id)).filter(Boolean);
+        const conflicts = candidateObj ? checkArchetypeConflicts([...existingObjs, candidateObj]) : [];
+        const bypassKey = `${cls.toLowerCase()}::${archId}`;
+        const isBypassed = (this.draft.gmApprovedBypasses?.archetypes || []).includes(bypassKey);
+        if (conflicts.length > 0 && gmCfg.enforceArchetypeConflicts !== false && !game.user.isGM && !isBypassed) {
+          cb.checked = false;
+          ui.notifications.warn(`🔒 Archetype conflict on: ${conflicts.map(c => c.feature).join(", ")}. Click "📨 Ask GM" to request a one-time exception.`);
+          return;
+        }
+        list.add(archId);
+      } else {
+        list.delete(archId);
+      }
       this.draft.archetypesByClass[cls] = Array.from(list);
       // Re-sync default HP if archetype changed Hit Die (e.g. Legendary Monk d10)
       const archObjs = this.draft.archetypesByClass[cls].map(id => getArchetypeById(id)).filter(Boolean);
@@ -3614,6 +4455,36 @@ export class CharacterCreatorApp extends ApplicationV2 {
           const eff = applyArchetypeOverrides(lvl.classDef, archObjs);
           lvl.hpGained = this._calcDefaultHpForLevel(eff.hd || 8, lvl.level, gmCfg.hpRule);
         }
+      }
+      this.render();
+    }));
+    root.querySelectorAll(".cc-ask-gm-arch-btn").forEach(btn => btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const cls = btn.dataset.cls;
+      const archId = btn.dataset.archid;
+      const archName = btn.dataset.archname;
+      const reason = btn.dataset.reason || "Conflicting replaced class features";
+      btn.disabled = true;
+      btn.textContent = "⏳ Waiting...";
+      const res = await requestGmPermissionBypass({
+        kind: "archetype",
+        itemKey: `${cls.toLowerCase()}::${archId}`,
+        itemName: `${archName} (${cls})`,
+        reason,
+        details: `Character: ${this.draft.identity?.name || "Unnamed"}`
+      });
+      if (res.approved) {
+        this.draft.gmApprovedBypasses = this.draft.gmApprovedBypasses || { archetypes: [], feats: [] };
+        const key = `${cls.toLowerCase()}::${archId}`;
+        if (!this.draft.gmApprovedBypasses.archetypes.includes(key)) this.draft.gmApprovedBypasses.archetypes.push(key);
+        this.draft.archetypesByClass = this.draft.archetypesByClass || {};
+        const set = new Set(this.draft.archetypesByClass[cls] || []);
+        set.add(archId);
+        this.draft.archetypesByClass[cls] = Array.from(set);
+        await this._saveDraft({ silent: true });
+        ui.notifications.info(res.message || `✅ GM approved "${archName}"!`);
+      } else {
+        ui.notifications.warn(res.message || `🚫 GM declined "${archName}".`);
       }
       this.render();
     }));
@@ -3660,15 +4531,26 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur?.classDef) return;
       for (let i = this.editingLevelIdx; i < this.draft.levelPlan.length; i++) {
-        this.draft.levelPlan[i].classDef = foundry.utils.deepClone(cur.classDef);
-        this.draft.levelPlan[i].hpGained = this._calcDefaultHpForLevel(cur.classDef.hd || 8, this.draft.levelPlan[i].level, gmCfg.hpRule);
-        this.draft.levelPlan[i].hpRolled = false;
+        const slot = this.draft.levelPlan[i];
+        const sameHd = slot.classDef && Number(slot.classDef.hd) === Number(cur.classDef.hd);
+        slot.classDef = foundry.utils.deepClone(cur.classDef);
+        if (!slot.hpRolled || (!sameHd && game.user.isGM)) {
+          slot.hpGained = this._calcDefaultHpForLevel(cur.classDef.hd || 8, slot.level, gmCfg.hpRule);
+          slot.hpGainedNative = 0;
+          slot.hpRolled = false;
+        }
       }
       this.render();
     });
     root.querySelector("#cc-roll-lvl-hp-btn")?.addEventListener("click", async () => {
       const cur = this.draft.levelPlan[this.editingLevelIdx];
       if (!cur?.classDef) return;
+      const maxHpRerolls = Math.max(0, Number(gmCfg.maxLevelUpHpRerolls ?? 0));
+      const used = Number(cur.hpRerollsUsed || 0);
+      if (cur.hpRolled && used >= maxHpRerolls && !game.user.isGM) {
+        ui.notifications.warn(`🔒 Level ${cur.level} HP roll is locked (${used}/${maxHpRerolls} rerolls used).`);
+        return;
+      }
       const isD200 = Boolean(this.draft.isD200);
       const hd = Number(cur.classDef.hd || 8);
       const dieFaces = isD200 ? hd * 10 : hd;
@@ -3676,11 +4558,13 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const r = await new Roll(`1d${dieFaces}`).evaluate();
       const rolledNative = Math.max(1, Math.min(dieFaces, Math.round(r.total)));
       if (cur.hpRolled && !game.user.isGM) {
-        cur.hpRerollsUsed = Number(cur.hpRerollsUsed || 0) + 1;
+        cur.hpRerollsUsed = used + 1;
       }
       cur.hpGainedNative = rolledNative;
       cur.hpGained = isD200 ? (rolledNative / 10) : rolledNative;
       cur.hpRolled = true;
+      // Persist immediately so closing & reopening the creator cannot reset the HP roll!
+      await this._saveDraft({ silent: true });
       this.render();
     });
     root.querySelector("#cc-lvl-fc")?.addEventListener("change", e => {
@@ -3688,11 +4572,23 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (cur) cur.favoredBonus = e.target.value;
       this.render();
     });
-    root.querySelector("#cc-lvl-asi")?.addEventListener("change", e => {
+    root.querySelectorAll(".cc-asi-step").forEach(btn => btn.addEventListener("click", () => {
       const cur = this.draft.levelPlan[this.editingLevelIdx];
-      if (cur) cur.asiAbility = e.target.value;
+      if (!cur || cur.level % 4 !== 0) return;
+      const scale = this.draft.isD200 ? 10 : 1;
+      const ab = btn.dataset.ab;
+      const delta = parseInt(btn.dataset.delta, 10) || 0;
+      if (!cur.asiSplit || typeof cur.asiSplit !== "object") {
+        cur.asiSplit = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 };
+        if (cur.asiAbility && cur.asiSplit[cur.asiAbility] !== undefined) cur.asiSplit[cur.asiAbility] = scale;
+      }
+      const curTotal = ABILITIES.reduce((a, x) => a + Math.max(0, Number(cur.asiSplit[x.key] || 0)), 0);
+      const curVal = Math.max(0, Number(cur.asiSplit[ab] || 0));
+      const rem = scale - curTotal;
+      const applied = delta > 0 ? Math.min(delta, rem) : Math.max(delta, -curVal);
+      cur.asiSplit[ab] = curVal + applied;
       this.render();
-    });
+    }));
     const curLvlObj = this.draft.levelPlan[this.editingLevelIdx];
     if (curLvlObj?.classDef?.isCustom) {
       root.querySelector("#cc-ccls-name")?.addEventListener("input", e => { curLvlObj.classDef.name = e.target.value; });
@@ -3710,32 +4606,45 @@ export class CharacterCreatorApp extends ApplicationV2 {
       root.querySelector("#cc-ccls-castab")?.addEventListener("change", e => { curLvlObj.classDef.castingAbility = e.target.value; });
     }
 
-    // ── Step 5 Listeners (Skills) ──
-    root.querySelectorAll(".cc-sk-dec").forEach(btn => btn.addEventListener("click", () => {
+    // ── Step 5 Listeners (Granular ±1 and ±10 Skill Ranks!) ──
+    root.querySelectorAll(".cc-sk-step").forEach(btn => btn.addEventListener("click", () => {
       const id = btn.dataset.id;
-      this.draft.skillRanks[id] = Math.max(0, (this.draft.skillRanks[id] || 0) - 1);
-      this.render();
-    }));
-    root.querySelectorAll(".cc-sk-inc").forEach(btn => btn.addEventListener("click", () => {
-      const id = btn.dataset.id;
-      this.draft.skillRanks[id] = Math.min(this.draft.startingLevel, (this.draft.skillRanks[id] || 0) + 1);
+      const delta = parseInt(btn.dataset.delta, 10) || 0;
+      const scale = this.draft.isD200 ? 10 : 1;
+      const maxNat = this.draft.startingLevel * scale;
+      const dCur = this._computeDerivedStats(gmCfg);
+      const remNat = dCur.totalSkillPointsNative - dCur.totalSkillSpentNative;
+      this.draft.skillRanksNative = this.draft.skillRanksNative || {};
+      const curNat = Math.max(0, Math.floor(Number(this.draft.skillRanksNative[id] ?? (Number(this.draft.skillRanks?.[id] || 0) * scale))));
+      const applied = delta > 0 ? Math.min(delta, maxNat - curNat, Math.max(0, remNat)) : Math.max(delta, -curNat);
+      const nextNat = Math.max(0, Math.min(maxNat, curNat + applied));
+      this.draft.skillRanksNative[id] = nextNat;
+      this.draft.skillRanks[id] = nextNat / scale;
       this.render();
     }));
     root.querySelector("#cc-add-subskill-btn")?.addEventListener("click", () => {
       const grp = root.querySelector("#cc-new-sub-group")?.value || "craft";
       const nm = root.querySelector("#cc-new-sub-name")?.value?.trim();
       if (!nm) return ui.notifications.warn("Enter a Craft / Profession / Perform specialty name.");
-      this.draft.customSubskills.push({ group: grp, name: nm, rank: 1 });
+      const scale = this.draft.isD200 ? 10 : 1;
+      const dCur = this._computeDerivedStats(gmCfg);
+      const remNat = Math.max(0, dCur.totalSkillPointsNative - dCur.totalSkillSpentNative);
+      const initRank = Math.min(scale, remNat);
+      this.draft.customSubskills.push({ group: grp, name: nm, rank: initRank / scale, rankNative: initRank });
       this.render();
     });
-    root.querySelectorAll(".cc-sub-dec").forEach(btn => btn.addEventListener("click", () => {
+    root.querySelectorAll(".cc-sub-step").forEach(btn => btn.addEventListener("click", () => {
       const cs = this.draft.customSubskills[Number(btn.dataset.idx)];
-      if (cs) cs.rank = Math.max(0, cs.rank - 1);
-      this.render();
-    }));
-    root.querySelectorAll(".cc-sub-inc").forEach(btn => btn.addEventListener("click", () => {
-      const cs = this.draft.customSubskills[Number(btn.dataset.idx)];
-      if (cs) cs.rank = Math.min(this.draft.startingLevel, cs.rank + 1);
+      if (!cs) return;
+      const delta = parseInt(btn.dataset.delta, 10) || 0;
+      const scale = this.draft.isD200 ? 10 : 1;
+      const maxNat = this.draft.startingLevel * scale;
+      const dCur = this._computeDerivedStats(gmCfg);
+      const remNat = dCur.totalSkillPointsNative - dCur.totalSkillSpentNative;
+      const curNat = Math.max(0, Math.floor(Number(cs.rankNative ?? (Number(cs.rank || 0) * scale))));
+      const applied = delta > 0 ? Math.min(delta, maxNat - curNat, Math.max(0, remNat)) : Math.max(delta, -curNat);
+      cs.rankNative = Math.max(0, Math.min(maxNat, curNat + applied));
+      cs.rank = cs.rankNative / scale;
       this.render();
     }));
     root.querySelectorAll(".cc-sub-del").forEach(btn => btn.addEventListener("click", () => {
@@ -3761,7 +4670,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       this.render();
     });
     root.querySelectorAll(".cc-add-feat-row").forEach(row => row.addEventListener("click", () => {
-      if (this.draft.feats.some(f => f.id === row.dataset.id)) return;
+      if (row.dataset.blocked === "1") return;
+      if (this.draft.feats.some(f => f.id === row.dataset.id || f.name.toLowerCase() === String(row.dataset.name || "").toLowerCase())) return;
       this.draft.feats.push({
         id: row.dataset.id,
         pack: row.dataset.pack,
@@ -3771,6 +4681,41 @@ export class CharacterCreatorApp extends ApplicationV2 {
         isCustom: false,
         isTrait: row.dataset.istrait === "1"
       });
+      this.render();
+    }));
+    root.querySelectorAll(".cc-ask-gm-feat-btn").forEach(btn => btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const featName = btn.dataset.name;
+      const reason = btn.dataset.reason || "Unmet feat prerequisite";
+      btn.disabled = true;
+      btn.textContent = "⏳ Waiting...";
+      const res = await requestGmPermissionBypass({
+        kind: "feat",
+        itemKey: normalizeEntityKey(featName),
+        itemName: featName,
+        reason,
+        details: `Character: ${this.draft.identity?.name || "Unnamed"}`
+      });
+      if (res.approved) {
+        this.draft.gmApprovedBypasses = this.draft.gmApprovedBypasses || { archetypes: [], feats: [] };
+        const key = normalizeEntityKey(featName);
+        if (!this.draft.gmApprovedBypasses.feats.includes(key)) this.draft.gmApprovedBypasses.feats.push(key);
+        if (!this.draft.feats.some(f => f.id === btn.dataset.id || f.name.toLowerCase() === key)) {
+          this.draft.feats.push({
+            id: btn.dataset.id,
+            pack: btn.dataset.pack,
+            name: featName,
+            img: btn.dataset.img,
+            _isPackEntry: btn.dataset.packentry === "1",
+            isCustom: false,
+            isTrait: btn.dataset.istrait === "1"
+          });
+        }
+        await this._saveDraft({ silent: true });
+        ui.notifications.info(res.message || `✅ GM approved "${featName}"!`);
+      } else {
+        ui.notifications.warn(res.message || `🚫 GM declined "${featName}".`);
+      }
       this.render();
     }));
     root.querySelectorAll(".cc-del-feat-btn").forEach(btn => btn.addEventListener("click", () => {
@@ -4123,6 +5068,9 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Feats &amp; Traits</label>
             <label><input type="checkbox" data-cfg-bool="enableBackgroundSkills" ${cfg.enableBackgroundSkills ? "checked" : ""}> Enable Background Skills (+2 / +20 per lvl)</label>
             <label><input type="checkbox" data-cfg-bool="requireXpToLevelUp" ${cfg.requireXpToLevelUp !== false ? "checked" : ""}> Require Enough XP to Level Up &amp; Roll Level-Up HP</label>
+            <label><input type="checkbox" data-cfg-bool="enforceArchetypeConflicts" ${cfg.enforceArchetypeConflicts !== false ? "checked" : ""}> Hard-Block Conflicting Archetypes (Players can "Ask GM")</label>
+            <label><input type="checkbox" data-cfg-bool="enforceFeatPrereqs" ${cfg.enforceFeatPrereqs !== false ? "checked" : ""}> Enforce Feat Prerequisites (Players can "Ask GM")</label>
+            <label><input type="checkbox" data-cfg-bool="allowGranularPointBuy" ${cfg.allowGranularPointBuy !== false ? "checked" : ""}> Allow Single-Point (±1) Granular Point Buy in D200 Mode</label>
           </div>
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px;">
             <div><label class="aeris-field-label">Min Starting Level</label><input type="number" data-cfg-int="minStartingLevel" value="${cfg.minStartingLevel ?? 1}" min="1" max="20"></div>

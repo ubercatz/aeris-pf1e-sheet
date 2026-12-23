@@ -574,29 +574,107 @@
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
+  height: 100% !important;
+  min-height: 0 !important;
+}
+
+.aeris-settings-dialog form.dialog-form {
+  display: flex !important;
+  flex-direction: column !important;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  height: 100% !important;
+  overflow: hidden !important;
+  gap: 8px !important;
 }
 
 .aeris-settings-dialog .dialog-content {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  padding-right: 4px !important;
+  scrollbar-width: auto !important;
+  scrollbar-color: var(--aeris-accent) #0d1017 !important;
 }
 
 .aeris-settings-dialog .aeris-dialog-form {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: calc(100vh - 180px);
-  overflow-y: scroll;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-right: 8px;
   color: var(--aeris-text);
   font-size: 0.85em;
-  scrollbar-width: thin;
-  scrollbar-color: var(--aeris-accent) #11141c;
+  scrollbar-width: auto;
+  scrollbar-color: var(--aeris-accent) #0d1017;
+}
+
+.aeris-settings-dialog .dialog-content::-webkit-scrollbar,
+.aeris-settings-dialog .aeris-dialog-form::-webkit-scrollbar {
+  width: 10px;
+}
+
+.aeris-settings-dialog .dialog-content::-webkit-scrollbar-track,
+.aeris-settings-dialog .aeris-dialog-form::-webkit-scrollbar-track {
+  background: #0d1017;
+  border-radius: 5px;
+}
+
+.aeris-settings-dialog .dialog-content::-webkit-scrollbar-thumb,
+.aeris-settings-dialog .aeris-dialog-form::-webkit-scrollbar-thumb {
+  background: var(--aeris-accent);
+  border-radius: 5px;
+  border: 2px solid #0d1017;
+}
+
+.aeris-settings-dialog footer.form-footer,
+.aeris-settings-dialog .dialog-buttons {
+  flex-shrink: 0 !important;
+  margin-top: 6px !important;
+  padding-top: 6px !important;
+  border-top: 1px solid var(--aeris-border) !important;
+}
+
+/* Floating Universal Hover Preview Popover (Character Creator & Level-Up Wizard) */
+#aeris-hover-preview {
+  position: fixed;
+  z-index: 100000;
+  max-width: 380px;
+  max-height: 320px;
+  overflow-y: auto;
+  pointer-events: none;
+  background: rgba(15, 19, 28, 0.97);
+  border: 1px solid var(--aeris-accent);
+  border-left: 4px solid var(--aeris-accent-strong);
+  border-radius: 7px;
+  padding: 9px 11px;
+  color: #e6ecf5;
+  font-size: 0.82em;
+  line-height: 1.42;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72);
+  display: none;
+}
+
+#aeris-hover-preview .ahp-title {
+  font-weight: 700;
+  color: var(--aeris-accent-strong);
+  font-size: 1.05em;
+  margin-bottom: 3px;
+}
+
+#aeris-hover-preview .ahp-meta {
+  font-size: 0.86em;
+  color: #9aa5b1;
+  margin-bottom: 5px;
+}
+
+#aeris-hover-preview .ahp-body {
+  color: #d7e0ec;
 }
 
 .aeris-settings-dialog .aeris-dialog-form::-webkit-scrollbar,

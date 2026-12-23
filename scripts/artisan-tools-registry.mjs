@@ -41,6 +41,10 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   enable4HourShift: true,
   enable8HourShift: true,
   enableWeeklyShift: true,
+  // Salvage & Disenchant Time Allotment (minutes)
+  salvageMinutesLight: 15,
+  salvageMinutesHeavy: 30,
+  disenchantMinutes: 30,
   // Speed & Variance Tuning
   mundaneSpeedDivisor: 1500,
   magicSpeedDivisor: 300,
@@ -1089,6 +1093,44 @@ export function classifyWondrousCategory(item) {
   if (subType === "ring" || slot === "ring" || /\bring\b/i.test(name)) return "ring";
   if (["wand", "staff", "rod"].includes(subType) || /\b(wand|staff|rod)\b/i.test(name)) return "wand_rod_staff";
   return "wondrous";
+}
+
+/**
+ * Determines which of the 10 Meaningful Wondrous Categories a character is relevantly qualified
+ * to browse/craft based on their trained Craft skills, Item Creation feats, and Spellcraft rank.
+ */
+export function getRelevantWondrousCategoryIdsForActor(actor, disciplines = [], spellcraftRank = 0) {
+  const items = actor?.items?.contents || [];
+  const hasFeat = (re) => items.some(i => re.test(String(i.name || "")));
+  const hasCraftWondrous = hasFeat(/\b(craft\s*wondrous\s*item|master\s*craftsman)\b/i) || spellcraftRank >= 50;
+  const hasForgeRing = hasFeat(/\bforge\s*ring\b/i) || spellcraftRank >= 70;
+  const hasCraftRodStaff = hasFeat(/\bcraft\s*(wand|rod|staff)\b/i) || spellcraftRank >= 50;
+  const hasBrewPotion = hasFeat(/\bbrew\s*potion\b/i);
+  const hasScribeScroll = hasFeat(/\bscribe\s*scroll\b/i);
+
+  const trainedTypes = new Set((disciplines || []).filter(d => d.key !== "general" && (d.rank || 0) > 0).map(d => d.type));
+  const allowed = new Set();
+
+  if (hasCraftWondrous) {
+    allowed.add("jewelry_rings");
+    allowed.add("garments_cloaks");
+    allowed.add("leather_gear");
+    allowed.add("ironwork_forged");
+    allowed.add("tools_clockwork");
+    allowed.add("relics_misc");
+  }
+  if (hasForgeRing || trainedTypes.has("jewelry")) allowed.add("jewelry_rings");
+  if (trainedTypes.has("clothing")) allowed.add("garments_cloaks");
+  if (trainedTypes.has("leather")) allowed.add("leather_gear");
+  if (trainedTypes.has("weapon") || trainedTypes.has("armor")) allowed.add("ironwork_forged");
+  if (hasCraftRodStaff || trainedTypes.has("carpentry")) allowed.add("wands_staves_rods");
+  if (hasBrewPotion || trainedTypes.has("alchemy")) allowed.add("potions_elixirs");
+  if (hasScribeScroll || trainedTypes.has("calligraphy")) allowed.add("scrolls_tomes");
+  if (trainedTypes.has("poison")) allowed.add("poisons_blights");
+  if (trainedTypes.has("traps") || trainedTypes.has("jewelry") || trainedTypes.has("firearm")) allowed.add("tools_clockwork");
+  if (trainedTypes.has("scribe") || trainedTypes.has("cooking")) allowed.add("relics_misc");
+
+  return allowed;
 }
 
 /**

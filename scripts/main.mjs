@@ -52,12 +52,21 @@ import {
   injectItemSheetVariancePanel
 } from "./item-variance-inspector.mjs";
 import {
+  DEFAULT_HARVEST_GM_CONFIG,
   MonsterHarvestApp,
   openMonsterHarvestDialog,
+  openHarvestGmConfigDialog,
   detectCreatureHarvestTable,
   evaluateItemSalvagePreview,
-  executeItemSalvageOrDisenchant
+  executeItemSalvageOrDisenchant,
+  injectCombatQuickHarvestModifier,
+  handleCombatQuickHarvestChatMessage
 } from "./harvest-salvage.mjs";
+import {
+  ensureArchetypeAbilitiesCompendium,
+  resolveArchetypeFeaturesForLevel,
+  AerisDataVault
+} from "./data-storage.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 
@@ -376,6 +385,14 @@ Hooks.once("init", () => {
     default: []
   });
 
+  game.settings.register(MODULE_ID, "harvestGmConfig", {
+    name: "Monster Harvesting & Combat Quick Harvest Configuration",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: DEFAULT_HARVEST_GM_CONFIG
+  });
+
   game.settings.register(MODULE_ID, "requireTradeTools", {
     name: "Workshop: Require Artisan Trade Tools",
     hint: "When enabled, characters must carry the appropriate trade tools (Standard, Masterwork +20, or Runeforged +50) to craft in that discipline.",
@@ -675,6 +692,29 @@ Hooks.on("renderActorSheet", _handleRenderActorSheet);
 Hooks.on("renderActorSheetV2", _handleRenderActorSheet);
 Hooks.on("renderActorSheetPF", _handleRenderActorSheet);
 
+// ─── COMBAT "QUICK HARVEST / CARVE FLESH" ATTACK DIALOG & CHAT HOOKS ──────
+function _handleRenderAttackDialog(app, html) {
+  try {
+    injectCombatQuickHarvestModifier(app, html);
+  } catch (e) {
+    console.warn(`[${MODULE_ID}] Quick Harvest dialog hook warning:`, e);
+  }
+}
+Hooks.on("renderAttackDialog", _handleRenderAttackDialog);
+Hooks.on("renderActionUseDialog", _handleRenderAttackDialog);
+Hooks.on("renderDialog", _handleRenderAttackDialog);
+Hooks.on("renderApplicationV2", (app, html) => {
+  const ctorName = String(app?.constructor?.name || "");
+  if (/AttackDialog|ActionUse|Attack/i.test(ctorName) || app?.action || app?.item?.type === "weapon") {
+    _handleRenderAttackDialog(app, html);
+  }
+});
+Hooks.on("createChatMessage", (message, options, userId) => {
+  handleCombatQuickHarvestChatMessage(message, userId).catch(err =>
+    console.warn(`[${MODULE_ID}] Quick Harvest chat evaluation error:`, err)
+  );
+});
+
 // ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
 
 Hooks.once("ready", () => {
@@ -713,11 +753,16 @@ Hooks.once("ready", () => {
   game.aeris.openMerchantShops = (opts) => openMerchantShops(opts);
   game.aeris.MonsterHarvestApp = MonsterHarvestApp;
   game.aeris.openMonsterHarvestDialog = (opts) => openMonsterHarvestDialog(opts);
+  game.aeris.openHarvestGmConfigDialog = (onSave) => openHarvestGmConfigDialog(onSave);
   game.aeris.detectCreatureHarvestTable = detectCreatureHarvestTable;
   game.aeris.evaluateItemSalvagePreview = evaluateItemSalvagePreview;
   game.aeris.executeItemSalvageOrDisenchant = executeItemSalvageOrDisenchant;
   game.aeris.GmHomebrewImporterApp = GmHomebrewImporterApp;
   game.aeris.openGmHomebrewImporter = (opts) => openGmHomebrewImporter(opts);
+  game.aeris.openArchetypeAbilitiesCompendium = () => ensureArchetypeAbilitiesCompendium({ openAfter: true, notify: true });
+  game.aeris.ensureArchetypeAbilitiesCompendium = ensureArchetypeAbilitiesCompendium;
+  game.aeris.resolveArchetypeFeaturesForLevel = resolveArchetypeFeaturesForLevel;
+  game.aeris.AerisDataVault = AerisDataVault;
 
   initCharacterCreatorSocket();
   initMerchantShopSocket();
@@ -729,10 +774,11 @@ Hooks.once("ready", () => {
   apply10xConditionRegistry();
   CompendiumCache.schedulePrewarm();
 
-  // Auto-seed the persistent Artisan Tools world compendium & check pending offline character submissions for GMs
+  // Auto-seed persistent World Compendiums (Artisan Tools + Archetype Class Abilities) & check offline PC submissions
   if (game.user.isGM) {
     setTimeout(() => {
       ensureArtisanToolsCompendium({ openAfter: false, notify: false }).catch(() => {});
+      ensureArchetypeAbilitiesCompendium({ openAfter: false, notify: false }).catch(() => {});
       const pending = game.users.filter(u => Boolean(u.getFlag(MODULE_ID, "pendingCharacterSubmission")?.payload));
       if (pending.length > 0) {
         ui.notifications.info(`🧙 ${pending.length} pending player character submission(s) waiting in Creator -> GM Rules!`);
