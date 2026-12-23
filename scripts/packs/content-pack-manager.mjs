@@ -9,14 +9,27 @@
 
 import { PACK_PAIZO_PRESTIGE } from "./pack-paizo-prestige.mjs";
 import { PACK_PAIZO_ARCHETYPES } from "./pack-paizo-archetypes.mjs";
+import { PACK_D20PFSRD_3PP_ARCHETYPES } from "./pack-d20pfsrd-3pp-archetypes.mjs";
 import { PACK_DSP_PSIONICS } from "./pack-dsp-psionics.mjs";
 import { PACK_DSP_PATH_OF_WAR } from "./pack-dsp-path-of-war.mjs";
 import { PACK_DDS_SPHERES } from "./pack-dds-spheres.mjs";
 import { PACK_AKASHIC_AND_3PP } from "./pack-akashic-and-3pp.mjs";
 
+const MODULE_ID = "pf1-altsheet-reworked";
+
+export function getCustomGmArchetypes() {
+  try {
+    const arr = globalThis.game?.settings?.get(MODULE_ID, "customArchetypes");
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 export const ALL_BUILTIN_PACKS = [
   PACK_PAIZO_PRESTIGE,
   PACK_PAIZO_ARCHETYPES,
+  PACK_D20PFSRD_3PP_ARCHETYPES,
   PACK_DSP_PSIONICS,
   PACK_DSP_PATH_OF_WAR,
   PACK_DDS_SPHERES,
@@ -176,6 +189,14 @@ export function getPackClassById(classId) {
 }
 
 export function getArchetypeById(archId) {
+  const customHit = getCustomGmArchetypes().find(a => a && a.id === archId);
+  if (customHit) {
+    return {
+      ...customHit,
+      _packShortName: customHit.publisher || "GM Custom",
+      _isCustomGm: true
+    };
+  }
   for (const pack of ALL_BUILTIN_PACKS) {
     const hit = (pack.archetypes || []).find(a => a.id === archId);
     if (hit) return { ...hit, _packShortName: pack.shortName };
@@ -195,13 +216,37 @@ export function getArchetypesForClass(baseClassName, gmCfg = {}) {
   const target = normClassName(baseClassName);
   if (!target) return [];
   const out = [];
+  const seen = new Set();
+
+  // 1. GM Custom & Imported Archetypes (highest priority — always enabled!)
+  for (const a of getCustomGmArchetypes()) {
+    if (!a || a.disabled) continue;
+    const aNorm = normClassName(a.baseClass);
+    if (aNorm === "any" || aNorm === target || target.startsWith(`${aNorm} `) || aNorm.startsWith(`${target} `)) {
+      const k = `${aNorm}::${String(a.name || "").toLowerCase().trim()}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({
+        ...a,
+        replaces: Array.isArray(a.replaces) ? a.replaces : [],
+        _packShortName: a.publisher || "GM Custom",
+        _category: a.is3pp ? "3pp" : "custom",
+        _isCustomGm: true
+      });
+    }
+  }
+
+  // 2. Enabled Built-In Expansion Packs (1PP + 3PP)
   for (const pack of getEnabledPacks(gmCfg)) {
     for (const a of (pack.archetypes || [])) {
       const aNorm = normClassName(a.baseClass);
       if (aNorm === target || target.startsWith(`${aNorm} `) || aNorm.startsWith(`${target} `)) {
+        const k = `${aNorm}::${String(a.name || "").toLowerCase().trim()}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
         out.push({
           ...a,
-          _packShortName: pack.shortName,
+          _packShortName: a.publisher && pack.id === "d20pfsrd-3pp-archetypes" ? a.publisher : pack.shortName,
           _category: pack.category
         });
       }

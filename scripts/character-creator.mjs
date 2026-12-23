@@ -11,6 +11,7 @@ import { CompendiumCache } from "./compendium-cache.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
 import { PAIZO_TRAITS_LIBRARY } from "./packs/pack-paizo-traits.mjs";
+import { openGmHomebrewImporter } from "./homebrew-importer.mjs";
 import {
   QUIRK_CATEGORIES,
   GRANULAR_CHARACTER_QUIRKS,
@@ -4182,6 +4183,7 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             <button type="button" id="ccg-packs-1pp-only" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">📘 Paizo 1PP Only</button>
             <button type="button" id="ccg-packs-3pp-on" class="aeris-btn-mini" style="color:#c59dff; border-color:#c59dff;">🌌 Enable Metzofitz 3PP</button>
             <button type="button" id="ccg-packs-all-off" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">🚫 Disable All</button>
+            <button type="button" id="ccg-open-homebrew-arch" class="aeris-btn-mini" style="color:#4cd98a; border-color:#4cd98a;">📚 Create / Bulk-Import Archetypes &amp; FCBs</button>
           </div>
         </div>
 
@@ -4356,6 +4358,10 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             <label><input type="checkbox" data-cfg-bool="allowTeamworkFeats" ${cfg.allowTeamworkFeats !== false ? "checked" : ""}> Allow Teamwork Feats</label>
             <label><input type="checkbox" data-cfg-bool="allow3ppFavoredClass" ${cfg.allow3ppFavoredClass !== false ? "checked" : ""}> Allow 3rd-Party (3PP) Favored Class Bonuses</label>
             <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Player Feats &amp; Traits</label>
+          </div>
+          <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--aeris-border); display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="ccg-open-homebrew-fcb" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">⭐ Create / Bulk-Import Custom Favored Class Bonuses</button>
+            <button type="button" id="ccg-open-homebrew-arch2" class="aeris-btn-mini" style="color:#4cd98a; border-color:#4cd98a;">🧬 Create / Bulk-Import Custom Archetypes</button>
           </div>
         </div>
 
@@ -4610,6 +4616,15 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       this.cfg.enabledPacks = {};
       for (const p of ALL_BUILTIN_PACKS) this.cfg.enabledPacks[p.id] = false;
       this.render();
+    });
+    root.querySelector("#ccg-open-homebrew-arch")?.addEventListener("click", () => {
+      openGmHomebrewImporter({ tab: "archetypes", onChanged: () => this.render() });
+    });
+    root.querySelector("#ccg-open-homebrew-arch2")?.addEventListener("click", () => {
+      openGmHomebrewImporter({ tab: "archetypes", onChanged: () => this.render() });
+    });
+    root.querySelector("#ccg-open-homebrew-fcb")?.addEventListener("click", () => {
+      openGmHomebrewImporter({ tab: "fcb", onChanged: () => this.render() });
     });
 
     // Races filter & individual toggles

@@ -31,6 +31,7 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   calligraphyControlsScrolls: true,
   enableIlluminatedScrolls: true,
   strictCraftExclusivity: true,
+  gateWorkshopTabsBySkill: true,
   enableWandStaffBuilder: true,
   enableMasterVenomcraft: true,
   enforceTieredTools: true,
@@ -53,6 +54,7 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   abilityMaxExtraStrikes: 2,
   abilityMaxBoonBonus: 10,
   disabledAbilities: {},
+  customAbilityRules: [],
   // Degrees of Success, Base DCs & Tool DCs
   successStepMos: 50,
   failureStepMof: 40,
@@ -88,13 +90,14 @@ export function getWorkshopGmConfig() {
       ...DEFAULT_WORKSHOP_GM_CONFIG,
       ...saved,
       disabledAbilities: { ...(saved.disabledAbilities || {}) },
+      customAbilityRules: Array.isArray(saved.customAbilityRules) ? saved.customAbilityRules : [],
       rankEnhancementCaps: {
         ...DEFAULT_WORKSHOP_GM_CONFIG.rankEnhancementCaps,
         ...(saved.rankEnhancementCaps || {})
       }
     };
   } catch (e) {
-    return { ...DEFAULT_WORKSHOP_GM_CONFIG, disabledAbilities: {} };
+    return { ...DEFAULT_WORKSHOP_GM_CONFIG, disabledAbilities: {}, customAbilityRules: [] };
   }
 }
 
@@ -757,137 +760,295 @@ export const PF1E_CRAFTING_ABILITY_RULES = [
   }
 ];
 
-function _ruleAppliesToScope(rule, tradeType, isMagic) {
-  const isAlchemy = tradeType === "alchemy" || tradeType === "poison";
-  const isMetal = ["weapon", "armor"].includes(tradeType);
-  const isTech = ["jewelry", "traps", "firearm"].includes(tradeType);
+export const CRAFT_EFFECT_SCOPE_CHOICES = {
+  all: "All Trades, Magic & Wondrous",
+  mundane: "Mundane & Trade Crafting Only",
+  magic: "Magic Enchanting, Potions, Scrolls, Wands & Wondrous",
+  alchemy: "Alchemy, Potions & Venomcraft",
+  metal_or_magic: "Metalwork (Weapons/Armor) & Magic",
+  metal_or_tech: "Metalwork, Jewelry, Traps & Firearms",
+  weapon: "Weaponsmith & Ironwork",
+  armor: "Armorsmith & Ironwork",
+  bow: "Bowyer & Fletcher",
+  firearm: "Gunsmith & Firearms",
+  poison: "Poison, Venom & Blightcraft",
+  calligraphy: "Calligraphy, Scrolls & Runes",
+  leather: "Leather, Cobbler & Saddler",
+  clothing: "Tailor, Clothier & Weaver",
+  carpentry: "Carpentry, Woodcraft & Staffwright",
+  jewelry: "Jewelry, Clockwork & Glass",
+  traps: "Traps, Siege & Engineering",
+  scribe: "Pottery, Sculpture & Ceramics",
+  cooking: "Provisioner, Cooking & Hearth",
+  wondrous: "Wondrous Items Only"
+};
 
-  if (rule.scope === "all") return true;
-  if (rule.scope === "alchemy") return isAlchemy;
-  if (rule.scope === "magic") return isMagic || tradeType === "magic" || tradeType === "wondrous";
-  if (rule.scope === "metal_or_magic") return isMetal || isMagic || tradeType === "magic";
-  if (rule.scope === "metal_or_tech") return isMetal || isTech;
+export function formatCraftEffectPills(fx) {
+  if (!fx || typeof fx !== "object") return [];
+  const parts = [];
+  const chk = Number(fx.checkBonus || 0);
+  const spd = Number(fx.speedBonus || 0);
+  const dcR = Number(fx.dcReduction || 0);
+  const discPct = fx.goldDiscountPct !== undefined ? Number(fx.goldDiscountPct || 0) : Math.round(Number(fx.goldDiscount || 0) * 100);
+  const strk = Number(fx.extraStrikes || 0);
+  const boon = Number(fx.boonRangeBonus || 0);
+  const bkl = Number(fx.backlashReduction || 0);
+  const tBias = Number(fx.tierBias || 0);
+  const yld = Number(fx.batchYieldBonus || 0);
+  if (chk) parts.push(`${chk > 0 ? "+" : ""}${chk} Check`);
+  if (spd) parts.push(`${spd > 0 ? "+" : ""}${spd.toFixed(2)}× Speed`);
+  if (dcR) parts.push(`${dcR > 0 ? "-" : "+"}${Math.abs(dcR)} DC`);
+  if (discPct) parts.push(`-${Math.abs(discPct)}% GP`);
+  if (strk) parts.push(`+${strk} Strike${Math.abs(strk) === 1 ? "" : "s"}`);
+  if (boon) parts.push(`+${boon} Boon Range`);
+  if (bkl) parts.push(`-${bkl} Backlash`);
+  if (tBias) parts.push(`${tBias > 0 ? "+" : ""}${tBias} Quality Tier`);
+  if (yld) parts.push(`+${yld} Batch Yield`);
+  if (fx.unlocksMagicCrafting) parts.push("Unlocks Magic Enchanting");
+  if (fx.unlocksWondrous) parts.push("Unlocks Wondrous Crafting");
+  if (fx.bypassCaps) parts.push("Uncapped");
+  return parts;
+}
+
+function _ruleAppliesToScope(rule, tradeType, isMagic) {
+  const scope = String(rule?.scope || "all").toLowerCase();
+  const tt = String(tradeType || "general").toLowerCase();
+  const isAlchemy = tt === "alchemy" || tt === "poison";
+  const isMetal = ["weapon", "armor"].includes(tt);
+  const isTech = ["jewelry", "traps", "firearm"].includes(tt);
+  const isArcane = Boolean(isMagic) || ["magic", "wondrous", "potions", "scrolls", "wands"].includes(tt);
+
+  if (scope === "all") return true;
+  if (scope === "mundane") return !isArcane;
+  if (scope === "alchemy") return isAlchemy || tt === "potions";
+  if (scope === "magic") return isArcane;
+  if (scope === "wondrous") return tt === "wondrous" || Boolean(isMagic);
+  if (scope === "metal_or_magic") return isMetal || isArcane;
+  if (scope === "metal_or_tech") return isMetal || isTech;
+  if (scope === tt) return true;
+  if (scope === "calligraphy" && tt === "scrolls") return true;
+  if (scope === "carpentry" && tt === "wands") return true;
+  return false;
+}
+
+function _isItemEffectCurrentlyActive(item, fx) {
+  if (!item) return false;
+  if (item.type === "buff" && item.system?.active === false) return false;
+  const wearableTypes = new Set(["equipment", "weapon", "armor", "shield"]);
+  if (wearableTypes.has(item.type)) {
+    const reqEquip = fx?.requireEquipped !== false;
+    if (reqEquip && item.system?.equipped !== true) return false;
+  }
   return true;
 }
 
 /**
- * Returns all PF1E_CRAFTING_ABILITY_RULES matched by a single Item document
- * (used for live Item Sheet annotation badges).
+ * Returns all built-in + GM custom crafting rules (and direct item flag craftEffects)
+ * matched by a single Item document (used for live Item Sheet annotation badges).
  */
 export function matchCraftingAbilityRulesForItem(item) {
   if (!item) return [];
+  const results = [];
   const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
-  if (!featLikeTypes.has(item.type)) return [];
   const name = String(item.name || "");
-  return PF1E_CRAFTING_ABILITY_RULES.filter(rule => {
-    if (rule.itemTypes && !rule.itemTypes.includes(item.type)) return false;
-    return rule.pattern.test(name);
-  });
-}
 
-/**
- * Automatically detects Pathfinder 1e crafting feats, class features, and traits on an actor
- * and converts them into balanced, GM-capped 10x D200 Workshop bonuses.
- */
-export function evaluateActorCraftingAbilities(actor, tradeType = "general", isMagic = false) {
-  const gmConfig = getWorkshopGmConfig();
-  if (gmConfig.enablePf1eAbilities === false) {
-    return {
-      active: [],
-      matchedRules: [],
-      checkBonus: 0,
-      speedMult: 1.0,
-      goldDiscount: 0,
-      extraStrikes: 0,
-      boonThreshold: 191,
-      backlashReduction: 0,
-      unlocksMagicCrafting: false,
-      unlocksWondrous: false
-    };
-  }
-
-  const items = actor?.items?.contents || [];
-  const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
-  const candidates = items.filter(i => featLikeTypes.has(i.type));
-  const disabledMap = gmConfig.disabledAbilities || {};
-
-  // First pass: find all matching enabled rules for this actor & scope
-  const matched = [];
-  const matchedIds = new Set();
-  for (const rule of PF1E_CRAFTING_ABILITY_RULES) {
-    if (disabledMap[rule.id] === true) continue;
-    if (!_ruleAppliesToScope(rule, tradeType, isMagic)) continue;
-    const hit = candidates.find(it => {
-      if (rule.itemTypes && !rule.itemTypes.includes(it.type)) return false;
-      return rule.pattern.test(String(it.name || ""));
-    });
-    if (hit) {
-      matched.push({ rule, itemName: hit.name });
-      matchedIds.add(rule.id);
+  if (featLikeTypes.has(item.type)) {
+    for (const rule of PF1E_CRAFTING_ABILITY_RULES) {
+      if (rule.itemTypes && !rule.itemTypes.includes(item.type)) continue;
+      if (rule.pattern.test(name)) results.push(rule);
     }
   }
 
-  // Respect supersedes (e.g., Instant Alchemy supersedes Swift Alchemy)
-  const supersededIds = new Set();
-  for (const m of matched) {
-    for (const sup of (m.rule.supersedes || [])) supersededIds.add(sup);
+  // Global GM Custom Rules (match any item type if keyword matches)
+  const gmConfig = getWorkshopGmConfig();
+  for (const cr of (gmConfig.customAbilityRules || [])) {
+    if (!cr || !cr.pattern || cr.enabled === false) continue;
+    try {
+      const re = new RegExp(cr.pattern, "i");
+      if (re.test(name)) {
+        const pills = formatCraftEffectPills(cr);
+        results.push({
+          ...cr,
+          id: cr.id || `custom_${name}`,
+          label: cr.label || name,
+          scopeLabel: CRAFT_EFFECT_SCOPE_CHOICES[cr.scope || "all"] || cr.scope || "All Trades",
+          summary: cr.note || pills.join(" · ") || "GM Custom Crafting Rule",
+          isCustomGmRule: true
+        });
+      }
+    } catch (e) {}
   }
 
+  // Direct per-item GM Craft Effects (`flags["pf1-altsheet-reworked"].craftEffects`)
+  const directFx = item.flags?.[MODULE_ID]?.craftEffects;
+  if (directFx && directFx.enabled) {
+    const pills = formatCraftEffectPills(directFx);
+    const activeNow = _isItemEffectCurrentlyActive(item, directFx);
+    results.push({
+      ...directFx,
+      id: `item_fx_${item.id || "direct"}`,
+      label: directFx.label || `${item.name} (GM Craft Effect)`,
+      scopeLabel: CRAFT_EFFECT_SCOPE_CHOICES[directFx.scope || "all"] || directFx.scope || "All Trades",
+      summary: `${pills.join(" · ") || "Custom Workshop Modifier"}${directFx.note ? ` — ${directFx.note}` : ""}${!activeNow ? " [Inactive: Equip/Activate to apply]" : ""}`,
+      isDirectItemEffect: true,
+      isCurrentlyActive: activeNow
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Automatically detects Pathfinder 1e crafting feats, class features, traits,
+ * global GM custom rules, AND direct per-item GM `craftEffects` on an actor
+ * and converts them into balanced, transparent 10x D200 Workshop variables.
+ */
+export function evaluateActorCraftingAbilities(actor, tradeType = "general", isMagic = false) {
+  const gmConfig = getWorkshopGmConfig();
+  const items = actor?.items?.contents || [];
+  const featLikeTypes = new Set(["feat", "class", "buff", "race", "feature", "ability"]);
+  const candidates = items.filter(i => featLikeTypes.has(i.type) && (i.type !== "buff" || i.system?.active !== false));
+  const disabledMap = gmConfig.disabledAbilities || {};
+
   const active = [];
+  const sources = [];
   const matchedRules = [];
+
+  // Capped accumulators (built-in PF1e abilities)
   let checkBonus = 0;
   let speedBonusAdd = 0;
   let goldDiscount = 0;
+  let dcReduction = 0;
   let extraStrikes = 0;
   let boonRangeBonus = 0;
   let backlashReduction = 0;
+  let tierBias = 0;
+  let batchYieldBonus = 0;
   let unlocksMagicCrafting = false;
   let unlocksWondrous = false;
 
-  for (const m of matched) {
-    if (supersededIds.has(m.rule.id)) continue;
-    const r = m.rule;
-    matchedRules.push({ ...r, itemName: m.itemName });
+  // Uncapped accumulators (GM artifacts/items with bypassCaps: true)
+  let uncappedSpeed = 0;
+  let uncappedDiscount = 0;
+  let uncappedStrikes = 0;
+  let uncappedBoon = 0;
 
-    if (r.checkBonus) checkBonus += r.checkBonus;
-    if (r.speedBonus) speedBonusAdd += r.speedBonus;
-    if (r.goldDiscount) goldDiscount += r.goldDiscount;
-    if (r.extraStrikes) extraStrikes += r.extraStrikes;
-    if (r.boonRangeBonus) boonRangeBonus += r.boonRangeBonus;
-    if (r.backlashReduction) backlashReduction += r.backlashReduction;
-    if (r.unlocksMagicCrafting) unlocksMagicCrafting = true;
-    if (r.unlocksWondrous) unlocksWondrous = true;
+  const applyEffectBlock = (fx, sourceName, kindLabel) => {
+    const chk = Number(fx.checkBonus || 0);
+    const spd = Number(fx.speedBonus || 0);
+    const disc = fx.goldDiscountPct !== undefined ? (Number(fx.goldDiscountPct || 0) / 100) : Number(fx.goldDiscount || 0);
+    const dcR = Number(fx.dcReduction || 0);
+    const strk = Number(fx.extraStrikes || 0);
+    const boon = Number(fx.boonRangeBonus || 0);
+    const bkl = Number(fx.backlashReduction || 0);
+    const tBias = Number(fx.tierBias || 0);
+    const yld = Number(fx.batchYieldBonus || 0);
 
-    const parts = [];
-    if (r.checkBonus) parts.push(`+${r.checkBonus}`);
-    if (r.speedBonus) parts.push(`+${r.speedBonus.toFixed(2)}×`);
-    if (r.extraStrikes) parts.push(`+${r.extraStrikes} Strike`);
-    if (r.boonRangeBonus) parts.push(`+${r.boonRangeBonus} Boon`);
-    if (r.goldDiscount) parts.push(`-${Math.round(r.goldDiscount * 100)}% GP`);
-    if (r.backlashReduction) parts.push(`-${r.backlashReduction} Backlash`);
-    active.push(`${m.itemName}${parts.length ? ` (${parts.join(", ")})` : ""}`);
+    checkBonus += chk;
+    dcReduction += dcR;
+    backlashReduction += bkl;
+    tierBias += tBias;
+    batchYieldBonus += yld;
+
+    if (fx.bypassCaps) {
+      uncappedSpeed += spd;
+      uncappedDiscount += disc;
+      uncappedStrikes += strk;
+      uncappedBoon += boon;
+    } else {
+      speedBonusAdd += spd;
+      goldDiscount += disc;
+      extraStrikes += strk;
+      boonRangeBonus += boon;
+    }
+
+    if (fx.unlocksMagicCrafting) unlocksMagicCrafting = true;
+    if (fx.unlocksWondrous) unlocksWondrous = true;
+
+    const pills = formatCraftEffectPills(fx);
+    active.push(`${sourceName}${pills.length ? ` (${pills.join(", ")})` : ""}`);
+    sources.push({
+      name: sourceName,
+      kind: kindLabel,
+      scope: CRAFT_EFFECT_SCOPE_CHOICES[fx.scope || "all"] || fx.scope || "All",
+      pills,
+      note: fx.note || ""
+    });
+  };
+
+  // 1. Built-in PF1e Feats / Class Features / Traits (respects enablePf1eAbilities toggle)
+  if (gmConfig.enablePf1eAbilities !== false) {
+    const matched = [];
+    for (const rule of PF1E_CRAFTING_ABILITY_RULES) {
+      if (disabledMap[rule.id] === true) continue;
+      if (!_ruleAppliesToScope(rule, tradeType, isMagic)) continue;
+      const hit = candidates.find(it => {
+        if (rule.itemTypes && !rule.itemTypes.includes(it.type)) return false;
+        return rule.pattern.test(String(it.name || ""));
+      });
+      if (hit) matched.push({ rule, itemName: hit.name });
+    }
+
+    const supersededIds = new Set();
+    for (const m of matched) {
+      for (const sup of (m.rule.supersedes || [])) supersededIds.add(sup);
+    }
+
+    for (const m of matched) {
+      if (supersededIds.has(m.rule.id)) continue;
+      matchedRules.push({ ...m.rule, itemName: m.itemName });
+      applyEffectBlock(m.rule, m.itemName, m.rule.source || "PF1e Ability");
+    }
   }
 
-  // Apply GM-configurable anti-abuse stacking caps
+  // 2. Global GM Custom Crafting Rules (`workshopGmConfig.customAbilityRules`)
+  for (const cr of (gmConfig.customAbilityRules || [])) {
+    if (!cr || !cr.pattern || cr.enabled === false) continue;
+    if (!_ruleAppliesToScope(cr, tradeType, isMagic)) continue;
+    try {
+      const re = new RegExp(cr.pattern, "i");
+      const hit = items.find(it => re.test(String(it.name || "")) && _isItemEffectCurrentlyActive(it, cr));
+      if (hit) {
+        matchedRules.push({ ...cr, itemName: hit.name, isCustomGmRule: true });
+        applyEffectBlock(cr, cr.label || hit.name, "GM Rule");
+      }
+    } catch (e) {}
+  }
+
+  // 3. Direct Per-Item GM Craft Effects (`flags["pf1-altsheet-reworked"].craftEffects`) on ANY item!
+  for (const it of items) {
+    const fx = it.flags?.[MODULE_ID]?.craftEffects;
+    if (!fx || !fx.enabled) continue;
+    if (!_ruleAppliesToScope(fx, tradeType, isMagic)) continue;
+    if (!_isItemEffectCurrentlyActive(it, fx)) continue;
+    matchedRules.push({ ...fx, itemName: it.name, isDirectItemEffect: true });
+    applyEffectBlock(fx, fx.label || it.name, it.type === "buff" ? "Active Buff" : it.type === "feat" ? "Ability / Feat" : "Item / Gear");
+  }
+
+  // Apply GM-configurable anti-abuse stacking caps to capped sources, then add uncapped GM artifacts
   const maxSpeed = Number(gmConfig.abilityMaxSpeedBonus ?? 1.5);
   const maxDiscount = Number(gmConfig.abilityMaxGoldDiscountPct ?? 15) / 100;
   const maxStrikes = Number(gmConfig.abilityMaxExtraStrikes ?? 2);
   const maxBoon = Number(gmConfig.abilityMaxBoonBonus ?? 10);
 
-  const cappedSpeedBonus = Math.min(Math.max(0, maxSpeed), Number(speedBonusAdd.toFixed(2)));
-  const cappedGoldDiscount = Math.min(Math.max(0, maxDiscount), Number(goldDiscount.toFixed(2)));
-  const cappedExtraStrikes = Math.min(Math.max(0, maxStrikes), extraStrikes);
-  const cappedBoonBonus = Math.min(Math.max(0, maxBoon), boonRangeBonus);
+  const totalSpeedAdd = Math.min(Math.max(0, maxSpeed), Number(speedBonusAdd.toFixed(2))) + uncappedSpeed;
+  const totalDiscount = Math.min(0.75, Math.min(Math.max(0, maxDiscount), Number(goldDiscount.toFixed(2))) + uncappedDiscount);
+  const totalStrikes = Math.min(Math.max(0, maxStrikes), extraStrikes) + uncappedStrikes;
+  const totalBoon = Math.min(Math.max(0, maxBoon), boonRangeBonus) + uncappedBoon;
 
   return {
     active,
+    sources,
     matchedRules,
     checkBonus,
-    speedMult: Number((1.0 + cappedSpeedBonus).toFixed(2)),
-    goldDiscount: cappedGoldDiscount,
-    extraStrikes: cappedExtraStrikes,
-    boonThreshold: Math.max(171, 191 - cappedBoonBonus),
+    speedMult: Number(Math.max(0.1, 1.0 + totalSpeedAdd).toFixed(2)),
+    goldDiscount: Number(Math.max(0, totalDiscount).toFixed(3)),
+    dcReduction,
+    extraStrikes: totalStrikes,
+    boonThreshold: Math.max(151, 191 - totalBoon),
     backlashReduction,
+    tierBias,
+    batchYieldBonus,
     unlocksMagicCrafting,
     unlocksWondrous
   };

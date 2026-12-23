@@ -692,8 +692,19 @@ function _normalizeKey(str) {
     .trim();
 }
 
+const MODULE_ID = "pf1-altsheet-reworked";
+
+export function getCustomGmFavoredClassBonuses() {
+  try {
+    const arr = globalThis.game?.settings?.get(MODULE_ID, "customFavoredClassBonuses");
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 /**
- * Resolves all available PF1e (and optional 3rd-Party) Racial Alternate Favored Class Options
+ * Resolves all available PF1e (and optional 3rd-Party + GM Custom/Imported) Racial Alternate Favored Class Options
  * for a given Race name and Class name, including Half-Elf / Half-Orc heritage inheritance
  * and universal racial options like Kitsune's Magical Tail.
  */
@@ -709,10 +720,9 @@ export function getAlternateFavoredClassOptions(raceName, className, { allow3pp 
 
   let raceKey = allRaceKeys.find(k => rNorm === k || rNorm.startsWith(k) || rNorm.includes(k));
   if (!raceKey && /deep\s*gnome/i.test(rNorm)) raceKey = "svirfneblin";
-  if (!raceKey) return [];
 
-  const raceKeysToCheck = [raceKey];
-  const inherits = FAVORED_CLASS_BONUSES[raceKey]?._inherits || [];
+  const raceKeysToCheck = raceKey ? [raceKey] : [];
+  const inherits = raceKey ? (FAVORED_CLASS_BONUSES[raceKey]?._inherits || []) : [];
   for (const inh of inherits) {
     if (!raceKeysToCheck.includes(inh)) raceKeysToCheck.push(inh);
   }
@@ -720,6 +730,30 @@ export function getAlternateFavoredClassOptions(raceName, className, { allow3pp 
   const cWords = cNorm.split(/\s+/);
   const results = [];
   const seenText = new Set();
+
+  // 0. GM Custom & Imported Favored Class Bonuses (highest priority, works for any custom race/class too!)
+  for (const custom of getCustomGmFavoredClassBonuses()) {
+    if (!custom || custom.disabled || !custom.description) continue;
+    if (custom.is3pp && !allow3pp) continue;
+    const crNorm = _normalizeKey(custom.race || "any");
+    const ccNorm = _normalizeKey(custom.className || "any");
+    const raceMatch = crNorm === "any" || crNorm === "all" || crNorm === rNorm || rNorm.includes(crNorm) || raceKeysToCheck.includes(crNorm);
+    const classMatch = ccNorm === "any" || ccNorm === "all" || ccNorm === cNorm || cWords.includes(ccNorm) || cNorm.includes(ccNorm);
+    if (!raceMatch || !classMatch) continue;
+    if (seenText.has(custom.description)) continue;
+    seenText.add(custom.description);
+    const srcTag = custom.source ? ` [${custom.source}]` : " [GM Custom]";
+    results.push({
+      id: `alt:gm:${custom.id || _normalizeKey(`${crNorm}_${ccNorm}`)}`,
+      label: `⭐ ${custom.label || `${custom.race || "Any"} ${custom.className || "Any"}`}${srcTag}`,
+      raceLabel: custom.race || "Any",
+      is3pp: Boolean(custom.is3pp),
+      isCustomGm: true,
+      description: custom.description
+    });
+  }
+
+  if (!raceKey) return results;
 
   const scanTable = (sourceTable, is3pp) => {
     for (const rk of raceKeysToCheck) {

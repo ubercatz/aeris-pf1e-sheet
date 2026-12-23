@@ -10,6 +10,8 @@
  * - Associated archetype/option feats & spells
  */
 
+import { D20PFSRD_1PP_ARCHETYPES } from "./pack-d20pfsrd-1pp-archetypes.mjs";
+
 const arch = (baseClass, name, replaces, summary, overrides = {}) => ({
   id: `arch_${baseClass.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
   packId: "paizo-archetypes",
@@ -36,7 +38,7 @@ export const PACK_PAIZO_ARCHETYPES = {
   publisher: "Paizo Publishing (d20PFSRD / AoN)",
   category: "1pp",
   defaultEnabled: true,
-  description: "260+ Paizo Archetypes with automatic feature-conflict detection + 210+ complete Class Options (Domains, Bloodlines, Mysteries, Schools, Patrons, Orders, Spirits, Elements, Disciplines, Talents, Arcana, Discoveries, Rage Powers).",
+  description: "1,530+ COMPLETE Paizo 1PP Archetypes (d20PFSRD / AoN) across all 43 classes with exact feature-conflict detection + 210+ complete Class Options (Domains, Bloodlines, Mysteries, Schools, Patrons, Orders, Spirits, Elements, Disciplines, Talents, Arcana, Discoveries, Rage Powers).",
   classes: [],
   prestigeClasses: [],
   archetypes: [
@@ -333,7 +335,8 @@ export const PACK_PAIZO_ARCHETYPES = {
     arch("Barbarian", "Unchained Barbarian", ["Core Rage"], "Streamlined Flat-Bonus Rage (+2 atk/dmg/Will, Temp HP instead of Con swing — no sudden-death rage drop!) + Accuracy Stance."),
     arch("Monk", "Unchained Monk", ["Core Monk BAB/HD/Flurry"], "Full BAB (High!), d10 Hit Die, full-BAB Flurry of Blows, Style Strikes (Flying Kick, Elbow Smash!), and customizable Ki Powers!", { hd: 10, bab: "high" }),
     arch("Rogue", "Unchained Rogue", ["Core Rogue"], "Finesse Training (FREE Weapon Finesse at L1 + FREE DEX-to-Damage at L3!), Debilitating Injury (-4 AC or -4 Atk on Sneak Attack!), Skill Unlocks!"),
-    arch("Summoner", "Unchained Summoner", ["Core Summoner"], "Balanced spell list + Subtype-Themed Eidolons (Angel, Azata, Demon, Devil, Elemental, Inevitable, Protean, Psychopomp)!")
+    arch("Summoner", "Unchained Summoner", ["Core Summoner"], "Balanced spell list + Subtype-Themed Eidolons (Angel, Azata, Demon, Devil, Elemental, Inevitable, Protean, Psychopomp)!"),
+    ...D20PFSRD_1PP_ARCHETYPES
   ],
 
   // ── COMPLETE PAIZO CLASS OPTIONS (210+ DOMAINS, BLOODLINES, MYSTERIES, SCHOOLS, ETC.) ──

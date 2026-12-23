@@ -361,6 +361,7 @@ export class AerisFloatingHud {
           <button type="button" class="aeris-gm-item" data-gm-action="fightSim"><i class="fas fa-balance-scale"></i> Fight Sim (Encounter Estimator)</button>
           <button type="button" class="aeris-gm-item" data-gm-action="lootForge"><i class="fas fa-hammer"></i> Procedural Loot Forge</button>
           <button type="button" class="aeris-gm-item" data-gm-action="creatorRules"><i class="fas fa-sliders-h"></i> Creator Rules &amp; Content Packs</button>
+          <button type="button" class="aeris-gm-item" data-gm-action="homebrew"><i class="fas fa-book-medical"></i> Homebrew &amp; Bulk Importer</button>
           <button type="button" class="aeris-gm-item" data-gm-action="audit"><i class="fas fa-book-skull"></i> Last Knowledge Audit</button>
         </div>
       </div>
@@ -411,6 +412,7 @@ export class AerisFloatingHud {
           else if (act === "fightSim") game.aeris?.openEncounterEstimator?.();
           else if (act === "lootForge") game.aeris?.openForge?.();
           else if (act === "creatorRules") game.aeris?.openCharacterCreatorSettings?.();
+          else if (act === "homebrew") game.aeris?.openGmHomebrewImporter?.();
           else if (act === "audit") {
             const engine = game.aeris?.MonsterKnowledgeEngine || globalThis.MonsterKnowledgeEngine;
             if (engine?.lastAuditPayload && engine.MonsterKnowledgeAuditDialog) {

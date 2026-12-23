@@ -56,6 +56,7 @@ import {
 } from "./wand-venom-registry.mjs";
 import { buildVarianceProfile } from "./item-variance-inspector.mjs";
 import { evaluateItemSalvagePreview, executeItemSalvageOrDisenchant } from "./harvest-salvage.mjs";
+import { openGmHomebrewImporter } from "./homebrew-importer.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -354,13 +355,42 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     let toolCheckBonus = 0;
     let toolSpeedMult = 1.0;
+    let matchedToolName = "";
     if (tradeType) {
       const tInfo = evaluateActorTradeTool(this.actor, tradeType);
       toolCheckBonus = tInfo.checkBonus || 0;
       toolSpeedMult = tInfo.speedMult || 1.0;
+      matchedToolName = tInfo.matchedItem?.name || "";
     }
 
-    const abilities = evaluateActorCraftingAbilities(this.actor, tradeType || "general", tradeType === "magic");
+    const isMagicScope = ["magic", "wondrous", "potions", "scrolls", "wands"].includes(tradeType);
+    const abilities = evaluateActorCraftingAbilities(this.actor, tradeType || "general", isMagicScope);
+
+    const sources = [...(abilities.sources || [])];
+    if (toolCheckBonus > 0 || toolSpeedMult > 1.0) {
+      const tPills = [];
+      if (toolCheckBonus) tPills.push(`+${toolCheckBonus} Check`);
+      if (toolSpeedMult > 1.0) tPills.push(`${toolSpeedMult.toFixed(2)}× Speed`);
+      sources.unshift({
+        name: matchedToolName || "Artisan Tool",
+        kind: "Trade Tool",
+        scope: tradeType || "Active Trade",
+        pills: tPills,
+        note: ""
+      });
+    }
+    if (checkBonus || speedMultiplier !== 1.0) {
+      const fPills = [];
+      if (checkBonus) fPills.push(`${checkBonus > 0 ? "+" : ""}${checkBonus} Check`);
+      if (speedMultiplier !== 1.0) fPills.push(`${speedMultiplier}× Speed`);
+      sources.push({ name: "Actor Crafting Flag", kind: "GM Flag", scope: "All", pills: fPills, note: "" });
+    }
+    if (facilityBonus || facilitySpeed !== 1.0) {
+      const facPills = [];
+      if (facilityBonus) facPills.push(`+${facilityBonus} Check`);
+      if (facilitySpeed !== 1.0) facPills.push(`${facilitySpeed}× Speed`);
+      sources.push({ name: "Workshop Facility", kind: "Facility", scope: "All", pills: facPills, note: "" });
+    }
 
     return {
       totalCheckMod: checkBonus + facilityBonus + toolCheckBonus + abilities.checkBonus,
@@ -370,10 +400,62 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       abilityCheckBonus: abilities.checkBonus,
       abilitySpeedMult: abilities.speedMult,
       activeAbilities: abilities.active,
+      sources,
       goldDiscount: abilities.goldDiscount,
+      dcReduction: abilities.dcReduction || 0,
       extraStrikes: abilities.extraStrikes,
       boonThreshold: abilities.boonThreshold,
-      backlashReduction: abilities.backlashReduction
+      backlashReduction: abilities.backlashReduction,
+      tierBias: abilities.tierBias || 0,
+      batchYieldBonus: abilities.batchYieldBonus || 0,
+      unlocksMagicCrafting: Boolean(abilities.unlocksMagicCrafting),
+      unlocksWondrous: Boolean(abilities.unlocksWondrous)
+    };
+  }
+
+  _computeWorkshopTabAccess({ disciplines, spellcraftSkill, alchemySkill, calligraphySkill, wandSkill, abilityAll, gmConfig }) {
+    const items = this.actor?.items?.contents || [];
+    const hasAnyCraftRank = (disciplines || []).some(d => d.key !== "general" && (d.rank || 0) > 0);
+    const hasSpellcraft = (spellcraftSkill?.rank || 0) > 0;
+    const hasAlchemy = (alchemySkill?.rank || 0) > 0;
+    const hasCalligraphy = (calligraphySkill?.rank || 0) > 0;
+    const hasCarpentry = (wandSkill?.rank || 0) > 0;
+
+    const hasBrewFeat = items.some(i => /\bbrew\s*potion\b/i.test(i.name || ""));
+    const hasScribeFeat = items.some(i => /\bscribe\s*scroll\b/i.test(i.name || ""));
+    const hasWandFeat = items.some(i => /\bcraft\s*(wand|staff|rod)\b/i.test(i.name || ""));
+    const hasEnchantFeat = items.some(i => /\b(craft\s*magic\s*arms|master\s*craftsman)\b/i.test(i.name || "")) || Boolean(abilityAll?.unlocksMagicCrafting);
+    const hasWondrousFeat = items.some(i => /\b(craft\s*wondrous|forge\s*ring|craft\s*rod|master\s*craftsman)\b/i.test(i.name || "")) || Boolean(abilityAll?.unlocksWondrous);
+
+    const unlocked = {
+      bench: hasAnyCraftRank,
+      magic: hasSpellcraft || hasEnchantFeat || (disciplines || []).some(d => d.hasMagicAccess),
+      potions: hasAlchemy || hasBrewFeat,
+      scrolls: hasCalligraphy || hasScribeFeat || (gmConfig.calligraphyControlsScrolls === false && hasSpellcraft),
+      wands: gmConfig.enableWandStaffBuilder !== false && (hasCarpentry || hasWandFeat || (spellcraftSkill?.rank || 0) >= 50),
+      wondrous: gmConfig.enableWondrousCrafting !== false && (hasSpellcraft || hasWondrousFeat),
+      repair: hasAnyCraftRank || hasSpellcraft,
+      salvage: hasAnyCraftRank || hasSpellcraft,
+      active: true
+    };
+
+    const enforceGating = gmConfig.gateWorkshopTabsBySkill !== false && !game.user.isGM;
+    const canSee = (tab) => {
+      if (tab === "wands" && gmConfig.enableWandStaffBuilder === false) return false;
+      if (tab === "wondrous" && gmConfig.enableWondrousCrafting === false) return false;
+      return enforceGating ? Boolean(unlocked[tab]) : true;
+    };
+
+    const arcaneTabs = ["magic", "potions", "scrolls", "wands", "wondrous"].filter(canSee);
+    const repairTabs = ["repair", "salvage"].filter(canSee);
+
+    return {
+      enforceGating,
+      unlocked,
+      canSee,
+      arcaneTabs,
+      repairTabs,
+      hasAnyStation: canSee("bench") || arcaneTabs.length > 0 || repairTabs.length > 0
     };
   }
 
@@ -1518,7 +1600,43 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const gmConfig = getWorkshopGmConfig();
     const magicPrereqs = this._checkMagicCraftPrerequisites();
     const limitBreakInfo = this._getLimitBreakAvailability();
-    const buffTrade = (this.activeTab === "magic" || this.activeTab === "wondrous") ? "magic" : currentDiscipline.type;
+    const spellcraftSkill = this._getSpellcraftSkill();
+    const alchemySkillEarly = this._getTradeSkillMetrics("alchemy");
+    const calligraphySkillEarly = this._getTradeSkillMetrics("calligraphy");
+    const wandSkillEarly = this._getTradeSkillMetrics("carpentry");
+    const abilityAll = evaluateActorCraftingAbilities(this.actor, "general", true);
+
+    const tabAccess = this._computeWorkshopTabAccess({
+      disciplines,
+      spellcraftSkill,
+      alchemySkill: alchemySkillEarly,
+      calligraphySkill: calligraphySkillEarly,
+      wandSkill: wandSkillEarly,
+      abilityAll,
+      gmConfig
+    });
+
+    // If skill-gating is active for a player and current tab isn't unlocked, auto-route to the first unlocked tab!
+    if (tabAccess.enforceGating && !tabAccess.canSee(this.activeTab)) {
+      const fallbackOrder = ["bench", ...tabAccess.arcaneTabs, ...tabAccess.repairTabs, "active"];
+      this.activeTab = fallbackOrder.find(t => tabAccess.canSee(t)) || "active";
+    }
+    if (tabAccess.arcaneTabs.length > 0 && !tabAccess.arcaneTabs.includes(this.lastArcaneTab)) {
+      this.lastArcaneTab = tabAccess.arcaneTabs[0];
+    }
+    if (tabAccess.repairTabs.length > 0 && !tabAccess.repairTabs.includes(this.lastRepairTab)) {
+      this.lastRepairTab = tabAccess.repairTabs[0];
+    }
+
+    const buffTrade = this.activeTab === "potions"
+      ? "alchemy"
+      : this.activeTab === "scrolls"
+        ? "calligraphy"
+        : this.activeTab === "wands"
+          ? "carpentry"
+          : (this.activeTab === "magic" || this.activeTab === "wondrous")
+            ? "magic"
+            : currentDiscipline.type;
     const buffInfo = this._getActorBuffModifiers(buffTrade);
     const suppliesGrid = this._getInventorySuppliesGrid();
     const requireTradeTools = getSafeSetting("requireTradeTools", true) !== false;
@@ -1529,7 +1647,6 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const toolInfo = evaluateActorTradeTool(this.actor, toolTradeTarget, requiredToolTier);
     const stationInfo = checkCraftingStationProximity(this.actor, currentDiscipline.type);
     const magicStationInfo = checkCraftingStationProximity(this.actor, "magic");
-    const spellcraftSkill = this._getSpellcraftSkill();
 
     const magicBaseDc = gmConfig.magicBaseDc ?? 220;
     const magicLinear = gmConfig.magicLinear ?? 15;
@@ -1778,17 +1895,30 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       return Math.max(10, nextComp - curComp);
     };
 
-    const compoundingMagicDc = magicBaseDc + (magicLinear * totalEquivalentBonus) + (magicQuad * Math.pow(totalEquivalentBonus, 2)) + (this.isRushedMagic ? rushedPenalty : 0);
+    const dcRed = Number(buffInfo.dcReduction || 0);
+    const compoundingMagicDc = Math.max(50, magicBaseDc + (magicLinear * totalEquivalentBonus) + (magicQuad * Math.pow(totalEquivalentBonus, 2)) + (this.isRushedMagic ? rushedPenalty : 0) - dcRed);
     const isSelectedBaseWondrous = Boolean(this.selectedBaseItem && (this.selectedBaseItem.isWondrousCrossover || isMagicOrWondrousItem(this.selectedBaseItem)));
-    const baseItemMetrics = this.selectedBaseItem
+    const rawBaseItemMetrics = this.selectedBaseItem
       ? (isSelectedBaseWondrous ? this._computeWondrousMetrics(this.selectedBaseItem) : this._computeItemCraftMetrics(this.selectedBaseItem))
       : { dc: 150, costMult: 1.0 };
+    const baseItemMetrics = {
+      ...rawBaseItemMetrics,
+      rawDc: rawBaseItemMetrics.dc,
+      dc: Math.max(50, (rawBaseItemMetrics.dc || 150) - dcRed)
+    };
+    if (wondrousMetrics && dcRed) {
+      wondrousMetrics.dc = Math.max(50, wondrousMetrics.dc - dcRed);
+    }
+    if (potionPlan && dcRed) potionPlan.dc = Math.max(50, potionPlan.dc - dcRed);
+    if (scrollPlan && dcRed) scrollPlan.dc = Math.max(50, scrollPlan.dc - dcRed);
+    if (wandPlan && dcRed) wandPlan.dc = Math.max(50, wandPlan.dc - dcRed);
 
     return {
       actor: this.actor,
       isGM: game.user.isGM,
       gmConfig,
       activeTab: this.activeTab,
+      tabAccess,
       disciplines,
       selectedDiscipline: this.selectedDiscipline,
       currentDiscipline,
@@ -2367,13 +2497,54 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       `;
     }).join("");
 
+    const ta = data.tabAccess || { canSee: () => true, unlocked: {}, arcaneTabs: ["magic", "potions", "scrolls", "wands", "wondrous"], repairTabs: ["repair", "salvage"], hasAnyStation: true };
+    const gmLockHint = (tabKey) => (data.isGM && data.gmConfig.gateWorkshopTabsBySkill !== false && !ta.unlocked?.[tabKey])
+      ? ` <span title="GM Override: ${data.actor.name} lacks required skill ranks/feat for this station" style="opacity:0.65; font-size:0.85em;">🔒</span>`
+      : "";
+
+    // Clear, Always-Visible Active Crafting Variables Banner (shows ALL active tool/ability/GM item/buff modifiers!)
+    const activeVarPills = [];
+    if (data.buffInfo.totalCheckMod) activeVarPills.push({ txt: `${data.buffInfo.totalCheckMod > 0 ? "+" : ""}${data.buffInfo.totalCheckMod} Check`, col: "#58d68d" });
+    if (data.buffInfo.totalSpeedMult !== 1.0) activeVarPills.push({ txt: `${data.buffInfo.totalSpeedMult}× Speed`, col: "#5dade2" });
+    if (data.buffInfo.dcReduction) activeVarPills.push({ txt: `${data.buffInfo.dcReduction > 0 ? "-" : "+"}${Math.abs(data.buffInfo.dcReduction)} DC`, col: "#f5c542" });
+    if (data.buffInfo.goldDiscount) activeVarPills.push({ txt: `-${Math.round(data.buffInfo.goldDiscount * 100)}% GP Cost`, col: "#f5c542" });
+    if (data.buffInfo.extraStrikes) activeVarPills.push({ txt: `+${data.buffInfo.extraStrikes} Strike${data.buffInfo.extraStrikes === 1 ? "" : "s"}`, col: "#eb984e" });
+    if ((data.buffInfo.boonThreshold || 191) < 191) activeVarPills.push({ txt: `Boon ${data.buffInfo.boonThreshold}–200`, col: "#c39bd3" });
+    if (data.buffInfo.tierBias) activeVarPills.push({ txt: `${data.buffInfo.tierBias > 0 ? "+" : ""}${data.buffInfo.tierBias} Quality Tier`, col: "#f5c542" });
+    if (data.buffInfo.batchYieldBonus) activeVarPills.push({ txt: `+${data.buffInfo.batchYieldBonus} Batch Yield`, col: "#58d68d" });
+    if (data.buffInfo.backlashReduction) activeVarPills.push({ txt: `-${data.buffInfo.backlashReduction} Backlash`, col: "#c39bd3" });
+
+    const activeVarsBannerHtml = (activeVarPills.length > 0 || (data.buffInfo.sources || []).length > 0) ? `
+      <details style="padding:4px 9px; background:rgba(212,175,55,0.08); border:1px solid rgba(212,175,55,0.34); border-radius:6px; font-size:0.78em;">
+        <summary style="cursor:pointer; display:flex; align-items:center; gap:6px; flex-wrap:wrap; list-style:none;">
+          <strong style="color:var(--aeris-accent-strong); letter-spacing:0.2px;">⚡ Active Crafting Variables (${(data.buffInfo.sources || []).length} source${(data.buffInfo.sources || []).length === 1 ? "" : "s"}):</strong>
+          ${activeVarPills.map(p => `<span style="background:rgba(17,20,28,0.85); border:1px solid ${p.col}; color:${p.col}; padding:1px 7px; border-radius:999px; font-weight:700;">${p.txt}</span>`).join("") || `<span style="color:var(--aeris-text-muted);">Passive Unlocks Active</span>`}
+          <span style="margin-left:auto; color:var(--aeris-text-muted); font-size:0.9em;">▸ Click for breakdown</span>
+        </summary>
+        <div style="margin-top:6px; padding-top:5px; border-top:1px solid rgba(255,255,255,0.08); display:flex; flex-direction:column; gap:3px;">
+          ${(data.buffInfo.sources || []).map(src => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span><strong>${src.name}</strong> <span style="color:var(--aeris-text-muted);">[${src.kind} · ${src.scope}]</span>${src.note ? ` — <em>${src.note}</em>` : ""}</span>
+              <span style="color:var(--aeris-accent-strong); font-weight:600;">${(src.pills || []).join(" · ")}</span>
+            </div>
+          `).join("")}
+        </div>
+      </details>
+    ` : "";
+
     const wrapper = document.createElement("div");
     wrapper.className = "aeris-app-shell";
     wrapper.innerHTML = `
       <nav class="aeris-tab-bar">
-        <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Craft Bench</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${isArcaneGroup ? "active" : ""}" data-tab="${data.lastArcaneTab || "magic"}">✨ Arcane Studio</button>
-        <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${isRepairGroup ? "active" : ""}" data-tab="${data.lastRepairTab || "repair"}">🔧 Repair &amp; Salvage${data.repairableInventoryItems.length ? ` (${data.repairableInventoryItems.length})` : ""}</button>
+        ${ta.canSee("bench") ? `
+          <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "bench" ? "active" : ""}" data-tab="bench">📐 Craft Bench${gmLockHint("bench")}</button>
+        ` : ""}
+        ${ta.arcaneTabs.length > 0 ? `
+          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${isArcaneGroup ? "active" : ""}" data-tab="${data.lastArcaneTab || ta.arcaneTabs[0]}">✨ Arcane Studio${data.isGM && data.gmConfig.gateWorkshopTabsBySkill !== false && !["magic", "potions", "scrolls", "wands", "wondrous"].some(k => ta.unlocked?.[k]) ? ` <span title="GM Override: Actor lacks arcane/alchemy/calligraphy/wand skills" style="opacity:0.65; font-size:0.85em;">🔒</span>` : ""}</button>
+        ` : ""}
+        ${ta.repairTabs.length > 0 ? `
+          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${isRepairGroup ? "active" : ""}" data-tab="${data.lastRepairTab || ta.repairTabs[0]}">🔧 Repair &amp; Salvage${data.repairableInventoryItems.length ? ` (${data.repairableInventoryItems.length})` : ""}${gmLockHint("repair")}</button>
+        ` : ""}
         <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">⚒️ Projects (${data.projects.length})</button>
         <button type="button" id="workshop-recipe-editor-btn" class="aeris-icon-btn" title="${data.isGM ? "Recipe Book & GM Recipe Adder / Editor" : "Browse Custom Recipes"}" style="color:var(--aeris-accent-strong);">
           <i class="fas fa-scroll"></i>
@@ -2390,24 +2561,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           </button>
         ` : ""}
       </nav>
-      ${isArcaneGroup ? `
+      ${isArcaneGroup && ta.arcaneTabs.length > 0 ? `
         <div style="display:flex; gap:6px; padding:4px 8px; background:rgba(155,89,182,0.08); border:1px solid rgba(155,89,182,0.28); border-radius:6px; flex-wrap:wrap; align-items:center;">
           <span style="font-size:0.75em; font-weight:700; color:var(--aeris-magic); text-transform:uppercase; letter-spacing:0.4px; margin-right:4px;">Arcane Studio:</span>
-          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "magic" ? "selected" : ""}" data-tab="magic" style="${data.activeTab === "magic" ? "border-color:var(--aeris-magic); color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">✨ Enchant Gear</button>
-          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "potions" ? "selected" : ""}" data-tab="potions" style="${data.activeTab === "potions" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">⚗️ Brew Potions</button>
-          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "scrolls" ? "selected" : ""}" data-tab="scrolls" style="${data.activeTab === "scrolls" ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:rgba(212,175,55,0.2);" : ""}">📜 Scribe Scrolls</button>
-          ${data.gmConfig.enableWandStaffBuilder !== false ? `
-            <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "wands" ? "selected" : ""}" data-tab="wands" style="${data.activeTab === "wands" ? "border-color:#c59dff; color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">🪄 Wands &amp; Staves</button>
-          ` : ""}
-          ${data.gmConfig.enableWondrousCrafting !== false ? `
-            <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "wondrous" ? "selected" : ""}" data-tab="wondrous" style="${data.activeTab === "wondrous" ? "border-color:var(--aeris-magic); color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">🔮 Wondrous Items</button>
-          ` : ""}
+          ${ta.canSee("magic") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "magic" ? "selected" : ""}" data-tab="magic" style="${data.activeTab === "magic" ? "border-color:var(--aeris-magic); color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">✨ Enchant Gear${gmLockHint("magic")}</button>` : ""}
+          ${ta.canSee("potions") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "potions" ? "selected" : ""}" data-tab="potions" style="${data.activeTab === "potions" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">⚗️ Brew Potions${gmLockHint("potions")}</button>` : ""}
+          ${ta.canSee("scrolls") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "scrolls" ? "selected" : ""}" data-tab="scrolls" style="${data.activeTab === "scrolls" ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:rgba(212,175,55,0.2);" : ""}">📜 Scribe Scrolls${gmLockHint("scrolls")}</button>` : ""}
+          ${ta.canSee("wands") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "wands" ? "selected" : ""}" data-tab="wands" style="${data.activeTab === "wands" ? "border-color:#c59dff; color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">🪄 Wands &amp; Staves${gmLockHint("wands")}</button>` : ""}
+          ${ta.canSee("wondrous") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "wondrous" ? "selected" : ""}" data-tab="wondrous" style="${data.activeTab === "wondrous" ? "border-color:var(--aeris-magic); color:#e6d4ff; background:rgba(155,89,182,0.25);" : ""}">🔮 Wondrous Items${gmLockHint("wondrous")}</button>` : ""}
         </div>
-      ` : isRepairGroup ? `
+      ` : isRepairGroup && ta.repairTabs.length > 0 ? `
         <div style="display:flex; gap:6px; padding:4px 8px; background:rgba(230,126,34,0.08); border:1px solid rgba(230,126,34,0.28); border-radius:6px; flex-wrap:wrap; align-items:center;">
           <span style="font-size:0.75em; font-weight:700; color:var(--aeris-warn); text-transform:uppercase; letter-spacing:0.4px; margin-right:4px;">Maintenance &amp; Recycling:</span>
-          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "repair" ? "selected" : ""}" data-tab="repair" style="${data.activeTab === "repair" ? "border-color:var(--aeris-warn); color:#ffd8a8; background:rgba(230,126,34,0.22);" : ""}">🔧 Repair Damaged Gear (${data.repairableInventoryItems.length})</button>
-          <button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "salvage" ? "selected" : ""}" data-tab="salvage" style="${data.activeTab === "salvage" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">♻️ Salvage &amp; Disenchant (${data.salvageableInventoryItems.length})</button>
+          ${ta.canSee("repair") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "repair" ? "selected" : ""}" data-tab="repair" style="${data.activeTab === "repair" ? "border-color:var(--aeris-warn); color:#ffd8a8; background:rgba(230,126,34,0.22);" : ""}">🔧 Repair Damaged Gear (${data.repairableInventoryItems.length})${gmLockHint("repair")}</button>` : ""}
+          ${ta.canSee("salvage") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "salvage" ? "selected" : ""}" data-tab="salvage" style="${data.activeTab === "salvage" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">♻️ Salvage &amp; Disenchant (${data.salvageableInventoryItems.length})${gmLockHint("salvage")}</button>` : ""}
+        </div>
+      ` : ""}
+      ${activeVarsBannerHtml}
+      ${!ta.hasAnyStation ? `
+        <div class="aeris-callout" style="border-left-color:var(--aeris-warn);">
+          <strong>🔒 No Crafting Skills Trained Yet:</strong> ${data.actor.name} does not currently have ranks in any Craft, Profession, or Spellcraft skill (or Item Creation feat). Put ranks into <strong>Craft (Weaponsmith / Armorsmith / Alchemy / Calligraphy / Carpentry / Leather / Jewelry / etc.)</strong> or <strong>Spellcraft</strong> to unlock the matching Workshop stations!
         </div>
       ` : ""}
 
@@ -5142,6 +5315,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           tier = Math.round((tier * 0.65) + (avgShift * 0.35));
           if (tier === 0) tier = mos >= 0 ? 1 : -1;
         }
+        if (buffInfo.tierBias) {
+          tier = Math.max(-4, Math.min(4, tier + Number(buffInfo.tierBias)));
+        }
         facetBreakdown.push({ label, dieRes, total: r.total, tier, isNatBoon, isNatFlaw });
         return { tier, dieRes, total: r.total, isNatBoon, isNatFlaw };
       };
@@ -5186,7 +5362,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         const yieldEval = await rollFacet("Batch Yield");
         const vTier = VENOMCRAFT_TIERS[proj.venomTier || "standard"] || VENOMCRAFT_TIERS.standard;
         const vDel = VENOM_DELIVERY_MODS[proj.venomDelivery || "default"] || VENOM_DELIVERY_MODS.default;
-        const bonusQty = (gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0;
+        const bonusQty = ((gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0) + Math.max(0, Number(buffInfo.batchYieldBonus || 0));
         const saveDcShift = Math.round(((vTier.saveDcBonus10x || 0) + (dcEval.tier * 10)) / (is10x ? 1 : 10));
 
         createdItemData = foundry.utils.deepClone(proj.baseItemData);
@@ -5256,7 +5432,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         const yieldEval = await rollFacet("Batch Yield & Stability");
         const tierObj = ALCHEMY_POTENCY_TIERS[proj.alchemyTier || "standard"] || ALCHEMY_POTENCY_TIERS.standard;
         const infObjs = (proj.alchemyInfusions || []).map(k => ALCHEMY_INFUSIONS[k]).filter(Boolean);
-        const bonusQty = (gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0;
+        const bonusQty = ((gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0) + Math.max(0, Number(buffInfo.batchYieldBonus || 0));
         const saveDcDelta10x = Math.max(-20, Math.min(30, dcEval.tier * 10));
         const potencyFlatBonus = Math.round(potEval.tier * (is10x ? 5 : 1));
         const qualityNote = yieldEval.tier <= -3 ? "Unstable / Diluted Batch (shorter shelf life)." : bonusQty ? "🌟 Rich Distillation yielded +1 Bonus Dose!" : "Cleanly distilled.";
@@ -5324,7 +5500,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         const yieldEval = await rollFacet("Batch Yield & Stability");
         const tierObj = ALCHEMY_POTENCY_TIERS[proj.alchemyTier || "standard"] || ALCHEMY_POTENCY_TIERS.standard;
         const infObjs = (proj.alchemyInfusions || []).map(k => ALCHEMY_INFUSIONS[k]).filter(Boolean);
-        const bonusQty = (gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0;
+        const bonusQty = ((gmConfig.enableAlchemyBatchYield !== false && yieldEval.tier >= 3) ? 1 : 0) + Math.max(0, Number(buffInfo.batchYieldBonus || 0));
         const extraDice = (tierObj.extraDice || 0) + (potEval.tier >= 4 ? 1 : 0);
         const flatPotBonus = Math.round((potEval.tier * (is10x ? 5 : 1)) + (tierObj.splashBonus10x ? Math.round(tierObj.splashBonus10x / (is10x ? 1 : 10)) : 0));
         const saveDcShift = Math.round(((tierObj.saveDcBonus10x || 0) + (dcEval.tier * 10)) / (is10x ? 1 : 10));
@@ -5697,7 +5873,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const ownWeight = totalShifts >= 3 ? cfgOwnWeight : Math.min(0.9, cfgOwnWeight + 0.1);
       const blended = phaseAvg === null ? ownTier : ((ownTier * ownWeight) + (phaseAvg * (1 - ownWeight)));
 
-      let tier = Math.round(blended);
+      let tier = Math.round(blended) + Number(buffInfo.tierBias || 0);
       if (tier === 0) tier = blended >= 0 ? 1 : -1;
       tier = Math.max(minTierCap, Math.min(maxTierCap, tier));
 
@@ -6335,12 +6511,16 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-cal-scrolls" ${gmSettings.calligraphyControlsScrolls !== false ? "checked" : ""}> Craft (Calligraphy) Controls Scrolls</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-illum-scrolls" ${gmSettings.enableIlluminatedScrolls !== false ? "checked" : ""}> Illuminated / Runic Scrolls &amp; Flourishes</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-strict-excl" ${gmSettings.strictCraftExclusivity !== false ? "checked" : ""}> Strict Craft Exclusivity (Specialized Trades)</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-gate-tabs" ${gmSettings.gateWorkshopTabsBySkill !== false ? "checked" : ""}> Skill-Gated Workshop Tabs (Hide Untrained Stations)</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wands" ${gmSettings.enableWandStaffBuilder !== false ? "checked" : ""}> Wand, Rod &amp; Staffwright Tab</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-venom" ${gmSettings.enableMasterVenomcraft !== false ? "checked" : ""}> Broadened Master Venomcraft (Poisons/Blights)</label>
               <div style="display:flex; align-items:center; gap:6px;">
                 <label class="aeris-field-label" style="margin:0;">Max Potion Spell Lv:</label>
                 <input type="number" id="gm-alch-max-sl" value="${gmSettings.alchemyMaxPotionSpellLevel ?? 3}" min="1" max="6" style="width:62px;">
               </div>
+            </div>
+            <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--aeris-border); display:flex; gap:8px; flex-wrap:wrap;">
+              <button type="button" id="gm-open-craft-effects-btn" class="aeris-btn-mini" style="border-color:var(--aeris-magic); color:#e6d4ff;">⚒️ Manage Custom Craft Rules &amp; Grant Craft Items/Abilities (${(gmSettings.customAbilityRules || []).length})</button>
             </div>
           </div>
 
@@ -6554,6 +6734,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               calligraphyControlsScrolls: checked("#gm-cal-scrolls"),
               enableIlluminatedScrolls: checked("#gm-en-illum-scrolls"),
               strictCraftExclusivity: checked("#gm-strict-excl"),
+              gateWorkshopTabsBySkill: checked("#gm-gate-tabs"),
               enableWandStaffBuilder: checked("#gm-en-wands"),
               enableMasterVenomcraft: checked("#gm-en-venom"),
               enforceTieredTools: checked("#gm-tiered-tools"),
@@ -6620,6 +6801,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       });
       el.querySelector("#gm-open-tools-compendium-btn")?.addEventListener("click", async () => {
         await ensureArtisanToolsCompendium({ openAfter: true, notify: true });
+      });
+      el.querySelector("#gm-open-craft-effects-btn")?.addEventListener("click", () => {
+        openGmHomebrewImporter({ tab: "craftRules", onChanged: () => this.render() });
       });
     });
 

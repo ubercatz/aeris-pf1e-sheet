@@ -39,8 +39,14 @@ import {
   checkCraftingStationProximity,
   tagSelectedPlaceableAsStation,
   matchCraftingAbilityRulesForItem,
-  getWorkshopGmConfig
+  getWorkshopGmConfig,
+  CRAFT_EFFECT_SCOPE_CHOICES,
+  formatCraftEffectPills
 } from "./artisan-tools-registry.mjs";
+import {
+  GmHomebrewImporterApp,
+  openGmHomebrewImporter
+} from "./homebrew-importer.mjs";
 import {
   injectInventoryVarianceBadges,
   injectItemSheetVariancePanel
@@ -354,6 +360,22 @@ Hooks.once("init", () => {
     default: { custom: [], overrides: {} }
   });
 
+  game.settings.register(MODULE_ID, "customArchetypes", {
+    name: "GM Custom & Imported Class Archetypes",
+    scope: "world",
+    config: false,
+    type: Array,
+    default: []
+  });
+
+  game.settings.register(MODULE_ID, "customFavoredClassBonuses", {
+    name: "GM Custom & Imported Favored Class Bonuses",
+    scope: "world",
+    config: false,
+    type: Array,
+    default: []
+  });
+
   game.settings.register(MODULE_ID, "requireTradeTools", {
     name: "Workshop: Require Artisan Trade Tools",
     hint: "When enabled, characters must carry the appropriate trade tools (Standard, Masterwork +20, or Runeforged +50) to craft in that discipline.",
@@ -529,10 +551,61 @@ function _injectItemSheet10xControls(app, html) {
     </div>
   `;
 
+  // GM-Only Custom Crafting Effects Editor directly on ANY Item Sheet (Feats, Traits, Equipment, Buffs, Tools!)
+  if (game.user.isGM) {
+    const fx = item.flags?.[MODULE_ID]?.craftEffects || {};
+    const scopeOpts = Object.entries(CRAFT_EFFECT_SCOPE_CHOICES).map(([k, lbl]) =>
+      `<option value="${k}" ${(fx.scope || "all") === k ? "selected" : ""}>${lbl}</option>`
+    ).join("");
+    const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+    inner += `
+      <details style="margin-top:8px; padding:7px 9px; border:1px solid rgba(212,175,55,0.4); border-radius:6px; background:rgba(212,175,55,0.06);" ${fx.enabled ? "open" : ""}>
+        <summary style="cursor:pointer; font-weight:700; color:#e6b85c; font-size:0.92em;">⚒️ GM: Custom D200 Crafting Effects (Workshop Variables)</summary>
+        <div style="margin-top:6px; display:flex; flex-direction:column; gap:5px; font-size:0.86em;">
+          <div class="form-group">
+            <label>Enable Crafting Effects</label>
+            <div class="form-fields">
+              <input type="checkbox" name="flags.${MODULE_ID}.craftEffects.enabled" ${fx.enabled ? "checked" : ""}>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Applies To Scope</label>
+            <div class="form-fields">
+              <select name="flags.${MODULE_ID}.craftEffects.scope">${scopeOpts}</select>
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;">
+            <label>Check Bonus<input type="number" name="flags.${MODULE_ID}.craftEffects.checkBonus" value="${Number(fx.checkBonus || 0)}" data-dtype="Number"></label>
+            <label>Speed (+×)<input type="number" step="0.05" name="flags.${MODULE_ID}.craftEffects.speedBonus" value="${Number(fx.speedBonus || 0)}" data-dtype="Number"></label>
+            <label>DC Reduction<input type="number" name="flags.${MODULE_ID}.craftEffects.dcReduction" value="${Number(fx.dcReduction || 0)}" data-dtype="Number"></label>
+            <label>GP Discount %<input type="number" name="flags.${MODULE_ID}.craftEffects.goldDiscountPct" value="${Number(fx.goldDiscountPct || 0)}" data-dtype="Number"></label>
+            <label>Extra Strikes<input type="number" name="flags.${MODULE_ID}.craftEffects.extraStrikes" value="${Number(fx.extraStrikes || 0)}" data-dtype="Number"></label>
+            <label>Boon Range +<input type="number" name="flags.${MODULE_ID}.craftEffects.boonRangeBonus" value="${Number(fx.boonRangeBonus || 0)}" data-dtype="Number"></label>
+            <label>Backlash Soak<input type="number" name="flags.${MODULE_ID}.craftEffects.backlashReduction" value="${Number(fx.backlashReduction || 0)}" data-dtype="Number"></label>
+            <label>Quality Tier ±<input type="number" name="flags.${MODULE_ID}.craftEffects.tierBias" value="${Number(fx.tierBias || 0)}" data-dtype="Number"></label>
+            <label>Batch Yield +<input type="number" name="flags.${MODULE_ID}.craftEffects.batchYieldBonus" value="${Number(fx.batchYieldBonus || 0)}" data-dtype="Number"></label>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:2px;">
+            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.requireEquipped" ${fx.requireEquipped !== false ? "checked" : ""}> Require Equipped</label>
+            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.unlocksMagicCrafting" ${fx.unlocksMagicCrafting ? "checked" : ""}> Unlocks Enchanting</label>
+            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.unlocksWondrous" ${fx.unlocksWondrous ? "checked" : ""}> Unlocks Wondrous</label>
+            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.bypassCaps" ${fx.bypassCaps ? "checked" : ""}> Bypass GM Caps</label>
+          </div>
+          <div class="form-group">
+            <label>Custom Effect Note</label>
+            <div class="form-fields">
+              <input type="text" name="flags.${MODULE_ID}.craftEffects.note" value="${esc(fx.note || "")}" placeholder="Optional flavor or mechanics note shown in Workshop">
+            </div>
+          </div>
+        </div>
+      </details>
+    `;
+  }
+
   wrapper.innerHTML = inner;
   target.appendChild(wrapper);
 
-  // Location 1 Documentation: Annotate PF1e Feats / Class Features / Traits / Classes directly on their item sheet
+  // Location 1 Documentation: Annotate PF1e Feats / Class Features / Traits / GM Craft Items directly on their item sheet
   if (!root.querySelector(".aeris-ability-workshop-note")) {
     const matchedRules = matchCraftingAbilityRulesForItem(item);
     if (matchedRules.length > 0) {
@@ -547,23 +620,33 @@ function _injectItemSheet10xControls(app, html) {
 
       if (descTarget) {
         const noteEl = document.createElement("div");
-        const allDisabled = !globalEnabled || matchedRules.every(r => disabledMap[r.id] === true);
+        const isRuleOff = (r) => {
+          if (r.isDirectItemEffect) return r.isCurrentlyActive === false;
+          if (r.isCustomGmRule) return false;
+          return !globalEnabled || disabledMap[r.id] === true;
+        };
+        const allDisabled = matchedRules.every(isRuleOff);
         noteEl.className = `aeris-ability-workshop-note${allDisabled ? " is-disabled" : ""}`;
         noteEl.innerHTML = `
           <div class="aeris-note-header">
-            <span>⚒️ PF1e D200 Master — Workshop Integration</span>
-            <span class="aeris-note-pill">${allDisabled ? "Disabled by GM" : "Active"}</span>
+            <span>⚒️ PF1e D200 Master — Active Crafting Modifiers</span>
+            <span class="aeris-note-pill">${allDisabled ? "Inactive / Disabled" : "Active in Workshop"}</span>
           </div>
           ${matchedRules.map(r => {
-            const ruleOff = !globalEnabled || disabledMap[r.id] === true;
+            const ruleOff = isRuleOff(r);
+            const pills = formatCraftEffectPills(r);
+            const pillsHtml = pills.length > 0
+              ? `<div style="display:flex; gap:4px; flex-wrap:wrap; margin:3px 0;">${pills.map(p => `<span style="background:rgba(212,175,55,0.18); border:1px solid rgba(212,175,55,0.45); color:#f2d28b; padding:1px 6px; border-radius:999px; font-size:0.78em; font-weight:700;">${p}</span>`).join("")}</div>`
+              : "";
             return `
-              <div style="margin-bottom:3px; ${ruleOff ? "text-decoration:line-through; opacity:0.75;" : ""}">
-                <strong>${r.label}</strong> <span style="color:#a1adc2;">[${r.scopeLabel}]</span>: ${r.summary}
+              <div style="margin-bottom:4px; ${ruleOff ? "opacity:0.7;" : ""}">
+                <strong>${r.label}</strong> <span style="color:#a1adc2;">[${r.scopeLabel}]</span>${ruleOff && r.isDirectItemEffect ? ` <span style="color:#f39c12; font-size:0.85em;">(Equip / Activate to apply)</span>` : ""}: ${r.summary}
+                ${pillsHtml}
               </div>
             `;
           }).join("")}
           <div style="font-size:0.84em; color:#a1adc2; margin-top:4px; border-top:1px solid rgba(255,255,255,0.08); padding-top:4px;">
-            Caps: +${Number(gmCfg.abilityMaxSpeedBonus ?? 1.5).toFixed(2)}× max additive ability speed · -${gmCfg.abilityMaxGoldDiscountPct ?? 15}% max GP sink discount · +${gmCfg.abilityMaxExtraStrikes ?? 2} max extra strikes · +${gmCfg.abilityMaxBoonBonus ?? 10} max Boon range. (Tunable in GM Workshop Settings.)
+            GM Stacking Caps: +${Number(gmCfg.abilityMaxSpeedBonus ?? 1.5).toFixed(2)}× Speed · -${gmCfg.abilityMaxGoldDiscountPct ?? 15}% GP · +${gmCfg.abilityMaxExtraStrikes ?? 2} Strikes · +${gmCfg.abilityMaxBoonBonus ?? 10} Boon Range.
           </div>
         `;
         descTarget.prepend(noteEl);
@@ -633,6 +716,8 @@ Hooks.once("ready", () => {
   game.aeris.detectCreatureHarvestTable = detectCreatureHarvestTable;
   game.aeris.evaluateItemSalvagePreview = evaluateItemSalvagePreview;
   game.aeris.executeItemSalvageOrDisenchant = executeItemSalvageOrDisenchant;
+  game.aeris.GmHomebrewImporterApp = GmHomebrewImporterApp;
+  game.aeris.openGmHomebrewImporter = (opts) => openGmHomebrewImporter(opts);
 
   initCharacterCreatorSocket();
   initMerchantShopSocket();
