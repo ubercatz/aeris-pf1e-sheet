@@ -21,9 +21,11 @@ jobs:
         id: get_version
         run: echo "version=$(node -p 'require("./module.json").version')" >> "$GITHUB_OUTPUT"
 
-      # Zips the module files into a consistent release asset
+      # Zips both standalone modules into consistent release assets
       - name: Zip Files
-        run: zip -r module.zip module.json lang/ scripts/ styles/ README.md
+        run: |
+          zip -r module.zip module.json lang/ scripts/ styles/ README.md
+          (cd modules/pf1-vital-anatomy && zip -r ../../pf1-vital-anatomy.zip module.json lang/ scripts/ styles/ README.md)
 
       # Publishes to GitHub Releases
       - name: Publish to GitHub Releases
@@ -31,7 +33,7 @@ jobs:
         with:
           tag: v${{ steps.get_version.outputs.version }}
           name: Version ${{ steps.get_version.outputs.version }}
-          artifacts: "module.zip"
+          artifacts: "module.zip,pf1-vital-anatomy.zip"
           allowUpdates: true
           replacesArtifacts: true
           token: ${{ secrets.GITHUB_TOKEN }}

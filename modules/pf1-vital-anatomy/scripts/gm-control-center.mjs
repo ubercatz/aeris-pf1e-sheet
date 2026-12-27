@@ -1,0 +1,353 @@
+/**
+ * @file modules/pf1-vital-anatomy/scripts/gm-control-center.mjs
+ * GM-Only ApplicationV2 Control Center for PF1e Vital Anatomy & Paper Doll.
+ */
+
+import {
+  MODULE_ID,
+  DEFAULT_ANATOMY_GM_CONFIG,
+  DEFAULT_REGION_DEFS,
+  IMMUNE_CREATURE_TYPE_OPTIONS,
+  VITAL_ANATOMY_CHANGE_TARGETS,
+  getAnatomyGmConfig,
+  getEffectiveRegionDef
+} from "./anatomy-config.mjs";
+
+const { ApplicationV2, DialogV2 } = foundry.applications.api;
+
+function escHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+const DEBUFF_STAT_KEYS = [
+  { key: "atk", label: "Atk" },
+  { key: "ac", label: "AC" },
+  { key: "fort", label: "Fort" },
+  { key: "ref", label: "Ref" },
+  { key: "will", label: "Will" },
+  { key: "cmd", label: "CMD" },
+  { key: "per", label: "Per" },
+  { key: "acr", label: "Acr" },
+  { key: "fly", label: "Fly" },
+  { key: "speedPct", label: "Spd%" }
+];
+
+export class VitalAnatomyGmControlApp extends ApplicationV2 {
+  constructor(options = {}) {
+    super(options);
+    this.cfg = foundry.utils.deepClone(getAnatomyGmConfig());
+    this.activeTab = options.tab || "rules"; // "rules" | "regions" | "immunities"
+    this.selectedRegionId = "rightArm";
+  }
+
+  static DEFAULT_OPTIONS = {
+    id: "va-gm-control-center",
+    window: {
+      title: "⚙️ PF1e Vital Anatomy & Paper Doll — GM Control Center",
+      icon: "fas fa-heart-pulse",
+      resizable: true
+    },
+    position: {
+      width: 920,
+      height: 760
+    },
+    classes: ["va-gm-app"]
+  };
+
+  async _prepareContext() {
+    if (!game.user?.isGM) return { forbidden: true };
+    return {
+      forbidden: false,
+      cfg: this.cfg,
+      activeTab: this.activeTab,
+      selectedRegionId: this.selectedRegionId
+    };
+  }
+
+  async _renderHTML(data) {
+    const wrapper = document.createElement("div");
+    wrapper.className = "va-gm-shell";
+    if (data.forbidden) {
+      wrapper.innerHTML = `<div class="va-gm-card">Only the Gamemaster can configure Vital Anatomy rules.</div>`;
+      return wrapper;
+    }
+
+    const { cfg, activeTab, selectedRegionId } = data;
+    let bodyHtml = "";
+
+    if (activeTab === "rules") {
+      bodyHtml = `
+        <div class="va-gm-card">
+          <h3>🛡️ Master Switches &amp; Paper-Doll Container</h3>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.88em;">
+            <label><input type="checkbox" data-bool="enabled" ${cfg.enabled !== false ? "checked" : ""}> Enable Vital Anatomy System</label>
+            <label><input type="checkbox" data-bool="enablePaperDoll" ${cfg.enablePaperDoll !== false ? "checked" : ""}> Show Docked Left Paper-Doll Panel on Sheets</label>
+            <label><input type="checkbox" data-bool="hideEquippedFromInventory" ${cfg.hideEquippedFromInventory !== false ? "checked" : ""}> Move Equipped Gear Out of Native Inventory List</label>
+            <label><input type="checkbox" data-bool="enableOnNpcs" ${cfg.enableOnNpcs !== false ? "checked" : ""}> Enable on NPC / Monster Sheets</label>
+          </div>
+        </div>
+
+        <div class="va-gm-card">
+          <h3>📉 Overlapping Health Pools, Negative Floor &amp; Continuous Debuff Ramp</h3>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Negative Floor Scale (% of Base Max)</label>
+              <input type="number" data-float-pct="negativeFloorMultiplier" value="${Math.round(Number(cfg.negativeFloorMultiplier ?? 1.0) * 100)}" min="20" max="300" step="5" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 100% (-100% of full-health region HP + dying bonuses).</div>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Gradual Minor Debuff Starts Below (%)</label>
+              <input type="number" data-int="gradualDebuffStartPct" value="${cfg.gradualDebuffStartPct ?? 100}" min="30" max="100" step="5" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 100% (starts scaling as soon as limb is directly injured).</div>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Minor Debuff Reaches Full Strength At (%)</label>
+              <input type="number" data-int="gradualDebuffPeakPct" value="${cfg.gradualDebuffPeakPct ?? 25}" min="5" max="75" step="5" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 25% of current effective max HP.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="va-gm-card">
+          <h3>🎯 Targeted Strike (Called Shot) Action Economy</h3>
+          <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:10px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Called Shots Per Round Rule</label>
+              <select data-str="calledShotMode" style="width:100%;">
+                <option value="once_per_round" ${cfg.calledShotMode === "once_per_round" ? "selected" : ""}>Once Per Round (Usable inside Full Attack; +Extra via Feats/Items)</option>
+                <option value="stacking" ${cfg.calledShotMode === "stacking" ? "selected" : ""}>Multiple Allowed — Stacking Extra Penalty per Additional Shot</option>
+                <option value="unlimited" ${cfg.calledShotMode === "unlimited" ? "selected" : ""}>Unlimited Called Shots (Standard Region Penalty Only)</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Extra Stacking Penalty (1x Scale · ×10 in D200)</label>
+              <input type="number" data-int="stackingCalledShotPenalty1x" value="${cfg.stackingCalledShotPenalty1x ?? -2}" min="-10" max="0" step="1" style="width:100%;">
+            </div>
+          </div>
+        </div>
+
+        <div class="va-gm-card">
+          <h3>🎲 Limb Trauma Saving Throws (PF1e Death-Save Style)</h3>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Trauma Save Base DC (1x · ×10 in D200)</label>
+              <input type="number" data-int="traumaSaveBaseDc1x" value="${cfg.traumaSaveBaseDc1x ?? 10}" min="5" max="25" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Final DC = Base DC + |Limb Negative HP|.</div>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Failed Save Limb Damage (D200 10x)</label>
+              <input type="text" data-str="traumaSaveFailDamageD200" value="${escHtml(cfg.traumaSaveFailDamageD200 || "1d20")}" placeholder="e.g. 1d20" style="width:100%;">
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Failed Save Limb Damage (Classic 1x)</label>
+              <input type="text" data-str="traumaSaveFailDamage1x" value="${escHtml(cfg.traumaSaveFailDamage1x || "1d2")}" placeholder="e.g. 1d2" style="width:100%;">
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:6px; font-size:0.86em;">
+            <label><input type="checkbox" data-bool="autoPassTraumaOnHealOrStabilize" ${cfg.autoPassTraumaOnHealOrStabilize !== false ? "checked" : ""}> Healing or Stabilization Auto-Passes Trauma Save for Round</label>
+            <label><input type="checkbox" data-bool="traumaSaveStabilizesOnPass" ${cfg.traumaSaveStabilizesOnPass === true ? "checked" : ""}> Passing Trauma Save Permanently Stabilizes Limb (OFF = Avoids Damage Only)</label>
+            <label><input type="checkbox" data-bool="autoRollTraumaOnTurnStart" ${cfg.autoRollTraumaOnTurnStart !== false ? "checked" : ""}> Auto-Roll Trauma Saves at Start of Combatant's Turn</label>
+          </div>
+        </div>
+      `;
+    } else if (activeTab === "regions") {
+      const regDef = getEffectiveRegionDef(selectedRegionId, cfg) || DEFAULT_REGION_DEFS.rightArm;
+      const renderTierRow = (tierKey, tierLabel) => `
+        <div style="background:#111520; border:1px solid #2a3348; border-radius:5px; padding:8px;">
+          <strong style="display:block; margin-bottom:5px; color:#f2cf84; font-size:0.84em;">${tierLabel} (1x Baseline — Auto-Scales ×10 in D200)</strong>
+          <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:6px; font-size:0.8em;">
+            ${DEBUFF_STAT_KEYS.map(sk => `
+              <div>
+                <label style="display:block; opacity:0.8;">${sk.label}</label>
+                <input type="number" class="va-reg-debuff-inp" data-tier="${tierKey}" data-stat="${sk.key}" value="${Number(regDef.debuffs?.[tierKey]?.[sk.key] || 0)}" style="width:100%;" />
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+
+      bodyHtml = `
+        <div class="va-gm-card">
+          <h3>🦴 Region Health Percentages, Called Shot Penalties &amp; Editable Debuff Table</h3>
+          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <label style="font-weight:700;">Select Body Region:</label>
+            <select id="va-reg-sel" style="min-width:220px;">
+              ${Object.values(DEFAULT_REGION_DEFS).map(r => `<option value="${r.id}" ${r.id === selectedRegionId ? "selected" : ""}>${escHtml(r.label)} (${Math.round((getEffectiveRegionDef(r.id, cfg)?.pct || r.pct) * 100)}% HP${r.optional ? " · Optional" : ""})</option>`).join("")}
+            </select>
+          </div>
+
+          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700;">Max HP Percentage (%)</label>
+              <input type="number" id="va-reg-pct" value="${Math.round((regDef.pct || 0.30) * 100)}" min="5" max="100" step="5" style="width:100%;">
+            </div>
+            <div>
+              <label style="display:block; font-weight:700;">Called Shot Penalty (1x · ×10 in D200)</label>
+              <input type="number" id="va-reg-cspen" value="${Number(regDef.calledShotPenalty1x ?? -3)}" min="-15" max="0" step="1" style="width:100%;">
+            </div>
+            <div>
+              <label style="display:block; font-weight:700;">Display Label</label>
+              <input type="text" id="va-reg-label" value="${escHtml(regDef.label)}" style="width:100%;">
+            </div>
+          </div>
+
+          ${renderTierRow("minor", "🟡 Minor / Gradual Peak Penalty (Ramps 100% → 25% of Current Max HP)")}
+          ${renderTierRow("crippled", "🟠 Crippled Penalty (Triggered at 0 HP)")}
+          ${renderTierRow("debilitated", "🔴 Debilitated / Lost Limb Penalty (Triggered at Negative Floor)")}
+        </div>
+      `;
+    } else {
+      const immSet = new Set(cfg.immuneCreatureTypes || []);
+      bodyHtml = `
+        <div class="va-gm-card">
+          <h3>🛡️ Creature Type Immunities (No Vital Regions / Immune to Called Shots)</h3>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; font-size:0.88em;">
+            ${IMMUNE_CREATURE_TYPE_OPTIONS.map(opt => `
+              <label><input type="checkbox" class="va-imm-cb" value="${opt.id}" ${immSet.has(opt.id) ? "checked" : ""}> ${escHtml(opt.label)}</label>
+            `).join("")}
+          </div>
+          <div style="font-size:0.8em; opacity:0.75;">Individual creatures can also be overridden via the 🧬 Anatomy Preset button on their sheet's Paper-Doll panel.</div>
+        </div>
+
+        <div class="va-gm-card">
+          <h3>✨ Native PF1e Item / Ability Change Targets (Plug Directly Into Any Item, Feat, or Buff!)</h3>
+          <p style="margin:0; font-size:0.84em; opacity:0.85;">
+            On any PF1e Item, Equipment, Feat, or Buff sheet → open the <strong>Changes</strong> tab and select <strong>Vital Anatomy</strong> in the Target dropdown to add bonuses to these stats natively:
+          </p>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px; font-size:0.82em;">
+            ${Object.entries(VITAL_ANATOMY_CHANGE_TARGETS).map(([k, def]) => `
+              <div style="background:#111520; border:1px solid #2b344a; border-radius:4px; padding:6px 8px;">
+                <strong style="color:#f2cf84;">${escHtml(def.label)}</strong>
+                <div style="font-family:monospace; font-size:0.9em; color:#9bb0d4;">Target Key: ${escHtml(k)}</div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    wrapper.innerHTML = `
+      <nav class="va-gm-tabs">
+        <button type="button" class="va-gm-tab-btn ${activeTab === "rules" ? "active" : ""}" data-tab="rules">⚙️ Core Rules &amp; Trauma Saves</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "regions" ? "active" : ""}" data-tab="regions">🦴 Region Pools &amp; Debuff Table</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "immunities" ? "active" : ""}" data-tab="immunities">🛡️ Immunities &amp; PF1e Item Targets</button>
+      </nav>
+      <div class="va-gm-body">${bodyHtml}</div>
+      <footer class="va-gm-footer">
+        <button type="button" id="va-gm-reset-btn" class="va-btn-secondary" style="color:#ff9d9d;">↺ Reset to Defaults</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" id="va-gm-cancel-btn" class="va-btn-secondary">Cancel</button>
+          <button type="button" id="va-gm-save-btn" class="va-btn-primary">💾 Save Vital Anatomy Rules</button>
+        </div>
+      </footer>
+    `;
+    return wrapper;
+  }
+
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
+
+  _ensureRegionOverride(rId) {
+    this.cfg.regionOverrides = this.cfg.regionOverrides || {};
+    if (!this.cfg.regionOverrides[rId]) {
+      const cur = getEffectiveRegionDef(rId, this.cfg);
+      this.cfg.regionOverrides[rId] = {
+        label: cur.label,
+        pct: cur.pct,
+        calledShotPenalty1x: cur.calledShotPenalty1x,
+        debuffs: foundry.utils.deepClone(cur.debuffs)
+      };
+    }
+    return this.cfg.regionOverrides[rId];
+  }
+
+  _onRender() {
+    const root = this.element;
+    if (!root || !game.user?.isGM) return;
+
+    root.querySelectorAll(".va-gm-tab-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.activeTab = btn.dataset.tab;
+      this.render();
+    }));
+
+    root.querySelectorAll("[data-bool]").forEach(cb => cb.addEventListener("change", () => {
+      this.cfg[cb.dataset.bool] = cb.checked;
+    }));
+    root.querySelectorAll("[data-int]").forEach(inp => inp.addEventListener("change", () => {
+      const v = parseInt(inp.value, 10);
+      if (Number.isFinite(v)) this.cfg[inp.dataset.int] = v;
+    }));
+    root.querySelectorAll("[data-float-pct]").forEach(inp => inp.addEventListener("change", () => {
+      const v = Number(inp.value);
+      if (Number.isFinite(v)) this.cfg[inp.dataset.floatPct] = Math.max(0.1, v / 100);
+    }));
+    root.querySelectorAll("[data-str]").forEach(inp => {
+      const ev = inp.tagName === "SELECT" ? "change" : "input";
+      inp.addEventListener(ev, () => { this.cfg[inp.dataset.str] = inp.value; });
+    });
+
+    root.querySelector("#va-reg-sel")?.addEventListener("change", (e) => {
+      this.selectedRegionId = e.target.value;
+      this.render();
+    });
+    root.querySelector("#va-reg-pct")?.addEventListener("change", (e) => {
+      const ov = this._ensureRegionOverride(this.selectedRegionId);
+      const v = Math.max(5, Math.min(100, Number(e.target.value) || 30));
+      ov.pct = v / 100;
+    });
+    root.querySelector("#va-reg-cspen")?.addEventListener("change", (e) => {
+      const ov = this._ensureRegionOverride(this.selectedRegionId);
+      ov.calledShotPenalty1x = parseInt(e.target.value, 10) || 0;
+    });
+    root.querySelector("#va-reg-label")?.addEventListener("input", (e) => {
+      const ov = this._ensureRegionOverride(this.selectedRegionId);
+      ov.label = e.target.value;
+    });
+    root.querySelectorAll(".va-reg-debuff-inp").forEach(inp => inp.addEventListener("change", () => {
+      const ov = this._ensureRegionOverride(this.selectedRegionId);
+      const tier = inp.dataset.tier;
+      const stat = inp.dataset.stat;
+      ov.debuffs = ov.debuffs || { minor: {}, crippled: {}, debilitated: {} };
+      ov.debuffs[tier] = ov.debuffs[tier] || {};
+      const val = parseInt(inp.value, 10) || 0;
+      if (val === 0) delete ov.debuffs[tier][stat];
+      else ov.debuffs[tier][stat] = val;
+    }));
+
+    root.querySelectorAll(".va-imm-cb").forEach(cb => cb.addEventListener("change", () => {
+      this.cfg.immuneCreatureTypes = Array.from(root.querySelectorAll(".va-imm-cb:checked")).map(x => x.value);
+    }));
+
+    root.querySelector("#va-gm-cancel-btn")?.addEventListener("click", () => this.close());
+    root.querySelector("#va-gm-reset-btn")?.addEventListener("click", async () => {
+      const ok = await DialogV2.confirm({
+        window: { title: "Reset Vital Anatomy Rules?" },
+        content: "<p>Reset all Vital Anatomy region percentages, debuff tables, trauma save rules, and immunities back to defaults?</p>"
+      });
+      if (!ok) return;
+      this.cfg = foundry.utils.deepClone(DEFAULT_ANATOMY_GM_CONFIG);
+      this.render();
+    });
+    root.querySelector("#va-gm-save-btn")?.addEventListener("click", async () => {
+      await game.settings.set(MODULE_ID, "vitalAnatomyConfig", foundry.utils.deepClone(this.cfg));
+      ui.notifications.info("💾 Saved PF1e Vital Anatomy & Paper Doll Rules!");
+      // Re-render any open Actor sheets so changes take effect live!
+      for (const app of foundry.applications.instances.values()) {
+        if (app?.actor || app?.document?.documentName === "Actor") {
+          try { app.render(false); } catch (e) {}
+        }
+      }
+      await this.close();
+    });
+  }
+}
+
+export function openVitalAnatomyGmSettings(options = {}) {
+  if (!game.user?.isGM) return ui.notifications.warn("Only the GM can configure Vital Anatomy rules.");
+  new VitalAnatomyGmControlApp(options).render({ force: true });
+}

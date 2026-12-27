@@ -1,0 +1,620 @@
+/* PF1e Vital Anatomy & Paper Doll — Docked Sheet Panel, Silhouette & GM Control Center */
+
+.va-sheet-host {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  overflow: hidden !important;
+  gap: 0 !important;
+}
+
+.va-pf1-sheet-pane {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  overflow-y: auto;
+}
+
+.va-paperdoll-dock {
+  width: 274px;
+  flex: 0 0 274px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 8px;
+  background: linear-gradient(180deg, #161a24 0%, #10131b 100%);
+  border-right: 1px solid #3c465c;
+  color: #e6ecf7;
+  font-size: 12px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  transition: width 0.15s ease, flex-basis 0.15s ease;
+}
+
+.va-paperdoll-dock.is-collapsed {
+  width: 36px;
+  flex: 0 0 36px;
+  padding: 6px 3px;
+  align-items: center;
+}
+
+.va-paperdoll-dock.is-dragover {
+  outline: 2px dashed #e6b85c;
+  outline-offset: -3px;
+  background: linear-gradient(180deg, #212636 0%, #141824 100%);
+}
+
+.va-collapsed-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+}
+
+.va-rail-label {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 0.78em;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #e6b85c;
+  margin-top: 4px;
+}
+
+.va-rail-dot,
+.va-rail-eq {
+  font-size: 0.72em;
+  font-weight: 700;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #1d2331;
+  border: 1px solid #3c465c;
+}
+
+.va-rail-dot.is-bleeding { color: #ff6b6b; border-color: #e74c3c; }
+.va-rail-dot.is-injured { color: #f5c542; border-color: #f39c12; }
+.va-rail-dot.is-ok { color: #4cd98a; border-color: #2ecc71; }
+
+.va-pd-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid #313b4f;
+}
+
+.va-pd-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 800;
+  color: #f2cf84;
+  font-size: 1.02em;
+}
+
+.va-pd-mode-pill {
+  font-size: 0.72em;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(197, 157, 255, 0.16);
+  border: 1px solid rgba(197, 157, 255, 0.45);
+  color: #d6b8ff;
+}
+
+.va-pd-header-btns {
+  display: flex;
+  gap: 3px;
+}
+
+.va-mini-icon-btn,
+.va-toggle-collapse-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+  background: #202737;
+  border: 1px solid #3c465c;
+  color: #e6ecf7;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85em;
+  line-height: 1;
+}
+
+.va-mini-icon-btn:hover,
+.va-toggle-collapse-btn:hover {
+  background: #2e3850;
+  border-color: #e6b85c;
+  color: #fff;
+}
+
+.va-immune-banner {
+  padding: 8px;
+  border-radius: 5px;
+  background: rgba(52, 152, 219, 0.12);
+  border: 1px solid rgba(52, 152, 219, 0.45);
+  color: #b8dcff;
+  font-size: 0.84em;
+  text-align: center;
+}
+
+.va-anatomy-stage {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 7px;
+  align-items: center;
+  padding: 6px;
+  border-radius: 6px;
+  background: #0d1018;
+  border: 1px solid #2b3345;
+}
+
+.va-silhouette-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.va-body-svg {
+  width: 74px;
+  height: 116px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.6));
+}
+
+.va-svg-part {
+  cursor: pointer;
+  transition: opacity 0.12s ease, filter 0.12s ease;
+  stroke: #0b0d14;
+  stroke-width: 2;
+}
+
+.va-svg-part:hover {
+  filter: brightness(1.25);
+}
+
+.va-svg-part.is-selected {
+  stroke: #f5d78e;
+  stroke-width: 3.5;
+}
+
+.va-svg-part.is-absent {
+  opacity: 0.15;
+  pointer-events: none;
+}
+
+.va-svg-part.is-bleeding {
+  stroke: #ff4757;
+  stroke-width: 3;
+}
+
+.va-region-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.va-region-chip {
+  background: #171c28;
+  border: 1px solid #2f384d;
+  border-radius: 4px;
+  padding: 3px 5px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.va-region-chip:hover {
+  border-color: #9bb0d4;
+}
+
+.va-region-chip.is-selected {
+  border-color: #e6b85c;
+  background: #232a3d;
+}
+
+.va-region-chip.is-bleeding {
+  border-color: #e74c3c;
+  box-shadow: 0 0 6px rgba(231, 76, 60, 0.45);
+}
+
+.va-region-chip-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.74em;
+  gap: 2px;
+}
+
+.va-region-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: #0a0c12;
+  overflow: hidden;
+}
+
+.va-region-bar > div {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.15s ease;
+}
+
+.va-active-debuffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgba(231, 76, 60, 0.12);
+  border: 1px solid rgba(231, 76, 60, 0.4);
+}
+
+.va-debuff-heading {
+  font-size: 0.72em;
+  font-weight: 800;
+  color: #ff9d9d;
+  margin-right: 2px;
+}
+
+.va-debuff-pill {
+  font-size: 0.7em;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: rgba(231, 76, 60, 0.25);
+  color: #ffd0d0;
+}
+
+.va-region-inspector {
+  background: #171c28;
+  border: 1px solid #c89d47;
+  border-radius: 5px;
+  padding: 6px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.va-ri-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.88em;
+}
+
+.va-ri-sub,
+.va-ri-pens {
+  font-size: 0.74em;
+  color: #aeb8cc;
+  line-height: 1.3;
+}
+
+.va-ri-pens {
+  color: #ff9d9d;
+  font-weight: 600;
+}
+
+.va-ri-actions {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.va-ri-btn {
+  flex: 1 1 auto;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #232b3e;
+  border: 1px solid #44526f;
+  color: #e6ecf7;
+  font-size: 0.75em;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.va-ri-btn:hover {
+  border-color: #e6b85c;
+  background: #2f3a54;
+}
+
+.va-ri-hint {
+  font-size: 0.73em;
+  color: #8f9bb3;
+  text-align: center;
+  font-style: italic;
+}
+
+.va-gear-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  border-top: 1px solid #313b4f;
+  padding-top: 6px;
+}
+
+.va-gear-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82em;
+  font-weight: 800;
+  color: #f2cf84;
+}
+
+.va-slots-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+}
+
+.va-slot-wide {
+  margin-top: 2px;
+}
+
+.va-slot-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 5px;
+  min-height: 36px;
+  border-radius: 5px;
+  border: 1px solid #2c3447;
+  background: #121620;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.va-slot-tile.is-empty {
+  border-style: dashed;
+  justify-content: center;
+  opacity: 0.55;
+}
+
+.va-slot-tile.is-filled {
+  cursor: pointer;
+  background: #1a2030;
+  border-color: #465470;
+}
+
+.va-slot-tile.is-filled:hover {
+  border-color: #e6b85c;
+  background: #222a3f;
+}
+
+.va-slot-tile img {
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  flex-shrink: 0;
+  object-fit: cover;
+}
+
+.va-slot-label {
+  font-size: 0.74em;
+  color: #8f9bb3;
+  font-weight: 600;
+}
+
+.va-slot-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+
+.va-slot-tag {
+  font-size: 0.66em;
+  text-transform: uppercase;
+  color: #9aa7bf;
+  line-height: 1;
+}
+
+.va-slot-name {
+  font-size: 0.75em;
+  font-weight: 700;
+  color: #f0f4fc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.va-slot-dur {
+  height: 3px;
+  border-radius: 999px;
+  background: #090b10;
+  overflow: hidden;
+  margin-top: 1px;
+}
+
+.va-slot-dur > div {
+  height: 100%;
+}
+
+.va-unequip-btn {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: rgba(15, 18, 26, 0.85);
+  color: #ff9d9d;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.va-slot-tile.is-filled:hover .va-unequip-btn {
+  opacity: 1;
+}
+
+.va-slotless-tray {
+  margin-top: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.va-slotless-title {
+  font-size: 0.72em;
+  font-weight: 700;
+  color: #aeb8cc;
+  text-transform: uppercase;
+}
+
+.va-slotless-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Native Inventory Row Hiding (Equipped items moved to Paper-Doll) */
+.va-moved-to-paperdoll {
+  display: none !important;
+}
+
+.va-inv-moved-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  margin: 4px 0 6px 0;
+  border-radius: 5px;
+  background: rgba(200, 157, 71, 0.14);
+  border: 1px solid rgba(200, 157, 71, 0.45);
+  font-size: 0.82em;
+}
+
+.va-toggle-inv-list-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid #c89d47;
+  background: #1b202d;
+  color: #f2cf84;
+  cursor: pointer;
+  font-size: 0.9em;
+  font-weight: 700;
+}
+
+/* Chat Card Called Shot Bar */
+.va-called-shot-card-bar {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  background: #1b1519;
+  border: 1px solid #a93226;
+  color: #f2f4f8;
+  font-size: 0.85em;
+}
+
+/* GM Control Center App Styling */
+.va-gm-app .window-content {
+  padding: 0;
+  background: #121620;
+  color: #e6ecf7;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.va-gm-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px;
+  gap: 10px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.va-gm-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid #303a4f;
+  padding-bottom: 8px;
+}
+
+.va-gm-tab-btn {
+  padding: 6px 12px;
+  border-radius: 5px;
+  border: 1px solid #3b4760;
+  background: #1a2030;
+  color: #cfd8e8;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.85em;
+}
+
+.va-gm-tab-btn.active {
+  border-color: #e6b85c;
+  background: #273046;
+  color: #f7d996;
+}
+
+.va-gm-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.va-gm-card {
+  background: #181d2b;
+  border: 1px solid #2f3a52;
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.va-gm-card h3 {
+  margin: 0;
+  font-size: 0.96em;
+  color: #f2cf84;
+  border-bottom: 1px solid #2b344a;
+  padding-bottom: 4px;
+}
+
+.va-gm-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid #303a4f;
+}
+
+.va-btn-primary {
+  padding: 7px 16px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #c89d47, #9c7426);
+  border: 1px solid #f2cf84;
+  color: #10131b;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.va-btn-secondary {
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: #1f2636;
+  border: 1px solid #414e6b;
+  color: #e6ecf7;
+  cursor: pointer;
+  font-weight: 600;
+}

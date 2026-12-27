@@ -1,0 +1,468 @@
+/**
+ * @file modules/pf1-vital-anatomy/scripts/anatomy-config.mjs
+ * Region definitions, anatomy presets, GM-editable debuff tables, settings defaults,
+ * and native PF1e v12 `buffTargets` registration so any Item, Feat, Equipment, or Buff
+ * can target Vital Anatomy stats just like Strength, AC, or Saving Throws.
+ */
+
+export const MODULE_ID = "pf1-vital-anatomy";
+export const D200_MODULE_ID = "pf1-altsheet-reworked";
+
+/**
+ * Native PF1e v12 Item/Buff Change target keys exposed under the "Vital Anatomy" category.
+ * Items/Feats/Buffs can add Changes pointing at these targets directly in the native PF1e Item Sheet!
+ */
+export const VITAL_ANATOMY_CHANGE_TARGETS = {
+  vitalAnatomyNegFloor: {
+    label: "Vital Anatomy: All Limbs Negative Floor",
+    category: "vitalAnatomy",
+    statKey: "negFloorAll"
+  },
+  vitalAnatomyNegFloorHead: {
+    label: "Vital Anatomy: Head Negative Floor",
+    category: "vitalAnatomy",
+    statKey: "negFloor_head"
+  },
+  vitalAnatomyNegFloorTorso: {
+    label: "Vital Anatomy: Torso Negative Floor",
+    category: "vitalAnatomy",
+    statKey: "negFloor_torso"
+  },
+  vitalAnatomyNegFloorArm: {
+    label: "Vital Anatomy: Arms Negative Floor",
+    category: "vitalAnatomy",
+    statKey: "negFloor_arm"
+  },
+  vitalAnatomyNegFloorLeg: {
+    label: "Vital Anatomy: Legs Negative Floor",
+    category: "vitalAnatomy",
+    statKey: "negFloor_leg"
+  },
+  vitalAnatomyNegFloorWing: {
+    label: "Vital Anatomy: Wings Negative Floor",
+    category: "vitalAnatomy",
+    statKey: "negFloor_wing"
+  },
+  vitalAnatomyMaxPct: {
+    label: "Vital Anatomy: All Regions Max HP (%)",
+    category: "vitalAnatomy",
+    statKey: "regionMaxPct"
+  },
+  vitalAnatomyMaxFlat: {
+    label: "Vital Anatomy: All Regions Flat Max HP",
+    category: "vitalAnatomy",
+    statKey: "regionMaxFlat"
+  },
+  vitalAnatomyTraumaSave: {
+    label: "Vital Anatomy: Limb Trauma Save Bonus",
+    category: "vitalAnatomy",
+    statKey: "traumaSaveBonus"
+  },
+  vitalAnatomyCalledShot: {
+    label: "Vital Anatomy: Called Shot Attack Bonus",
+    category: "vitalAnatomy",
+    statKey: "calledShotAttackBonus"
+  },
+  vitalAnatomyExtraCalls: {
+    label: "Vital Anatomy: Extra Called Shots / Round",
+    category: "vitalAnatomy",
+    statKey: "extraCalledShotsPerRound"
+  }
+};
+
+/**
+ * Canonical body region definitions (all 1x baseline values auto-scale ×10 in D200 mode).
+ * Minor penalties ramp continuously from 100% -> 25% of current effectiveMax HP!
+ */
+export const DEFAULT_REGION_DEFS = {
+  head: {
+    id: "head",
+    group: "head",
+    label: "Head",
+    shortLabel: "Head",
+    pct: 0.25,
+    calledShotPenalty1x: -5,
+    minorLabel: "Concussed / Rattled",
+    crippledLabel: "Severe Head Trauma",
+    debilitatedLabel: "Devastated / Crushed Skull",
+    debuffs: {
+      minor:       { will: -1, per: -2, concentration: -2 },
+      crippled:    { will: -3, per: -4, atk: -2, concentration: -4 },
+      debilitated: { will: -5, per: -8, atk: -4, ac: -2, concentration: -8 }
+    }
+  },
+  torso: {
+    id: "torso",
+    group: "torso",
+    label: "Torso",
+    shortLabel: "Torso",
+    pct: 0.60,
+    calledShotPenalty1x: -1,
+    minorLabel: "Winded / Bruised Ribs",
+    crippledLabel: "Internal Trauma",
+    debilitatedLabel: "Collapsed / Ruptured Core",
+    debuffs: {
+      minor:       { fort: -1, atk: -1 },
+      crippled:    { fort: -2, atk: -2, ac: -1 },
+      debilitated: { fort: -4, atk: -4, ac: -2, speedPct: -50 }
+    }
+  },
+  leftArm: {
+    id: "leftArm",
+    group: "arm",
+    label: "Left Arm",
+    shortLabel: "L. Arm",
+    pct: 0.30,
+    calledShotPenalty1x: -3,
+    minorLabel: "Strained Arm",
+    crippledLabel: "Crippled Left Arm (No 2H / Shield Penalty)",
+    debilitatedLabel: "Severed / Ruined Left Arm",
+    debuffs: {
+      minor:       { atk: -1, cmd: -1 },
+      crippled:    { atk: -2, cmd: -2, ac: -1 },
+      debilitated: { atk: -4, cmd: -4, ac: -2 }
+    }
+  },
+  rightArm: {
+    id: "rightArm",
+    group: "arm",
+    label: "Right Arm",
+    shortLabel: "R. Arm",
+    pct: 0.30,
+    calledShotPenalty1x: -3,
+    minorLabel: "Strained Weapon Arm",
+    crippledLabel: "Crippled Right Arm (Heavy Attack Penalty)",
+    debilitatedLabel: "Severed / Ruined Right Arm",
+    debuffs: {
+      minor:       { atk: -2, cmd: -1 },
+      crippled:    { atk: -4, cmd: -3 },
+      debilitated: { atk: -6, cmd: -5 }
+    }
+  },
+  leftLeg: {
+    id: "leftLeg",
+    group: "leg",
+    label: "Left Leg",
+    shortLabel: "L. Leg",
+    pct: 0.35,
+    calledShotPenalty1x: -3,
+    minorLabel: "Limping (Left)",
+    crippledLabel: "Crippled Left Leg (Half Speed)",
+    debilitatedLabel: "Severed / Ruined Left Leg",
+    debuffs: {
+      minor:       { ref: -1, acr: -2, speedPct: -15 },
+      crippled:    { ref: -3, acr: -4, speedPct: -50 },
+      debilitated: { ref: -5, acr: -8, speedPct: -75 }
+    }
+  },
+  rightLeg: {
+    id: "rightLeg",
+    group: "leg",
+    label: "Right Leg",
+    shortLabel: "R. Leg",
+    pct: 0.35,
+    calledShotPenalty1x: -3,
+    minorLabel: "Limping (Right)",
+    crippledLabel: "Crippled Right Leg (Half Speed)",
+    debilitatedLabel: "Severed / Ruined Right Leg",
+    debuffs: {
+      minor:       { ref: -1, acr: -2, speedPct: -15 },
+      crippled:    { ref: -3, acr: -4, speedPct: -50 },
+      debilitated: { ref: -5, acr: -8, speedPct: -75 }
+    }
+  },
+  // Optional non-standard anatomy regions (same percentage guidelines!)
+  leftWing: {
+    id: "leftWing",
+    group: "wing",
+    label: "Left Wing",
+    shortLabel: "L. Wing",
+    pct: 0.30,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Torn Wing Membrane",
+    crippledLabel: "Crippled Wing (Cannot Fly)",
+    debilitatedLabel: "Shredded / Severed Wing",
+    debuffs: {
+      minor:       { fly: -3, ref: -1 },
+      crippled:    { fly: -10, ref: -2 },
+      debilitated: { fly: -20, ref: -3 }
+    }
+  },
+  rightWing: {
+    id: "rightWing",
+    group: "wing",
+    label: "Right Wing",
+    shortLabel: "R. Wing",
+    pct: 0.30,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Torn Wing Membrane",
+    crippledLabel: "Crippled Wing (Cannot Fly)",
+    debilitatedLabel: "Shredded / Severed Wing",
+    debuffs: {
+      minor:       { fly: -3, ref: -1 },
+      crippled:    { fly: -10, ref: -2 },
+      debilitated: { fly: -20, ref: -3 }
+    }
+  },
+  extraArm1: {
+    id: "extraArm1",
+    group: "arm",
+    label: "Lower Left Arm",
+    shortLabel: "Arm 3",
+    pct: 0.30,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Strained Extra Arm",
+    crippledLabel: "Crippled Extra Arm",
+    debilitatedLabel: "Severed Extra Arm",
+    debuffs: {
+      minor:       { atk: -1 },
+      crippled:    { atk: -2, cmd: -1 },
+      debilitated: { atk: -3, cmd: -2 }
+    }
+  },
+  extraArm2: {
+    id: "extraArm2",
+    group: "arm",
+    label: "Lower Right Arm",
+    shortLabel: "Arm 4",
+    pct: 0.30,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Strained Extra Arm",
+    crippledLabel: "Crippled Extra Arm",
+    debilitatedLabel: "Severed Extra Arm",
+    debuffs: {
+      minor:       { atk: -1 },
+      crippled:    { atk: -2, cmd: -1 },
+      debilitated: { atk: -3, cmd: -2 }
+    }
+  },
+  extraLeg1: {
+    id: "extraLeg1",
+    group: "leg",
+    label: "Hind Left Leg",
+    shortLabel: "Leg 3",
+    pct: 0.35,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Strained Hind Leg",
+    crippledLabel: "Crippled Hind Leg",
+    debilitatedLabel: "Ruined Hind Leg",
+    debuffs: {
+      minor:       { ref: -1, speedPct: -10 },
+      crippled:    { ref: -2, speedPct: -25 },
+      debilitated: { ref: -3, speedPct: -40 }
+    }
+  },
+  extraLeg2: {
+    id: "extraLeg2",
+    group: "leg",
+    label: "Hind Right Leg",
+    shortLabel: "Leg 4",
+    pct: 0.35,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Strained Hind Leg",
+    crippledLabel: "Crippled Hind Leg",
+    debilitatedLabel: "Ruined Hind Leg",
+    debuffs: {
+      minor:       { ref: -1, speedPct: -10 },
+      crippled:    { ref: -2, speedPct: -25 },
+      debilitated: { ref: -3, speedPct: -40 }
+    }
+  },
+  extraHead1: {
+    id: "extraHead1",
+    group: "head",
+    label: "Second Head",
+    shortLabel: "Head 2",
+    pct: 0.25,
+    calledShotPenalty1x: -5,
+    optional: true,
+    minorLabel: "Rattled Head",
+    crippledLabel: "Crippled Second Head",
+    debilitatedLabel: "Destroyed Second Head",
+    debuffs: {
+      minor:       { per: -1 },
+      crippled:    { per: -2, atk: -1 },
+      debilitated: { per: -4, atk: -2 }
+    }
+  },
+  extraHead2: {
+    id: "extraHead2",
+    group: "head",
+    label: "Third Head",
+    shortLabel: "Head 3",
+    pct: 0.25,
+    calledShotPenalty1x: -5,
+    optional: true,
+    minorLabel: "Rattled Head",
+    crippledLabel: "Crippled Third Head",
+    debilitatedLabel: "Destroyed Third Head",
+    debuffs: {
+      minor:       { per: -1 },
+      crippled:    { per: -2, atk: -1 },
+      debilitated: { per: -4, atk: -2 }
+    }
+  },
+  tail: {
+    id: "tail",
+    group: "leg",
+    label: "Tail",
+    shortLabel: "Tail",
+    pct: 0.25,
+    calledShotPenalty1x: -3,
+    optional: true,
+    minorLabel: "Bruised Tail",
+    crippledLabel: "Broken Tail (Off-Balance)",
+    debilitatedLabel: "Severed Tail",
+    debuffs: {
+      minor:       { acr: -2 },
+      crippled:    { acr: -4, ref: -2 },
+      debilitated: { acr: -6, ref: -3, cmd: -2 }
+    }
+  }
+};
+
+export const ANATOMY_PRESETS = {
+  humanoid: {
+    id: "humanoid",
+    label: "Humanoid (Standard)",
+    regions: ["head", "torso", "leftArm", "rightArm", "leftLeg", "rightLeg"]
+  },
+  winged_humanoid: {
+    id: "winged_humanoid",
+    label: "Winged Humanoid (Angel / Tiefling / Gargoyle)",
+    regions: ["head", "torso", "leftArm", "rightArm", "leftLeg", "rightLeg", "leftWing", "rightWing"]
+  },
+  quadruped: {
+    id: "quadruped",
+    label: "Quadruped / Beast (4 Legs)",
+    regions: ["head", "torso", "leftLeg", "rightLeg", "extraLeg1", "extraLeg2"]
+  },
+  dragon: {
+    id: "dragon",
+    label: "Dragon / Winged Quadruped",
+    regions: ["head", "torso", "leftLeg", "rightLeg", "extraLeg1", "extraLeg2", "leftWing", "rightWing", "tail"]
+  },
+  multi_armed: {
+    id: "multi_armed",
+    label: "Four-Armed (Kasatha / Marilith)",
+    regions: ["head", "torso", "leftArm", "rightArm", "extraArm1", "extraArm2", "leftLeg", "rightLeg"]
+  },
+  multi_headed: {
+    id: "multi_headed",
+    label: "Multi-Headed (Ettin / Hydra)",
+    regions: ["head", "extraHead1", "extraHead2", "torso", "leftLeg", "rightLeg", "extraLeg1", "extraLeg2", "tail"]
+  },
+  serpentine: {
+    id: "serpentine",
+    label: "Serpentine / Naga / Wurm",
+    regions: ["head", "torso", "tail"]
+  },
+  immune: {
+    id: "immune",
+    label: "Immune / Amorphous (No Vital Regions)",
+    regions: []
+  }
+};
+
+export const IMMUNE_CREATURE_TYPE_OPTIONS = [
+  { id: "ooze", label: "Ooze" },
+  { id: "swarm", label: "Swarm" },
+  { id: "elemental", label: "Elemental" },
+  { id: "incorporeal", label: "Incorporeal" },
+  { id: "undead", label: "Undead (Optional)" },
+  { id: "construct", label: "Construct (Optional)" },
+  { id: "plant", label: "Plant (Optional)" }
+];
+
+export const DEFAULT_ANATOMY_GM_CONFIG = {
+  enabled: true,
+  enablePaperDoll: true,
+  enableOnNpcs: true,
+  hideEquippedFromInventory: true,
+  // Negative floor scaling: -100% of limb baseMax HP by default (multiplier 1.0), GM-tunable!
+  negativeFloorMultiplier: 1.0,
+  // Gradual minor debuff ramp: starts below 100% and reaches 100% of minor penalty at 25% of current effectiveMax!
+  gradualDebuffStartPct: 100,
+  gradualDebuffPeakPct: 25,
+  // Called Shot attack economy
+  calledShotMode: "once_per_round", // "once_per_round" | "stacking" | "unlimited"
+  stackingCalledShotPenalty1x: -2,  // -20 in D200 per additional targeted strike in the same round
+  // Trauma saving throw rules (modeled after PF1e dying/stabilization check!)
+  traumaSaveBaseDc1x: 10,           // 100 in D200 -> DC = baseDc + abs(limbHp)
+  traumaSaveFailDamageD200: "1d20", // GM-tunable trauma damage on failed save (D200 mode)
+  traumaSaveFailDamage1x: "1d2",    // GM-tunable trauma damage on failed save (Classic 1x mode)
+  traumaSaveStabilizesOnPass: false,
+  autoPassTraumaOnHealOrStabilize: true,
+  autoRollTraumaOnTurnStart: true,
+  // Creature type immunities
+  immuneCreatureTypes: ["ooze", "swarm", "elemental", "incorporeal"],
+  // Editable per-region overrides (merged cleanly onto DEFAULT_REGION_DEFS)
+  regionOverrides: {}
+};
+
+export function getAnatomyGmConfig() {
+  try {
+    const saved = globalThis.game?.settings?.get(MODULE_ID, "vitalAnatomyConfig") || {};
+    return {
+      ...DEFAULT_ANATOMY_GM_CONFIG,
+      ...saved,
+      immuneCreatureTypes: Array.isArray(saved.immuneCreatureTypes)
+        ? saved.immuneCreatureTypes
+        : [...DEFAULT_ANATOMY_GM_CONFIG.immuneCreatureTypes],
+      regionOverrides: (saved.regionOverrides && typeof saved.regionOverrides === "object")
+        ? saved.regionOverrides
+        : {}
+    };
+  } catch (e) {
+    return foundry.utils.deepClone(DEFAULT_ANATOMY_GM_CONFIG);
+  }
+}
+
+export function getEffectiveRegionDef(regionId, gmCfg = null) {
+  const cfg = gmCfg || getAnatomyGmConfig();
+  const base = DEFAULT_REGION_DEFS[regionId];
+  if (!base) return null;
+  const ov = cfg.regionOverrides?.[regionId];
+  if (!ov) return foundry.utils.deepClone(base);
+  return {
+    ...base,
+    ...ov,
+    debuffs: {
+      minor: { ...(base.debuffs?.minor || {}), ...(ov.debuffs?.minor || {}) },
+      crippled: { ...(base.debuffs?.crippled || {}), ...(ov.debuffs?.crippled || {}) },
+      debilitated: { ...(base.debuffs?.debilitated || {}), ...(ov.debuffs?.debilitated || {}) }
+    }
+  };
+}
+
+/**
+ * Registers custom Vital Anatomy stat targets directly into PF1e v12's native
+ * `pf1.config.buffTargetCategories` and `pf1.config.buffTargets` so items, feats,
+ * traits, and buffs can target limb negative floors, max HP, trauma saves, and called shots!
+ */
+export function registerVitalAnatomyPf1Targets() {
+  const pf1Cfg = globalThis.pf1?.config;
+  if (!pf1Cfg) return false;
+
+  if (pf1Cfg.buffTargetCategories && typeof pf1Cfg.buffTargetCategories === "object") {
+    pf1Cfg.buffTargetCategories.vitalAnatomy = {
+      label: "Vital Anatomy"
+    };
+  }
+
+  if (pf1Cfg.buffTargets && typeof pf1Cfg.buffTargets === "object") {
+    for (const [key, def] of Object.entries(VITAL_ANATOMY_CHANGE_TARGETS)) {
+      pf1Cfg.buffTargets[key] = {
+        label: def.label,
+        category: "vitalAnatomy"
+      };
+    }
+  }
+  return true;
+}
