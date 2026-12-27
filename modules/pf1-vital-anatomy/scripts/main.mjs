@@ -121,7 +121,7 @@ Hooks.on("renderActionUseDialog", _handleRenderAttackDialog);
 Hooks.on("renderDialog", _handleRenderAttackDialog);
 Hooks.on("renderApplicationV2", (app, html) => {
   const ctorName = String(app?.constructor?.name || "");
-  if (/AttackDialog|ActionUse|Attack/i.test(ctorName) || app?.action || app?.item?.type === "weapon") {
+  if (/AttackDialog|ActionUse/i.test(ctorName)) {
     _handleRenderAttackDialog(app, html);
   }
 });

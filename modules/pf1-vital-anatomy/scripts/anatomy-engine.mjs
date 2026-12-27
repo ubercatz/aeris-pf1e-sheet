@@ -450,6 +450,17 @@ export async function syncActorTraumaBuff(actor, anatomyState = null) {
     concentration: "concentration"
   };
 
+  const pf1Targets = globalThis.pf1?.config?.buffTargets || null;
+  const resolveTarget = (key) => {
+    const candidate = targetMap[key];
+    if (!candidate) return null;
+    if (!pf1Targets) return candidate;
+    if (pf1Targets[candidate]) return candidate;
+    if (candidate === "concentration" && pf1Targets.conc) return "conc";
+    if (candidate.startsWith("skill.")) return candidate;
+    return candidate;
+  };
+
   const changes = [];
   for (const [stat, val] of Object.entries(pens)) {
     if (!val) continue;
@@ -461,16 +472,21 @@ export async function syncActorTraumaBuff(actor, anatomyState = null) {
         formula: `${red}`,
         operator: "add",
         target: "landSpeed",
-        type: "untyped"
+        type: "untyped",
+        priority: null
       });
-    } else if (targetMap[stat]) {
-      changes.push({
-        _id: foundry.utils.randomID(8),
-        formula: `${val}`,
-        operator: "add",
-        target: targetMap[stat],
-        type: "penalty"
-      });
+    } else {
+      const resolvedTarget = resolveTarget(stat);
+      if (resolvedTarget) {
+        changes.push({
+          _id: foundry.utils.randomID(8),
+          formula: `${val}`,
+          operator: "add",
+          target: resolvedTarget,
+          type: "untyped",
+          priority: null
+        });
+      }
     }
   }
 
@@ -488,30 +504,41 @@ export async function syncActorTraumaBuff(actor, anatomyState = null) {
 
   const descHtml = `<p>Automatically managed by <strong>PF1e Vital Anatomy</strong>. Penalties scale continuously as limb HP drops from 100% to 25% of current max HP, escalating at 0 HP (Crippled) and Negative Floor (Debilitated).</p><ul>${affectedLines}</ul>`;
 
+  const buildNewBuffDoc = () => ({
+    name: "Vital Anatomy: Trauma Penalties",
+    type: "buff",
+    img: "icons/svg/blood.svg",
+    system: {
+      subType: "temp",
+      active: true,
+      changes,
+      description: { value: descHtml }
+    },
+    flags: {
+      [MODULE_ID]: { isManagedTraumaBuff: true },
+      [D200_MODULE_ID]: { is10xScaled: state.isD200 }
+    }
+  });
+
   if (existingBuff) {
-    await existingBuff.update({
-      "system.active": true,
-      "system.changes": changes,
-      "system.description.value": descHtml,
-      [`flags.${D200_MODULE_ID}.is10xScaled`]: state.isD200
-    });
+    let updated = null;
+    try {
+      updated = await existingBuff.update({
+        "system.active": true,
+        "system.changes": changes,
+        "system.description.value": descHtml,
+        [`flags.${D200_MODULE_ID}.is10xScaled`]: state.isD200
+      });
+    } catch (e) {
+      updated = null;
+    }
+    if (!updated) {
+      // Fallback if an older/migrated buff instance refuses in-place update: replace cleanly
+      try { await actor.deleteEmbeddedDocuments("Item", [existingBuff.id]); } catch (_e) {}
+      await actor.createEmbeddedDocuments("Item", [buildNewBuffDoc()]);
+    }
   } else {
-    await actor.createEmbeddedDocuments("Item", [{
-      name: "Vital Anatomy: Trauma Penalties",
-      type: "buff",
-      img: "icons/svg/blood.svg",
-      system: {
-        subType: "misc",
-        active: true,
-        hideFromToken: false,
-        changes,
-        description: { value: descHtml }
-      },
-      flags: {
-        [MODULE_ID]: { isManagedTraumaBuff: true },
-        [D200_MODULE_ID]: { is10xScaled: state.isD200 }
-      }
-    }]);
+    await actor.createEmbeddedDocuments("Item", [buildNewBuffDoc()]);
   }
 }
 

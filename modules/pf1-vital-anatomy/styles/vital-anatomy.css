@@ -1,17 +1,33 @@
 /* PF1e Vital Anatomy & Paper Doll — Docked Sheet Panel, Silhouette & GM Control Center */
 
 .va-sheet-host {
-  display: flex !important;
-  flex-direction: row !important;
+  display: grid !important;
+  grid-template-columns: 274px minmax(0, 1fr) !important;
+  grid-template-rows: auto minmax(0, 1fr);
   align-items: stretch !important;
   overflow: hidden !important;
   gap: 0 !important;
 }
 
-.va-pf1-sheet-pane {
-  flex: 1 1 auto !important;
+.va-sheet-host.va-dock-collapsed {
+  grid-template-columns: 36px minmax(0, 1fr) !important;
+}
+
+.va-sheet-host > .va-paperdoll-dock {
+  grid-column: 1 !important;
+  grid-row: 1 / -1 !important;
+  height: 100%;
+  min-height: 0;
+}
+
+.va-sheet-host > :not(.va-paperdoll-dock) {
+  grid-column: 2 !important;
   min-width: 0 !important;
-  overflow-y: auto;
+}
+
+.va-pf1-sheet-pane {
+  min-width: 0 !important;
+  min-height: 0;
 }
 
 .va-paperdoll-dock {

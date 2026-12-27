@@ -504,19 +504,36 @@ export function injectPaperDollPanel(app, html) {
   // Politely widen the sheet window once on open so the docked Paper-Doll never squishes PF1e tabs!
   if (!collapsed && !_expandedWidthApps.has(app) && typeof app.setPosition === "function") {
     _expandedWidthApps.add(app);
-    const curW = Number(app.position?.width || root.offsetWidth || 800);
-    const maxW = Math.max(820, (window.innerWidth || 1280) - 40);
-    if (curW < 1040 && curW + 275 <= maxW) {
-      try { app.setPosition({ width: curW + 275 }); } catch (e) {}
+    const measuredW = Math.round(root.getBoundingClientRect?.().width || Number(app.position?.width) || 800);
+    const maxW = Math.max(820, (window.innerWidth || 1280) - 32);
+    if (measuredW < 1040) {
+      const targetW = Math.min(maxW, Math.max(measuredW, 780) + 276);
+      queueMicrotask(() => {
+        try { app.setPosition({ width: targetW }); } catch (e) {}
+      });
     }
   }
 
   winContent.classList.add("va-sheet-host");
-  // Ensure existing PF1e sheet form/body flexes smoothly beside the left dock
-  for (const child of Array.from(winContent.children)) {
-    if (!child.classList.contains("va-paperdoll-dock")) {
-      child.classList.add("va-pf1-sheet-pane");
-    }
+  winContent.classList.toggle("va-dock-collapsed", collapsed);
+
+  // Compute CSS Grid rows dynamically so PF1e's <nav> stays horizontal on top and <section> fills 100% height!
+  const pf1Children = Array.from(winContent.children).filter(c => !c.classList.contains("va-paperdoll-dock"));
+  for (const child of pf1Children) {
+    child.classList.add("va-pf1-sheet-pane");
+  }
+  if (pf1Children.length <= 1) {
+    winContent.style.gridTemplateRows = "minmax(0, 1fr)";
+  } else {
+    // Any nav/banner children take `auto`, and the main sheet body stretches to fill remaining height
+    const rows = pf1Children.map((child, idx) => {
+      const isNavOrAlert = child.tagName === "NAV" || child.classList.contains("sheet-navigation") || child.classList.contains("alert") || child.classList.contains("notification");
+      if (isNavOrAlert) return "auto";
+      return idx === pf1Children.length - 1 || child.tagName === "SECTION" || child.tagName === "FORM"
+        ? "minmax(0, 1fr)"
+        : "auto";
+    });
+    winContent.style.gridTemplateRows = rows.join(" ");
   }
 
   const state = computeActorAnatomyState(actor, gmCfg);
@@ -541,6 +558,12 @@ export function injectPaperDollPanel(app, html) {
     ev.stopPropagation();
     const next = !collapsed;
     try { await game.settings.set(MODULE_ID, "paperDollCollapsed", next); } catch (e) {}
+    if (typeof app.setPosition === "function") {
+      const curW = Math.round(root.getBoundingClientRect?.().width || Number(app.position?.width) || 800);
+      const maxW = Math.max(820, (window.innerWidth || 1280) - 32);
+      const nextW = next ? Math.max(760, curW - 238) : Math.min(maxW, curW + 238);
+      try { app.setPosition({ width: nextW }); } catch (e) {}
+    }
     injectPaperDollPanel(app, root);
   });
 

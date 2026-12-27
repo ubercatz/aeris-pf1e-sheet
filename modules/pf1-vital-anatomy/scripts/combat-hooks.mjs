@@ -8,7 +8,7 @@
  * 4. Triggers per-round Limb Trauma Saving Throws on `updateCombat` turn start (auto-passing if healed/stabilized!).
  */
 
-import { MODULE_ID, getAnatomyGmConfig } from "./anatomy-config.mjs";
+import { MODULE_ID, getAnatomyGmConfig, getEffectiveRegionDef } from "./anatomy-config.mjs";
 import {
   computeActorAnatomyState,
   evaluateActorAnatomyModifiers,
@@ -57,7 +57,10 @@ export function computeCalledShotPenaltyForAttack(attacker, targetActor, regionI
   const targetState = targetActor ? computeActorAnatomyState(targetActor, cfg) : null;
   const reg = targetState?.regionMap?.[regionId];
 
-  const basePen = reg ? reg.calledShotPenalty : (-3 * scale);
+  const def = getEffectiveRegionDef(regionId, cfg);
+  const basePen = reg
+    ? reg.calledShotPenalty
+    : (Number(def?.calledShotPenalty1x ?? -3) * scale);
   const used = getCalledShotsUsedThisRound(attacker?.id);
   const maxFreeCalls = 1 + Math.max(0, attackerMods.extraCalledShotsPerRound || 0);
 
@@ -78,7 +81,7 @@ export function computeCalledShotPenaltyForAttack(attacker, targetActor, regionI
     used,
     maxFreeCalls,
     blockedByLimit,
-    regionLabel: reg?.label || regionId
+    regionLabel: reg?.label || def?.label || regionId
   };
 }
 
@@ -89,11 +92,21 @@ export function injectCalledShotModifier(app, html) {
   const gmCfg = getAnatomyGmConfig();
   if (gmCfg.enabled === false) return;
 
+  // Strictly guard: NEVER inject into Item sheets, Change editors, Target selectors, or Actor sheets!
+  const ctorName = String(app?.constructor?.name || "");
+  if (/ChangeEditor|Change|Sheet|Editor|Selector|Config|Settings|Control/i.test(ctorName)) return;
+
   const actor = app?.actor || app?.action?.actor || app?.item?.actor;
   if (!actor) return;
 
   const root = html instanceof HTMLElement ? html : html?.[0] || app?.element;
   if (!root || root.querySelector(".va-called-shot-box")) return;
+
+  // Require an actual PF1e Attack/ActionUse dialog signature (attack bonus input, attack buttons, or AttackDialog class)
+  const isAttackDialog = /AttackDialog|ActionUse/i.test(ctorName) || Boolean(
+    root.querySelector('input[name="attack-bonus"], input[name="attackBonus"], button[name="attack_single"], button[name="attack_full"], .conditionals, .attack-conditionals')
+  );
+  if (!isAttackDialog) return;
 
   // Locate PF1e attack dialog conditional/bonus host
   const targetHost = root.querySelector(".aeris-quick-harvest-mod, .conditionals, .attack-conditionals, .dialog-content .form-group:last-of-type, form .form-group:last-of-type, form");
@@ -308,7 +321,7 @@ export function handleRenderAnatomyChatMessage(message, html) {
     <div style="display:flex; align-items:center; gap:5px;">
       <input type="number" class="va-cs-dmg-input" value="${dmgVal > 0 ? dmgVal : ""}" placeholder="Dmg" min="1" style="width:66px; padding:2px 5px; background:#0d1017; color:#fff; border:1px solid #5c6a82; border-radius:4px; font-size:0.84em;" />
       <button type="button" class="va-cs-apply-btn" style="flex:1; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700; font-size:0.82em;">
-        🩸 Apply to ${escHtml(cs.regionLabel)}
+        🩸 Apply Damage to ${escHtml(cs.regionLabel)}
       </button>
     </div>
   `;
