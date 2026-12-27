@@ -94,7 +94,7 @@ export function injectCalledShotModifier(app, html) {
 
   // Strictly guard: NEVER inject into Item sheets, Change editors, Target selectors, or Actor sheets!
   const ctorName = String(app?.constructor?.name || "");
-  if (/ChangeEditor|Change|Sheet|Editor|Selector|Config|Settings|Control/i.test(ctorName)) return;
+  if (app?.change || /ChangeEditor|ItemSheet|ActorSheet|TargetSelector|GmControl|Settings/i.test(ctorName)) return;
 
   const actor = app?.actor || app?.action?.actor || app?.item?.actor;
   if (!actor) return;
@@ -102,9 +102,12 @@ export function injectCalledShotModifier(app, html) {
   const root = html instanceof HTMLElement ? html : html?.[0] || app?.element;
   if (!root || root.querySelector(".va-called-shot-box")) return;
 
-  // Require an actual PF1e Attack/ActionUse dialog signature (attack bonus input, attack buttons, or AttackDialog class)
-  const isAttackDialog = /AttackDialog|ActionUse/i.test(ctorName) || Boolean(
-    root.querySelector('input[name="attack-bonus"], input[name="attackBonus"], button[name="attack_single"], button[name="attack_full"], .conditionals, .attack-conditionals')
+  // Exclude PF1e Change Editor DOM explicitly even if constructor name is minified
+  if (root.classList.contains("change-editor") || root.querySelector('select[name="operator"], input[name="formula"][data-dtype]')) return;
+
+  // Require an actual PF1e Attack/ActionUse dialog signature (app.action OR attack bonus input / conditionals)
+  const isAttackDialog = Boolean(app?.action) || /AttackDialog|ActionUse/i.test(ctorName) || Boolean(
+    root.querySelector('input[name="attack-bonus"], input[name="attackBonus"], input[name="bonus"], button[name="attack_single"], button[name="attack_full"], .conditionals, .attack-conditionals')
   );
   if (!isAttackDialog) return;
 

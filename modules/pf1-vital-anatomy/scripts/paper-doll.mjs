@@ -503,37 +503,64 @@ export function injectPaperDollPanel(app, html) {
 
   // Politely widen the sheet window once on open so the docked Paper-Doll never squishes PF1e tabs!
   if (!collapsed && !_expandedWidthApps.has(app) && typeof app.setPosition === "function") {
-    _expandedWidthApps.add(app);
     const measuredW = Math.round(root.getBoundingClientRect?.().width || Number(app.position?.width) || 800);
     const maxW = Math.max(820, (window.innerWidth || 1280) - 32);
-    if (measuredW < 1040) {
-      const targetW = Math.min(maxW, Math.max(measuredW, 780) + 276);
+    if (measuredW < 1040 && maxW > measuredW + 40) {
+      _expandedWidthApps.add(app);
+      const targetW = Math.min(maxW, Math.max(measuredW, 800) + 276);
       queueMicrotask(() => {
         try { app.setPosition({ width: targetW }); } catch (e) {}
       });
     }
   }
 
+  // Enforce CSS Grid inline (immune to Cloudflare CSS cache or PF1e inline/specificity overrides!)
   winContent.classList.add("va-sheet-host");
   winContent.classList.toggle("va-dock-collapsed", collapsed);
+  winContent.style.setProperty("display", "grid", "important");
+  winContent.style.setProperty("grid-template-columns", collapsed ? "36px minmax(0, 1fr)" : "274px minmax(0, 1fr)", "important");
+  winContent.style.setProperty("gap", "0", "important");
+  winContent.style.setProperty("overflow", "hidden", "important");
 
-  // Compute CSS Grid rows dynamically so PF1e's <nav> stays horizontal on top and <section> fills 100% height!
+  // Place PF1e's <nav.sheet-navigation> on row 1 (full width!) and ALL .tab / section bodies on row 2!
   const pf1Children = Array.from(winContent.children).filter(c => !c.classList.contains("va-paperdoll-dock"));
+  const hasNav = pf1Children.some(c => c.tagName === "NAV" || c.classList.contains("sheet-navigation"));
+  const isSinglePane = pf1Children.length <= 1 && !hasNav;
+  winContent.classList.toggle("va-single-pane", isSinglePane);
+
+  // Check for top alerts/banners before nav (e.g. migration warning)
+  let nextRow = 1;
+  const rowSizes = [];
+  const topBanners = pf1Children.filter(c => c.classList.contains("alert") || c.classList.contains("notification") || c.classList.contains("migration-warning"));
+  for (const b of topBanners) {
+    b.style.setProperty("grid-column", "2", "important");
+    b.style.setProperty("grid-row", String(nextRow), "important");
+    b.style.setProperty("min-width", "0", "important");
+    rowSizes.push("auto");
+    nextRow++;
+  }
+  const navRow = hasNav ? nextRow : null;
+  if (hasNav) {
+    rowSizes.push("auto");
+    nextRow++;
+  }
+  const bodyRow = nextRow;
+  rowSizes.push("minmax(0, 1fr)");
+  winContent.style.setProperty("grid-template-rows", isSinglePane ? "minmax(0, 1fr)" : rowSizes.join(" "), "important");
+
   for (const child of pf1Children) {
     child.classList.add("va-pf1-sheet-pane");
-  }
-  if (pf1Children.length <= 1) {
-    winContent.style.gridTemplateRows = "minmax(0, 1fr)";
-  } else {
-    // Any nav/banner children take `auto`, and the main sheet body stretches to fill remaining height
-    const rows = pf1Children.map((child, idx) => {
-      const isNavOrAlert = child.tagName === "NAV" || child.classList.contains("sheet-navigation") || child.classList.contains("alert") || child.classList.contains("notification");
-      if (isNavOrAlert) return "auto";
-      return idx === pf1Children.length - 1 || child.tagName === "SECTION" || child.tagName === "FORM"
-        ? "minmax(0, 1fr)"
-        : "auto";
-    });
-    winContent.style.gridTemplateRows = rows.join(" ");
+    if (topBanners.includes(child)) continue;
+    child.style.setProperty("grid-column", "2", "important");
+    child.style.setProperty("min-width", "0", "important");
+    if (child.tagName === "NAV" || child.classList.contains("sheet-navigation")) {
+      child.style.setProperty("grid-row", String(navRow), "important");
+      child.style.setProperty("width", "100%", "important");
+      child.style.setProperty("height", "auto", "important");
+    } else {
+      child.style.setProperty("grid-row", String(isSinglePane ? 1 : bodyRow), "important");
+      child.style.setProperty("min-height", "0", "important");
+    }
   }
 
   const state = computeActorAnatomyState(actor, gmCfg);
@@ -547,6 +574,8 @@ export function injectPaperDollPanel(app, html) {
     winContent.prepend(dock);
   }
   dock.classList.toggle("is-collapsed", collapsed);
+  dock.style.setProperty("grid-column", "1", "important");
+  dock.style.setProperty("grid-row", "1 / -1", "important");
   dock.innerHTML = buildPaperDollInnerHtml(actor, state, equipData, { collapsed, selectedRegionId });
 
   // Move equipped gear visually out of PF1e's native Inventory list

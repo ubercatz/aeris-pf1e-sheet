@@ -520,7 +520,39 @@ export async function syncActorTraumaBuff(actor, anatomyState = null) {
     }
   });
 
+  const createAndMigrateBuff = async () => {
+    const created = await actor.createEmbeddedDocuments("Item", [buildNewBuffDoc()]);
+    const buff = created?.[0];
+    if (buff) {
+      try {
+        const mig = globalThis.pf1?.migrations;
+        if (mig?.migrateItem) await mig.migrateItem(buff);
+        else if (mig?.migrateDocument) await mig.migrateDocument(buff);
+        else if (typeof buff.migrate === "function") await buff.migrate();
+      } catch (_e) {}
+    }
+    return buff;
+  };
+
   if (existingBuff) {
+    // Check for PF1e v12 pending fragile migrations BEFORE calling `.update()` so PF1e never logs an error!
+    const hasPendingMig = Boolean(
+      existingBuff.hasPendingMigrations ||
+      existingBuff.needsMigration ||
+      existingBuff.system?.hasMigration ||
+      existingBuff.system?._migrations?.length ||
+      existingBuff._source?.system?.hideFromToken !== undefined ||
+      (Array.isArray(existingBuff._source?.system?.changes) && existingBuff._source.system.changes.some(c => c?.type === "penalty"))
+    );
+    if (hasPendingMig) {
+      try {
+        const mig = globalThis.pf1?.migrations;
+        if (mig?.migrateItem) await mig.migrateItem(existingBuff);
+        else if (mig?.migrateDocument) await mig.migrateDocument(existingBuff);
+        else if (typeof existingBuff.migrate === "function") await existingBuff.migrate();
+      } catch (_e) {}
+    }
+
     let updated = null;
     try {
       updated = await existingBuff.update({
@@ -535,10 +567,10 @@ export async function syncActorTraumaBuff(actor, anatomyState = null) {
     if (!updated) {
       // Fallback if an older/migrated buff instance refuses in-place update: replace cleanly
       try { await actor.deleteEmbeddedDocuments("Item", [existingBuff.id]); } catch (_e) {}
-      await actor.createEmbeddedDocuments("Item", [buildNewBuffDoc()]);
+      await createAndMigrateBuff();
     }
   } else {
-    await actor.createEmbeddedDocuments("Item", [buildNewBuffDoc()]);
+    await createAndMigrateBuff();
   }
 }
 
