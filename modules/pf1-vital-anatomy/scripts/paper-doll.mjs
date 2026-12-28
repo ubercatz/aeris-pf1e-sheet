@@ -184,7 +184,17 @@ function getActiveLayoutMode(gmCfg) {
   return gmCfg?.defaultLayoutMode === "expanded" ? "expanded" : "docked";
 }
 
-function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, selectedRegionId = null, gmCfg = null } = {}) {
+function getActiveColorMode(activeTheme, gmCfg) {
+  try {
+    const clientPref = globalThis.game?.settings?.get(MODULE_ID, "paperDollColorMode");
+    if (clientPref === "dark" || clientPref === "light") return clientPref;
+  } catch (e) {}
+  const worldPref = gmCfg?.defaultColorMode;
+  if (worldPref === "dark" || worldPref === "light") return worldPref;
+  return (activeTheme === "anatomical" || activeTheme === "apothecary") ? "light" : "dark";
+}
+
+function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, selectedRegionId = null, gmCfg = null, colorMode = "dark" } = {}) {
   const cfg = gmCfg || getAnatomyGmConfig();
   const canEdit = Boolean(actor.isOwner || game.user?.isGM);
   const isGM = Boolean(game.user?.isGM);
@@ -275,6 +285,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
       <div class="va-pd-header-btns">
         <button type="button" class="va-mini-icon-btn va-expand-mode-btn" title="Switch to Full-Screen Expanded Vital Summary Mode">⛶</button>
         <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)} (Click to switch theme)">${themeMeta.icon}</button>
+        <button type="button" class="va-mini-icon-btn va-color-mode-btn" title="Toggle Dark / Light Mode (Currently ${colorMode === "dark" ? "Dark" : "Light"})">${colorMode === "dark" ? "☀️" : "🌙"}</button>
         ${canEdit && !state.immune ? `<button type="button" class="va-mini-icon-btn va-fast-heal-btn" title="Apply Fast Healing / Regeneration / Rest to General HP + All Damaged Limbs">💤</button>` : ""}
         ${(isGM || canEdit) ? `<button type="button" class="va-mini-icon-btn va-preset-btn" title="Configure Creature Anatomy Preset / Immunity">🧬</button>` : ""}
         ${isGM ? `<button type="button" class="va-mini-icon-btn va-gm-cfg-btn" title="Open GM Vital Anatomy Control Center">⚙️</button>` : ""}
@@ -320,7 +331,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
 
       <div class="va-anatomy-stage va-stage-theme-${activeTheme} ${activeTheme === "basic" ? "is-compact-stage" : "is-plate-stage"}" ${activeTheme === "basic" ? "" : `style="display:flex; flex-direction:column; align-items:stretch; gap:7px; padding:6px;"`}>
         <div class="va-silhouette-wrap" ${activeTheme === "basic" ? "" : `style="width:100%; display:flex; justify-content:center; align-items:center; padding:0;"`}>
-          ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages)}
+          ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages, colorMode)}
         </div>
         <div class="va-region-grid" ${activeTheme === "basic" ? "" : `style="width:100%; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px;"`}>
           ${regionChipsHtml}
@@ -500,29 +511,65 @@ async function openActorAnatomyPresetDialog(actor) {
  * while inserting a 1-click toggle bar in case a player wants to peek at them in list view.
  */
 function filterEquippedInventoryRows(root, actor, equipData, gmCfg) {
-  if (gmCfg.hideEquippedFromInventory === false) return;
   const invTab = root.querySelector('.tab.inventory, .tab[data-tab="inventory"], section[data-tab="inventory"]');
   if (!invTab) return;
 
+  const canEdit = Boolean(actor.isOwner || game.user?.isGM);
+  const hideEquipped = gmCfg.hideEquippedFromInventory !== false;
   const showInList = Boolean(_showEquippedInListByActor.get(actor.id));
   let hiddenCount = 0;
 
   invTab.querySelectorAll("li.item[data-item-id], tr[data-item-id], .item-list .item[data-item-id]").forEach(row => {
     const id = row.dataset.itemId;
-    if (!id || !equipData.allEquippedIds.has(id)) {
-      row.classList.remove("va-moved-to-paperdoll");
-      return;
-    }
-    if (!showInList) {
+    if (!id) return;
+    const item = actor.items.get(id);
+    const isEquipped = equipData.allEquippedIds.has(id);
+
+    // Hide/show equipped items when Paper-Doll inventory filtering is enabled
+    if (hideEquipped && isEquipped && !showInList) {
       row.classList.add("va-moved-to-paperdoll");
       hiddenCount++;
     } else {
       row.classList.remove("va-moved-to-paperdoll");
     }
+
+    // Inject 1-click Quick Equip / Unequip button onto every equippable item row (no dragging needed!)
+    if (!canEdit || !item) return;
+    const isEquippable = ["weapon", "equipment", "armor", "shield"].includes(item.type) || typeof item.system?.equipped === "boolean";
+    if (!isEquippable) return;
+
+    row.querySelector(".va-quick-equip-btn")?.remove();
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `va-quick-equip-btn ${isEquipped ? "is-equipped" : ""}`;
+    btn.title = isEquipped ? `Unequip ${item.name} back to Inventory` : `Quick Equip ${item.name} onto Paper-Doll`;
+    btn.textContent = isEquipped ? "× Unequip" : "🛡️ Equip";
+    btn.style.cssText = isEquipped
+      ? "margin-left:5px; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; line-height:1.4; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(192,57,43,0.22); color:#ffb8b8; border:1px solid rgba(231,76,60,0.65); white-space:nowrap;"
+      : "margin-left:5px; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; line-height:1.4; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(46,204,113,0.18); color:#82f2b0; border:1px solid rgba(46,204,113,0.6); white-space:nowrap;";
+
+    btn.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      btn.disabled = true;
+      try {
+        await item.update({ "system.equipped": !isEquipped });
+      } catch (e) {
+        btn.disabled = false;
+      }
+    });
+
+    const controlsHost = row.querySelector(".item-controls, .controls, .item-detail.item-actions")
+      || row.querySelector(".item-name, .name");
+    if (controlsHost) {
+      controlsHost.prepend(btn);
+    } else {
+      row.appendChild(btn);
+    }
   });
 
   invTab.querySelector(".va-inv-moved-banner")?.remove();
-  if (equipData.allEquippedIds.size > 0) {
+  if (hideEquipped && equipData.allEquippedIds.size > 0) {
     const banner = document.createElement("div");
     banner.className = "va-inv-moved-banner";
     banner.innerHTML = `
@@ -626,6 +673,7 @@ export function injectPaperDollPanel(app, html) {
   const equipData = partitionEquippedItemsForPaperDoll(actor);
   const selectedRegionId = _selectedRegionByActor.get(actor.id) || null;
   const activeTheme = getActiveVisualTheme(gmCfg);
+  const colorMode = getActiveColorMode(activeTheme, gmCfg);
   const expandedActive = getActiveLayoutMode(gmCfg) === "expanded";
   const summaryTab = root.querySelector('.tab.summary, .tab[data-tab="summary"], section[data-tab="summary"]');
   const isSummaryTabActive = Boolean(summaryTab?.classList.contains("active"));
@@ -638,9 +686,24 @@ export function injectPaperDollPanel(app, html) {
     winContent.prepend(dock);
   }
   dock.classList.toggle("is-collapsed", collapsed);
+  dock.classList.toggle("is-light-mode", colorMode === "light");
   dock.style.setProperty("grid-column", "1", "important");
   dock.style.setProperty("grid-row", "1 / -1", "important");
   dock.style.setProperty("display", hideLeftDockForExpanded ? "none" : "flex", "important");
+  if (colorMode === "light") {
+    const lightBg = activeTheme === "apothecary" ? "linear-gradient(180deg, #ead8b2 0%, #d9c08e 100%)"
+      : activeTheme === "anatomical" ? "linear-gradient(180deg, #f3e9d2 0%, #e6d5b4 100%)"
+      : activeTheme === "cyberpunk" ? "linear-gradient(180deg, #e7f3f9 0%, #d2e5f0 100%)"
+      : "linear-gradient(180deg, #eef2f8 0%, #dce4f0 100%)";
+    dock.style.setProperty("background", lightBg, "important");
+    dock.style.setProperty("color", "#211a12", "important");
+  } else {
+    const darkBg = activeTheme === "apothecary" ? "linear-gradient(180deg, #211911 0%, #15100a 100%)"
+      : activeTheme === "cyberpunk" ? "linear-gradient(180deg, #090f1d 0%, #050811 100%)"
+      : "linear-gradient(180deg, #161a24 0%, #10131b 100%)";
+    dock.style.setProperty("background", darkBg, "important");
+    dock.style.setProperty("color", "#e6ecf7", "important");
+  }
   winContent.style.setProperty(
     "grid-template-columns",
     hideLeftDockForExpanded ? "0px minmax(0, 1fr)" : (collapsed ? "36px minmax(0, 1fr)" : "292px minmax(0, 1fr)"),
@@ -656,7 +719,7 @@ export function injectPaperDollPanel(app, html) {
     }
   }
 
-  dock.innerHTML = buildPaperDollInnerHtml(actor, state, equipData, { collapsed, selectedRegionId, gmCfg });
+  dock.innerHTML = buildPaperDollInnerHtml(actor, state, equipData, { collapsed, selectedRegionId, gmCfg, colorMode });
 
   // Move equipped gear visually out of PF1e's native Inventory list
   filterEquippedInventoryRows(root, actor, equipData, gmCfg);
@@ -723,6 +786,12 @@ export function injectPaperDollPanel(app, html) {
     injectPaperDollPanel(app, root);
   };
 
+  const toggleColorMode = async () => {
+    const next = colorMode === "dark" ? "light" : "dark";
+    try { await game.settings.set(MODULE_ID, "paperDollColorMode", next); } catch (e) {}
+    injectPaperDollPanel(app, root);
+  };
+
   dock.querySelector(".va-expand-mode-btn")?.addEventListener("click", async (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -735,10 +804,17 @@ export function injectPaperDollPanel(app, html) {
     await cycleVisualTheme();
   });
 
+  dock.querySelector(".va-color-mode-btn")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    await toggleColorMode();
+  });
+
   // Mount or unmount the Full-Screen Expanded Vital Summary Takeover inside `.tab.summary`!
   renderExpandedSummaryTakeover(app, root, actor, state, equipData, {
     expandedActive,
     activeTheme,
+    colorMode,
     selectedRegionId,
     gmCfg,
     onSelectRegion: (rId) => {
@@ -746,6 +822,7 @@ export function injectPaperDollPanel(app, html) {
       injectPaperDollPanel(app, root);
     },
     onCycleTheme: cycleVisualTheme,
+    onToggleColorMode: toggleColorMode,
     onToggleExpanded: toggleExpandedLayout,
     onOpenPreset: () => openActorAnatomyPresetDialog(actor),
     onPromptNumber: promptNumberDialog,

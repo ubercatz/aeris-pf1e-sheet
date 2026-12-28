@@ -69,6 +69,14 @@ Hooks.once("init", () => {
     default: "world"
   });
 
+  game.settings.register(MODULE_ID, "paperDollColorMode", {
+    name: "Paper-Doll Color Mode (Theme Default / Dark / Light)",
+    scope: "client",
+    config: false,
+    type: String,
+    default: "world"
+  });
+
   game.settings.registerMenu(MODULE_ID, "vitalAnatomyControlMenu", {
     name: "Vital Anatomy & Paper Doll: GM Control Center",
     label: "Open GM Control Center",

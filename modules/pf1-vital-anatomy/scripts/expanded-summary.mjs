@@ -39,9 +39,32 @@ function fmtSigned(n) {
   return `${num >= 0 ? "+" : ""}${Math.round(num)}`;
 }
 
-function getThemeVars(themeId) {
+function getThemeVars(themeId, colorMode = "dark") {
+  const dark = colorMode === "dark";
   switch (themeId) {
     case "anatomical":
+      if (dark) {
+        return {
+          bg: "linear-gradient(180deg, #151920 0%, #101319 100%)",
+          cardBg: "rgba(26, 30, 38, 0.92)",
+          cardBgAlt: "rgba(18, 22, 29, 0.88)",
+          border: "#6d5b3e",
+          borderStrong: "#c5a468",
+          text: "#efe5d3",
+          textMuted: "#a8987d",
+          accent: "#e06c6c",
+          accent2: "#4db6ac",
+          headingFont: "Georgia, 'Palatino Linotype', 'Book Antiqua', serif",
+          bodyFont: "'Segoe UI', Georgia, serif",
+          monoFont: "'Consolas', monospace",
+          chipBg: "rgba(22, 26, 34, 0.94)",
+          tileBg: "rgba(28, 33, 43, 0.92)",
+          tileEmptyBg: "rgba(18, 21, 28, 0.6)",
+          shadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+          plateFrame: "border:2px solid #9e7f4a; box-shadow: 0 4px 16px rgba(0,0,0,0.6); background:#181c22;",
+          isLight: false
+        };
+      }
       return {
         bg: "linear-gradient(180deg, #f5ecd6 0%, #eadbbf 100%)",
         cardBg: "rgba(255, 250, 238, 0.86)",
@@ -63,6 +86,28 @@ function getThemeVars(themeId) {
         isLight: true
       };
     case "apothecary":
+      if (dark) {
+        return {
+          bg: "radial-gradient(circle at 50% 20%, #241c13 0%, #18120c 70%, #110d08 100%)",
+          cardBg: "rgba(36, 28, 19, 0.92)",
+          cardBgAlt: "rgba(25, 19, 13, 0.88)",
+          border: "#785a32",
+          borderStrong: "#c89d54",
+          text: "#f0e1c2",
+          textMuted: "#b09670",
+          accent: "#d95d4c",
+          accent2: "#5fa876",
+          headingFont: "'Palatino Linotype', 'Book Antiqua', Georgia, serif",
+          bodyFont: "Georgia, serif",
+          monoFont: "'Courier New', monospace",
+          chipBg: "rgba(31, 24, 16, 0.94)",
+          tileBg: "rgba(40, 31, 21, 0.92)",
+          tileEmptyBg: "rgba(24, 18, 12, 0.6)",
+          shadow: "0 2px 12px rgba(0, 0, 0, 0.55)",
+          plateFrame: "border:2px solid #9a743b; box-shadow: 0 4px 18px rgba(0,0,0,0.65); background:#211911;",
+          isLight: false
+        };
+      }
       return {
         bg: "radial-gradient(circle at 50% 20%, #efe0be 0%, #dcc597 68%, #caa974 100%)",
         cardBg: "rgba(245, 232, 200, 0.82)",
@@ -84,6 +129,28 @@ function getThemeVars(themeId) {
         isLight: true
       };
     case "cyberpunk":
+      if (!dark) {
+        return {
+          bg: "linear-gradient(180deg, #eaf4f9 0%, #d4e6f0 100%)",
+          cardBg: "rgba(250, 253, 255, 0.92)",
+          cardBgAlt: "rgba(224, 239, 248, 0.82)",
+          border: "#5ba9c2",
+          borderStrong: "#007f9e",
+          text: "#0c1d2e",
+          textMuted: "#42647d",
+          accent: "#c90047",
+          accent2: "#007f9e",
+          headingFont: "'Consolas', 'Segoe UI', monospace",
+          bodyFont: "'Segoe UI', sans-serif",
+          monoFont: "'Consolas', monospace",
+          chipBg: "rgba(245, 251, 255, 0.95)",
+          tileBg: "rgba(233, 245, 252, 0.92)",
+          tileEmptyBg: "rgba(212, 230, 242, 0.5)",
+          shadow: "0 2px 10px rgba(0, 90, 120, 0.14)",
+          plateFrame: "border:2px solid #008ca8; box-shadow: 0 3px 14px rgba(0,110,140,0.22); background:#060a14;",
+          isLight: true
+        };
+      }
       return {
         bg: "radial-gradient(circle at 50% 30%, #0d162c 0%, #070b16 65%, #04060d 100%)",
         cardBg: "rgba(10, 17, 34, 0.88)",
@@ -106,6 +173,28 @@ function getThemeVars(themeId) {
       };
     case "basic":
     default:
+      if (!dark) {
+        return {
+          bg: "linear-gradient(180deg, #f1f4f9 0%, #dfe6f0 100%)",
+          cardBg: "rgba(255, 255, 255, 0.92)",
+          cardBgAlt: "rgba(232, 238, 248, 0.85)",
+          border: "#98a9c4",
+          borderStrong: "#2c4a7a",
+          text: "#182233",
+          textMuted: "#51627d",
+          accent: "#9e6b00",
+          accent2: "#1f7a4c",
+          headingFont: "'Segoe UI', sans-serif",
+          bodyFont: "'Segoe UI', sans-serif",
+          monoFont: "'Consolas', monospace",
+          chipBg: "#ffffff",
+          tileBg: "#eef2f8",
+          tileEmptyBg: "rgba(218, 226, 238, 0.55)",
+          shadow: "0 2px 8px rgba(24, 34, 51, 0.1)",
+          plateFrame: "border:1.5px solid #8a9cb8; box-shadow: 0 3px 10px rgba(24,34,51,0.12); background:#e8eef6;",
+          isLight: true
+        };
+      }
       return {
         bg: "linear-gradient(180deg, #161b26 0%, #0f131c 100%)",
         cardBg: "rgba(22, 28, 42, 0.92)",
@@ -243,8 +332,8 @@ function buildExpandedSlotTile(slotKey, slotLabel, item, canEdit, tv) {
 /**
  * Builds the complete themed HTML for the Full-Screen Expanded Vital Summary dashboard.
  */
-function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, selectedRegionId, gmCfg }) {
-  const tv = getThemeVars(activeTheme);
+function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorMode = "dark", selectedRegionId, gmCfg }) {
+  const tv = getThemeVars(activeTheme, colorMode);
   const themeMeta = BODY_VISUAL_THEMES[activeTheme] || BODY_VISUAL_THEMES.basic;
   const canEdit = Boolean(actor.isOwner || game.user?.isGM);
   const isGM = Boolean(game.user?.isGM);
@@ -264,9 +353,9 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, select
 
   const slot = (k, lbl) => buildExpandedSlotTile(k, lbl, equipData.slots[k], canEdit, tv);
 
-  // Render hero-sized illustrated plate (`230×345px`) or large Basic SVG
+  // Render hero-sized illustrated plate (`224×336px`) or large Basic SVG
   const heroPlateHtml = (() => {
-    const raw = renderBodySilhouetteByTheme(activeTheme, state, selectedReg?.id || null, gmCfg.customRegionImages);
+    const raw = renderBodySilhouetteByTheme(activeTheme, state, selectedReg?.id || null, gmCfg.customRegionImages, colorMode);
     if (activeTheme === "basic") {
       return `<div class="va-exp-basic-frame" style="width:210px; height:310px; display:flex; align-items:center; justify-content:center; border-radius:8px; padding:10px; margin:0 auto; ${tv.plateFrame}">${raw}</div>`;
     }
@@ -354,12 +443,13 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, select
         <div style="display:flex; flex-direction:column; gap:5px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
             <span style="font-size:0.74em; font-weight:800; color:${tv.textMuted};">${themeMeta.icon} ${escHtml(themeMeta.shortLabel)} View</span>
-            <div style="display:flex; gap:4px;">
-              <button type="button" class="va-exp-icon-btn va-exp-theme-btn" title="Switch Visual Theme (${escHtml(themeMeta.label)})" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.8em;">${themeMeta.icon} Theme</button>
-              ${canEdit && !state.immune ? `<button type="button" class="va-exp-icon-btn va-exp-fast-heal-btn" title="Fast Healing / Regeneration / Rest" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.8em;">💤</button>` : ""}
-              ${(isGM || canEdit) ? `<button type="button" class="va-exp-icon-btn va-exp-preset-btn" title="Anatomy Preset / Immunity" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.8em;">🧬</button>` : ""}
-              ${isGM ? `<button type="button" class="va-exp-icon-btn va-exp-gm-btn" title="GM Vital Anatomy Control Center" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.8em;">⚙️</button>` : ""}
-              <button type="button" class="va-exp-icon-btn va-exp-dock-toggle-btn" title="Switch back to Docked Left Sidebar Mode" style="padding:2px 7px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:0.8em; font-weight:700;">◧ Dock</button>
+            <div style="display:flex; gap:3px; flex-wrap:wrap; justify-content:flex-end;">
+              <button type="button" class="va-exp-icon-btn va-exp-theme-btn" title="Switch Visual Theme (${escHtml(themeMeta.label)})" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">${themeMeta.icon} Theme</button>
+              <button type="button" class="va-exp-icon-btn va-exp-color-mode-btn" title="Switch Dark / Light Mode (Currently ${colorMode === "dark" ? "Dark" : "Light"})" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">${colorMode === "dark" ? "☀️" : "🌙"}</button>
+              ${canEdit && !state.immune ? `<button type="button" class="va-exp-icon-btn va-exp-fast-heal-btn" title="Fast Healing / Regeneration / Rest" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">💤</button>` : ""}
+              ${(isGM || canEdit) ? `<button type="button" class="va-exp-icon-btn va-exp-preset-btn" title="Anatomy Preset / Immunity" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">🧬</button>` : ""}
+              ${isGM ? `<button type="button" class="va-exp-icon-btn va-exp-gm-btn" title="GM Vital Anatomy Control Center" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">⚙️</button>` : ""}
+              <button type="button" class="va-exp-icon-btn va-exp-dock-toggle-btn" title="Switch back to Docked Left Sidebar Mode" style="padding:2px 7px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:0.78em; font-weight:700;">◧ Dock</button>
             </div>
           </div>
 
@@ -593,10 +683,12 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, select
 export function renderExpandedSummaryTakeover(app, root, actor, state, equipData, {
   expandedActive,
   activeTheme,
+  colorMode = "dark",
   selectedRegionId,
   gmCfg,
   onSelectRegion,
   onCycleTheme,
+  onToggleColorMode,
   onToggleExpanded,
   onOpenPreset,
   onPromptNumber,
@@ -635,13 +727,19 @@ export function renderExpandedSummaryTakeover(app, root, actor, state, equipData
     container.className = "va-expanded-summary-root";
     summaryTab.prepend(container);
   }
-  container.innerHTML = buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, selectedRegionId, gmCfg });
+  container.innerHTML = buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorMode, selectedRegionId, gmCfg });
 
   // ── Bind All Interactive Controls ──
   container.querySelector(".va-exp-theme-btn")?.addEventListener("click", (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
     onCycleTheme();
+  });
+
+  container.querySelector(".va-exp-color-mode-btn")?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    onToggleColorMode?.();
   });
 
   container.querySelector(".va-exp-dock-toggle-btn")?.addEventListener("click", (ev) => {

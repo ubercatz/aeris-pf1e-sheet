@@ -91,12 +91,22 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
             <label><input type="checkbox" data-bool="hideEquippedFromInventory" ${cfg.hideEquippedFromInventory !== false ? "checked" : ""}> Move Equipped Gear Out of Native Inventory List</label>
             <label><input type="checkbox" data-bool="enableOnNpcs" ${cfg.enableOnNpcs !== false ? "checked" : ""}> Enable on NPC / Monster Sheets</label>
           </div>
-          <div style="margin-top:8px; font-size:0.86em;">
-            <label style="display:block; font-weight:700; margin-bottom:3px;">⛶ Default Sheet Layout Mode (Players can also toggle Docked ↔ Expanded via the ⛶ / ◧ button)</label>
-            <select data-str="defaultLayoutMode" style="width:100%;">
-              <option value="docked" ${(cfg.defaultLayoutMode || "docked") === "docked" ? "selected" : ""}>Docked Left Paper-Doll Sidebar (Alongside Native PF1e Summary)</option>
-              <option value="expanded" ${cfg.defaultLayoutMode === "expanded" ? "selected" : ""}>Expanded Full-Screen Vital Summary (Takes Over Summary Tab with Full Active Theme)</option>
-            </select>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">⛶ Default Sheet Layout Mode (Toggle via ⛶ / ◧)</label>
+              <select data-str="defaultLayoutMode" style="width:100%;">
+                <option value="docked" ${(cfg.defaultLayoutMode || "docked") === "docked" ? "selected" : ""}>Docked Left Paper-Doll Sidebar</option>
+                <option value="expanded" ${cfg.defaultLayoutMode === "expanded" ? "selected" : ""}>Expanded Full-Screen Vital Summary</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">🌙 Default Color Mode (Every Style Supports Dark &amp; Light!)</label>
+              <select data-str="defaultColorMode" style="width:100%;">
+                <option value="theme" ${(cfg.defaultColorMode || "theme") === "theme" ? "selected" : ""}>Theme Default (Cyberpunk/Basic Dark · Medical/Apothecary Light)</option>
+                <option value="dark" ${cfg.defaultColorMode === "dark" ? "selected" : ""}>Force Dark Mode Across All Styles</option>
+                <option value="light" ${cfg.defaultColorMode === "light" ? "selected" : ""}>Force Light Mode Across All Styles</option>
+              </select>
+            </div>
           </div>
           <div style="margin-top:8px;">
             <label style="display:block; font-weight:700; margin-bottom:4px; font-size:0.86em;">🎨 Default World Visual Theme for Body Health Regions (Players can also toggle locally on their sheet)</label>

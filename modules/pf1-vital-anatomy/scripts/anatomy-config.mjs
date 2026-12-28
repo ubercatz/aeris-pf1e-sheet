@@ -466,9 +466,10 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   traumaSaveStabilizesOnPass: false,
   autoPassTraumaOnHealOrStabilize: true,
   autoRollTraumaOnTurnStart: true,
-  // Visual silhouette theme ("basic" | "anatomical" | "cyberpunk" | "apothecary") + layout mode ("docked" | "expanded")
+  // Visual silhouette theme ("basic" | "anatomical" | "cyberpunk" | "apothecary"), layout mode ("docked" | "expanded"), color mode ("theme" | "dark" | "light")
   visualTheme: "basic",
   defaultLayoutMode: "docked",
+  defaultColorMode: "theme",
   customRegionImages: {},
   // Optional Worn Gear & Localized Armor Trauma Rules (ALL OFF BY DEFAULT — or feat-unlocked!)
   itemDamageEnabled: false,            // Style A: chance-based collateral damage to worn magic/slotted item in struck region
