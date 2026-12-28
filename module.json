@@ -1,8 +1,8 @@
 {
   "id": "pf1-altsheet-reworked",
   "title": "D200 Core",
-  "description": "10x granularity ruleset engine (d200 rolls, scaled stats, saves, DCs, conditions, damage conversion, item variance, and shared HUD dock) for Pathfinder 1e.",
-  "version": "4.1.0",
+  "description": "10x granularity ruleset engine (d200 rolls, scaled stats, saves, DCs, conditions, damage conversion, % DR, penetration, fortification, leech, glancing blows, item variance, and shared HUD dock) for Pathfinder 1e.",
+  "version": "4.2.0",
   "socket": true,
   "authors": [
     {

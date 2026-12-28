@@ -74,6 +74,10 @@ export function buildVarianceProfile(...args) {
   return getD200Core()?.buildVarianceProfile?.(...args) ?? null;
 }
 
+export function rollHighPowerD200Modifier(...args) {
+  return getD200Core()?.rollHighPowerD200Modifier?.(...args) ?? null;
+}
+
 export function openGmHomebrewImporter(opts = {}) {
   const fn = getD200Core()?.getService?.("openGmHomebrewImporter");
   if (typeof fn === "function") return fn(opts);

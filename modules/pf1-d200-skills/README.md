@@ -22,7 +22,7 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d20
 - **Merchant Shops:** GM-managed town vendors selling limited variance-rolled stock.
 
 ## Basic Rules
-- **Fast Crafting with Roll Variance:** Crafting resolves in short downtime intervals instead of Pathfinder's multi-week pace. Even when completed quickly, each item stage rolls independently against the crafter's skill so stats vary independently (a strong blade can still roll a weak crit or average hardness).
+- **Fast Crafting with Roll Variance:** Crafting resolves in short downtime intervals instead of Pathfinder's multi-week pace. Even when completed quickly, each item stage rolls independently against the crafter's skill so stats vary independently (a strong blade can still roll a weak crit or average hardness). Eureka / Tier +4 crafts can optionally roll a rare **High-Power D200 Combat Modifier** (Conversion, `% DR`, Penetration, Smooth Fortification, or Leech — toggleable in GM Workshop Settings).
 - **Tools & Workbenches:** Crafting requires the matching trade tools in inventory (masterwork tools for masterwork items). Every discipline can craft its own tools. GMs can optionally require standing within range of a tagged workbench token, tile, or Scene Region.
 - **Magic & Wondrous Routing:** Potions route through Alchemy, scrolls through Calligraphy, wands/staves through Woodcraft, poisons through Venomcraft, and wondrous items show only categories relevant to the character's skills and ranks.
 - **Harvesting:** Standard harvesting requires a defeated creature; Careful Extraction takes longer for better yield odds. Combat Quick Harvest applies a tunable attack penalty for a small chance to carve a reagent on hit.

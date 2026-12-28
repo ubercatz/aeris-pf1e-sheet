@@ -2,7 +2,7 @@
   "id": "pf1-d200-gm-tools",
   "title": "D200 GM Tools",
   "description": "Monster Creator, Encounter Difficulty Estimator, Procedural Gear Forge and Hoard Builder, Monster Knowledge Identify and Audit, and GM Homebrew Importer for D200 Core.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "authors": [
     {
       "name": "ubercatz"

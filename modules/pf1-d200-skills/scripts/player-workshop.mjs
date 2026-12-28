@@ -13,6 +13,7 @@ import {
   formatGp,
   mountWindowedList,
   buildVarianceProfile,
+  rollHighPowerD200Modifier,
   openGmHomebrewImporter
 } from "./core-bridge.mjs";
 import {
@@ -6101,6 +6102,17 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         `Stability: Tier ${fmtTier(stabilityEval.tier)}`,
         `Weight: Tier ${fmtTier(weightEval.tier)}`
       ];
+      const hadWondrousEureka = facetRollBreakdown.some(fr => fr.isNatBoon) || wOverall >= 4;
+      if (gmConfig.allowHighPowerEurekaMods !== false && hadWondrousEureka) {
+        const hpMod = rollHighPowerD200Modifier({ itemType: "wondrous", tier: "eureka" });
+        if (hpMod?.rule) {
+          const existingMods = Array.isArray(itemData.flags[MODULE_ID].damageConversions) ? itemData.flags[MODULE_ID].damageConversions : [];
+          itemData.flags[MODULE_ID].damageConversions = [...existingMods, hpMod.rule];
+          wTags.push(`Eureka Mod: ${hpMod.title}`);
+          variedNotes.push(`<strong>Eureka Bonus (${hpMod.title}):</strong> ${hpMod.summary}`);
+        }
+      }
+
       itemData.system.tags = Array.from(new Set([...toArray(itemData.system?.tags), ...wTags]));
 
       const tagHtml = wTags.map(t => `<span style="background:#2f3542;color:#fff;padding:2px 6px;border-radius:3px;font-size:0.75em;margin:2px;display:inline-block;">${t}</span>`).join(" ");
@@ -6354,6 +6366,22 @@ export class PlayerWorkshopApp extends ApplicationV2 {
 
     itemData.name = `${prefix} ${matTitle}${pPre}${cleanBaseName}${enhSuffix}`.trim();
 
+    const hadCraftEureka = facetRollBreakdown.some(fr => fr.isNatBoon)
+      || (proj.shiftsLogged || []).some(s => s.isNatBoon)
+      || overallTier >= 4;
+    if (gmConfig.allowHighPowerEurekaMods !== false && hadCraftEureka) {
+      const craftCat = itemData.type === "shield" ? "shield" : isArmor ? "armor" : isWeapon ? "weapon" : "wondrous";
+      const hpMod = rollHighPowerD200Modifier({ itemType: craftCat, tier: "eureka" });
+      if (hpMod?.rule) {
+        itemData.flags = itemData.flags || {};
+        itemData.flags[MODULE_ID] = itemData.flags[MODULE_ID] || {};
+        const existingMods = Array.isArray(itemData.flags[MODULE_ID].damageConversions) ? itemData.flags[MODULE_ID].damageConversions : [];
+        itemData.flags[MODULE_ID].damageConversions = [...existingMods, hpMod.rule];
+        tagsList.push(`Eureka Mod: ${hpMod.title}`);
+        identifiedTraits.push(`<strong>Eureka Mastery (${hpMod.title}):</strong> ${hpMod.summary}.`);
+      }
+    }
+
     const finalTags = Array.from(new Set(tagsList));
     itemData.system.tags = finalTags;
 
@@ -6570,6 +6598,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wond-var" ${gmSettings.enableWondrousNumericVariance !== false ? "checked" : ""}> Wondrous Numeric Stat Variance Scanner</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-rough" ${gmSettings.enableRoughWork !== false ? "checked" : ""}> 3-Band Rough Work (Flawed Gear on Low Skill)</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-flaw-boon-cb" ${gmSettings.flawBoonEnabled !== false ? "checked" : ""}> Nat 1–10 Flaws &amp; Nat 191–200 Eureka Boons</label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-hp-eureka" ${gmSettings.allowHighPowerEurekaMods !== false ? "checked" : ""}> High-Power D200 Combat Mods on Eureka / Tier +4 Crafts</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-abilities" ${gmSettings.enablePf1eAbilities !== false ? "checked" : ""}> PF1e Class / Feat / Trait Crafting Bonuses</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-en-wondrous" ${gmSettings.enableWondrousCrafting !== false ? "checked" : ""}> Wondrous &amp; Arcane Tab + Craft Crossover</label>
               <label style="display:flex; align-items:center; gap:6px; cursor:pointer;"><input type="checkbox" id="gm-deduct-gold" ${gmSettings.deductCraftingGold ? "checked" : ""}> Deduct Raw Crafting Gold (⅓ Mundane / ½ Magic GP)</label>
@@ -6796,6 +6825,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
               roughWorkThreshold: numInt("#gm-rough-thresh", 50),
               roughWorkProgressPct: numInt("#gm-rough-pct", 40),
               flawBoonEnabled: checked("#gm-flaw-boon-cb"),
+              allowHighPowerEurekaMods: checked("#gm-en-hp-eureka"),
               eurekaSpeedMult: numFloat("#gm-eureka-mult", 1.5),
               enablePf1eAbilities: checked("#gm-en-abilities"),
               enableWondrousCrafting: checked("#gm-en-wondrous"),

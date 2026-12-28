@@ -14,7 +14,7 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d20
 ## Included Features
 - **Monster Creator:** 7-step GM wizard for creating D200 or classic 1x monsters with non-rounding granular stats, class levels, templates, special abilities, humanoid/monster gear outfitting, live CR breakdown, live party benchmarking, token updates, and export to an unlocked compendium.
 - **Fight Estimator:** Encounter difficulty simulator comparing any group of enemies (drag-and-drop actors, tokens, or manual picks) against live PC actors or a simulated party.
-- **Procedural Gear Forge & Hoard Builder:** Generates single enchanted/material/variance items or full level-appropriate treasure hoards.
+- **Procedural Gear Forge & Hoard Builder:** Generates single enchanted/material/variance items or full level-appropriate treasure hoards, with an optional GM toggle and % chance to roll rare **High-Power D200 Combat Modifiers** (Conversion, `% DR`, Penetration, Smooth Fortification, or Leech).
 - **Monster Knowledge (Identify & Audit):** Automates player Knowledge checks on targeted tokens, generates misinformation on failed rolls, and logs a GM Audit breakdown.
 - **Homebrew & Bulk Importer + Data Vault:** Adds custom archetypes, favored class bonuses, and crafting rules via form, JSON, table paste, or compendium import, plus world data vault tools.
 

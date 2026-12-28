@@ -70,6 +70,10 @@ export function ensureArchetypeAbilitiesCompendium(...args) {
   return getD200Core()?.ensureArchetypeAbilitiesCompendium?.(...args);
 }
 
+export function rollHighPowerD200Modifier(...args) {
+  return getD200Core()?.rollHighPowerD200Modifier?.(...args) ?? null;
+}
+
 // Optional D200 Skills craft effects metadata with self-contained fallback when D200 Skills is inactive
 const FALLBACK_CRAFT_SCOPES = {
   all: "All Crafting & Enchanting",

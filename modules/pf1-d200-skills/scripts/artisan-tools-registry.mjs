@@ -84,6 +84,7 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   fixedStrikes: 3,
   limitBreakMinRank: 100,
   limitBreakMaxDaily: 1,
+  allowHighPowerEurekaMods: true,
   rankEnhancementCaps: { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 }
 };
 

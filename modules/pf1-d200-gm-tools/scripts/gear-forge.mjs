@@ -16,7 +16,8 @@ import {
   CompendiumCache,
   getItemPrice,
   formatGp,
-  mountWindowedList
+  mountWindowedList,
+  rollHighPowerD200Modifier
 } from "./core-bridge.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
@@ -66,6 +67,8 @@ export class GranularForgeApp extends ApplicationV2 {
     this.selectedMaterial = saved.selectedMaterial || "base";
     this.selectedProperties = new Set(saved.selectedProperties || []);
     this.useShortCompoundNames = saved.useShortCompoundNames ?? true;
+    this.allowHighPowerMods = Boolean(saved.allowHighPowerMods ?? false);
+    this.highPowerModChance = Number(saved.highPowerModChance ?? 20);
     this.searchTerm = "";
     this.ammoQuantity = saved.ammoQuantity || 20;
     this.rollLogHtml = "";
@@ -152,6 +155,8 @@ export class GranularForgeApp extends ApplicationV2 {
         selectedMaterial: this.selectedMaterial,
         selectedProperties: Array.from(this.selectedProperties),
         useShortCompoundNames: this.useShortCompoundNames,
+        allowHighPowerMods: this.allowHighPowerMods,
+        highPowerModChance: this.highPowerModChance,
         ammoQuantity: this.ammoQuantity,
         batchConfig: this.batchConfig
       };
@@ -278,6 +283,8 @@ export class GranularForgeApp extends ApplicationV2 {
       properties: availableProperties,
       selectedProperties: this.selectedProperties,
       useShortNames: this.useShortCompoundNames,
+      allowHighPowerMods: this.allowHighPowerMods,
+      highPowerModChance: this.highPowerModChance,
       searchTerm: this.searchTerm,
       ammoQuantity: this.ammoQuantity,
       rollLogHtml: this.rollLogHtml,
@@ -627,6 +634,14 @@ export class GranularForgeApp extends ApplicationV2 {
             <input type="checkbox" id="forge-short-names" ${data.useShortNames ? "checked" : ""}>
             <span>Use Compound Short Names (e.g. <em>Mastercraft Sunstrike</em>)</span>
           </label>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:0.82em;">
+            <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input type="checkbox" id="forge-high-power-mods" ${data.allowHighPowerMods ? "checked" : ""}>
+              <span>Roll High-Power D200 Combat Mod (Conversion / % DR / Pen / Fort / Leech)</span>
+            </label>
+            <input type="number" id="forge-high-power-chance" value="${data.highPowerModChance}" min="1" max="100" title="Chance %" style="width:56px; text-align:center;">
+          </div>
 
           <button type="button" id="forge-gen-btn" class="aeris-btn-primary">
             ⚡ Forge Procedural ${data.activeTab === "weapons" ? "Weapon" : data.activeTab === "armor" ? "Armor / Shield" : "Ammunition Stack"}
@@ -1584,6 +1599,17 @@ export class GranularForgeApp extends ApplicationV2 {
         const pSuf = propSuffixes.length ? ` ${propSuffixes.join(" ")}` : "";
         newItemData.name = `${prefix} ${matTitle}${pPre}${baseDoc.name}${pSuf}${enhSuffix}`.trim();
 
+        if (this.allowHighPowerMods && (Math.random() * 100) < Math.max(1, Math.min(100, this.highPowerModChance))) {
+          const itemCat = isShield ? "shield" : isArmor ? "armor" : isWeapon ? "weapon" : "wondrous";
+          const hpMod = rollHighPowerD200Modifier({ itemType: itemCat, tier: enhLevel >= 3 ? "high" : "standard" });
+          if (hpMod?.rule) {
+            const existingMods = Array.isArray(newItemData.flags[MODULE_ID].damageConversions) ? newItemData.flags[MODULE_ID].damageConversions : [];
+            newItemData.flags[MODULE_ID].damageConversions = [...existingMods, hpMod.rule];
+            tagsList.push(`D200 Mod: ${hpMod.title}`);
+            identifiedTraits.push(`<strong>${hpMod.title} (High-Power D200 Mod):</strong> ${hpMod.summary}.`);
+          }
+        }
+
         const existingTags = toArray(newItemData.system.tags);
         newItemData.system.tags = Array.from(new Set([...existingTags, ...tagsList]));
 
@@ -1615,6 +1641,8 @@ export class GranularForgeApp extends ApplicationV2 {
       this.magicLevel = parseInt(root.querySelector("#forge-enh-level")?.value, 10) || 0;
       this.selectedMaterial = root.querySelector("#forge-material")?.value || "base";
       this.useShortCompoundNames = Boolean(root.querySelector("#forge-short-names")?.checked);
+      this.allowHighPowerMods = Boolean(root.querySelector("#forge-high-power-mods")?.checked);
+      this.highPowerModChance = Math.max(1, Math.min(100, parseInt(root.querySelector("#forge-high-power-chance")?.value, 10) || 20));
       if (this.activeTab === "ammo") {
         this.ammoQuantity = parseInt(root.querySelector("#forge-ammo-qty")?.value, 10) || 20;
       }
@@ -1913,6 +1941,18 @@ export class GranularForgeApp extends ApplicationV2 {
         const pSuf = propSuffixes.length ? ` ${propSuffixes.join(" ")}` : "";
         const eSuf = enhSuffix ? ` ${enhSuffix}` : "";
         finalName = `${prefix} ${matTitle}${pPre}${cleanBaseTitle}${pSuf}${eSuf}`.trim();
+      }
+
+      if (this.allowHighPowerMods && (Math.random() * 100) < Math.max(1, Math.min(100, this.highPowerModChance))) {
+        const itemCat = newItemData.type === "shield" ? "shield" : isArmor ? "armor" : "weapon";
+        const hpMod = rollHighPowerD200Modifier({ itemType: itemCat, tier: this.magicLevel >= 3 ? "high" : "standard" });
+        if (hpMod?.rule) {
+          const existingMods = Array.isArray(newItemData.flags[MODULE_ID].damageConversions) ? newItemData.flags[MODULE_ID].damageConversions : [];
+          newItemData.flags[MODULE_ID].damageConversions = [...existingMods, hpMod.rule];
+          tagsList.push(`D200 Mod: ${hpMod.title}`);
+          identifiedTraits.push(`<strong>${hpMod.title} (High-Power D200 Mod):</strong> ${hpMod.summary}.`);
+          logOutput += `<div style="padding-bottom: 2px; color:#f0ca75;"><strong>High-Power Mod:</strong> <span style="float:right;">${hpMod.title}</span></div>`;
+        }
       }
 
       newItemData.name = finalName;

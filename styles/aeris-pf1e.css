@@ -873,6 +873,22 @@
   margin-bottom: 6px;
 }
 
+.d200-dc-header-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.d200-dc-preset-sel {
+  height: 24px;
+  font-size: 0.78em;
+  padding: 1px 6px;
+  background: #121620;
+  color: #e6ecf6;
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: 4px;
+}
+
 .d200-dc-add-btn {
   padding: 2px 9px;
   font-size: 0.8em;
@@ -902,14 +918,40 @@
 }
 
 .d200-dc-edit-row {
-  display: grid;
-  grid-template-columns: 124px 62px 1fr auto 1fr auto 78px auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
-  padding: 4px 6px;
+  padding: 5px 6px;
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.d200-dc-edit-row .dc-mode {
+  flex: 0 0 155px;
+}
+
+.d200-dc-edit-row .dc-formula {
+  flex: 0 0 66px;
+}
+
+.d200-dc-edit-row .dc-src,
+.d200-dc-edit-row .dc-dst,
+.d200-dc-edit-row .dc-bypass {
+  flex: 1 1 105px;
+}
+
+.d200-dc-edit-row .dc-scope {
+  flex: 0 0 82px;
+}
+
+.d200-dc-edit-row .dc-static-lbl {
+  flex: 1 1 120px;
+  font-size: 0.8em;
+  color: #b7c3d8;
+  font-style: italic;
+  padding: 0 4px;
 }
 
 .d200-dc-edit-row select,
@@ -1008,6 +1050,61 @@
   background: rgba(46, 204, 113, 0.15);
   border-color: rgba(78, 214, 134, 0.48);
   color: #b8f2cf;
+}
+
+.d200-dc-pill.is-pctdr {
+  background: rgba(41, 128, 185, 0.22);
+  border-color: rgba(93, 173, 226, 0.55);
+  color: #c2e5ff;
+}
+
+.d200-dc-pill.is-fort {
+  background: rgba(155, 89, 182, 0.2);
+  border-color: rgba(187, 143, 206, 0.52);
+  color: #e4c7f2;
+}
+
+.d200-dc-pill.is-pen,
+.d200-dc-mini-tag.is-pen {
+  background: rgba(230, 126, 34, 0.2);
+  border-color: rgba(240, 160, 82, 0.55);
+  color: #fbd4a8;
+}
+
+.d200-dc-pill.is-leech,
+.d200-dc-mini-tag.is-leech {
+  background: rgba(192, 57, 43, 0.22);
+  border-color: rgba(231, 76, 60, 0.55);
+  color: #f8bbb4;
+}
+
+.d200-dc-leech-btn {
+  padding: 1px 7px;
+  font-size: 0.78em;
+  font-weight: 600;
+  border-radius: 3px;
+  border: 1px solid rgba(231, 76, 60, 0.65);
+  background: rgba(192, 57, 43, 0.24);
+  color: #f8c6c0;
+  cursor: pointer;
+}
+
+.d200-dc-leech-btn:hover {
+  background: rgba(192, 57, 43, 0.4);
+}
+
+.d200-dc-glancing-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border-radius: 4px;
+  background: rgba(243, 156, 18, 0.14);
+  border: 1px solid rgba(243, 156, 18, 0.5);
+  color: #f8dca0;
+  font-size: 0.8em;
 }
 
 .d200-dc-pill.is-nl {
