@@ -1081,9 +1081,12 @@
 }
 
 .d200-dc-leech-btn {
-  padding: 1px 7px;
+  padding: 2px 7px;
   font-size: 0.78em;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  width: auto;
   border-radius: 3px;
   border: 1px solid rgba(231, 76, 60, 0.65);
   background: rgba(192, 57, 43, 0.24);
@@ -1188,14 +1191,16 @@
 
 .d200-dc-row-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
 }
 
 .d200-dc-row-title {
   font-weight: 600;
   font-size: 0.84em;
+  white-space: nowrap;
 }
 
 .d200-dc-delta {
@@ -1205,13 +1210,18 @@
 
 .d200-dc-apply-group {
   display: inline-flex;
+  flex-wrap: nowrap;
   gap: 4px;
+  flex-shrink: 0;
 }
 
 .d200-dc-apply-btn {
-  padding: 1px 7px;
+  padding: 2px 8px;
   font-size: 0.78em;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  width: auto;
   border-radius: 3px;
   border: 1px solid #c89d47;
   background: rgba(200, 157, 71, 0.22);

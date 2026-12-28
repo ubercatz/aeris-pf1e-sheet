@@ -91,6 +91,7 @@ export const CORE_10X_CONDITIONS = {
 function _patchConditionEntry(condition, customConfig) {
   if (!condition) return;
 
+  const prevName = condition.name;
   const changes = foundry.utils.deepClone(customConfig.changes);
 
   if (typeof condition.updateSource === "function") {
@@ -103,6 +104,15 @@ function _patchConditionEntry(condition, customConfig) {
       console.warn(`D200 Master | updateSource skipped for condition ${condition.id}:`, e);
     }
   }
+
+  // Restore PF1e localized display name (updateSource re-initializes `name` back to raw `PF1.Condition.*` i18n keys)
+  try {
+    if (prevName && typeof prevName === "string" && !prevName.startsWith("PF1.")) {
+      condition.name = prevName;
+    } else if (typeof condition.name === "string" && condition.name.startsWith("PF1.") && globalThis.game?.i18n?.localize) {
+      condition.name = game.i18n.localize(condition.name);
+    }
+  } catch (e) {}
 
   try {
     if (condition.system) condition.system.changes = foundry.utils.deepClone(changes);
