@@ -370,17 +370,40 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
 
   const slot = (k, lbl) => buildExpandedSlotTile(k, lbl, equipData.slots[k], canEdit, tv);
 
-  // Render hero-sized illustrated/custom plate (`224×336px`) or large Basic SVG
+  // Render hero-sized illustrated/custom plate (`216×324px`) for all 4 themes
   const heroPlateHtml = (() => {
     const raw = renderBodySilhouetteByTheme(activeTheme, state, selectedReg?.id || null, gmCfg.customRegionImages, colorMode, {
       customFullPlateUrl,
       customPalette,
       plateLighting: gmCfg.plateLighting
     });
-    if (activeTheme === "basic" && !customFullPlateUrl) {
-      return `<div class="va-exp-basic-frame" style="width:210px; height:310px; display:flex; align-items:center; justify-content:center; border-radius:8px; padding:10px; margin:0 auto; ${tv.plateFrame}">${raw}</div>`;
+    return raw.replace(/width:196px;\s*height:294px;/, "width:216px; height:324px;");
+  })();
+
+  // Optional D200 Core Defenses summary (Incoming Conversions, % DR, Smooth Fortification)
+  const d200DefSummaryHtml = (() => {
+    try {
+      const dcApi = globalThis.D200Core?.DamageConversion;
+      if (!dcApi?.collectActorDamageConversions || !dcApi.isDamageConversionEnabled?.()) return "";
+      const mods = dcApi.collectActorDamageConversions(actor, null);
+      const defs = [
+        ...(mods.incomingConvert || []),
+        ...(mods.incomingPctDr || []),
+        ...(mods.incomingFortification || [])
+      ];
+      if (defs.length === 0) return "";
+      const chips = defs.map(r =>
+        `<span style="padding:1px 6px; border-radius:4px; font-size:0.74em; font-weight:600; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text};" title="${escHtml(r.sourceItemName)}">${escHtml(dcApi.formatRuleSummary(r, { short: true }))}</span>`
+      ).join("");
+      return `
+        <div style="margin-top:6px; padding-top:5px; border-top:1px solid ${tv.border};">
+          <div style="font-size:0.68em; text-transform:uppercase; letter-spacing:0.05em; color:${tv.textMuted}; margin-bottom:3px;">% Conversions &amp; Resistances</div>
+          <div style="display:flex; flex-wrap:wrap; gap:4px;">${chips}</div>
+        </div>
+      `;
+    } catch (e) {
+      return "";
     }
-    return raw.replace(/width:196px;\s*height:294px;/, "width:224px; height:336px;");
   })();
 
   const regionCardsHtml = state.regions.map(r => {
@@ -464,7 +487,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
           <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
             <span style="font-size:0.74em; font-weight:800; color:${tv.textMuted};">${escHtml(themeMeta.shortLabel)} · ${colorMode === "dark" ? "Dark" : "Light"}</span>
             <div style="display:flex; gap:3px; flex-wrap:nowrap; justify-content:flex-end;">
-              <button type="button" class="va-exp-icon-btn va-exp-theme-btn" title="Switch Visual Style (${escHtml(themeMeta.label)})" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">${themeMeta.icon}</button>
+              <button type="button" class="va-exp-icon-btn va-exp-theme-btn" title="Switch Visual Style (${escHtml(themeMeta.label)})" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:12px;"><i class="fas fa-palette"></i></button>
               <button type="button" class="va-exp-icon-btn va-exp-color-mode-btn" title="Toggle Dark / Light Mode" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">${colorMode === "dark" ? "☀️" : "🌙"}</button>
               ${canEdit ? `<button type="button" class="va-exp-icon-btn va-exp-triggers-btn" title="Vitals Event Triggers" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">⚡</button>` : ""}
               ${canEdit && !state.immune ? `<button type="button" class="va-exp-icon-btn va-exp-fast-heal-btn" title="Fast Healing / Regeneration / Rest" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">💤</button>` : ""}
@@ -507,7 +530,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
       ` : ""}
 
       <!-- 3-COLUMN MAIN DASHBOARD -->
-      <div class="va-exp-main-grid" style="display:grid; grid-template-columns: minmax(215px, 1fr) minmax(248px, 266px) minmax(245px, 1.15fr); gap:10px; align-items:start;">
+      <div class="va-exp-main-grid" style="display:grid; grid-template-columns: minmax(190px, 0.96fr) minmax(224px, 246px) minmax(210px, 1.08fr); gap:9px; align-items:start; min-width:0;">
 
         <!-- LEFT COLUMN: DEFENSES, SAVES, OFFENSE, SPEED & UPPER WORN GEAR -->
         <div style="display:flex; flex-direction:column; gap:8px; min-width:0;">
@@ -526,6 +549,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
               ${statBox("CMB", fmtSigned(stats.cmb), "cmb", "Click to roll CMB")}
               ${statBox("Init", fmtSigned(stats.init), "init", "Click to roll Initiative")}
             </div>
+            ${d200DefSummaryHtml}
           </section>
 
           <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">

@@ -84,6 +84,7 @@ export const DR_BYPASS_TYPES = [
 ];
 
 export const CONVERSION_MODES = [
+  { id: "out_dmg_inc", label: "Out: % Damage Increase" },
   { id: "out_convert", label: "Out: Convert %" },
   { id: "out_extra", label: "Out: Gain Extra %" },
   { id: "out_pen_flat", label: "Out: Penetrate Flat DR/ER" },
@@ -96,6 +97,8 @@ export const CONVERSION_MODES = [
 ];
 
 export const QUICK_MODIFIER_PRESETS = [
+  { label: "Out: +15% Physical Damage", rule: { mode: "out_dmg_inc", percentFormula: "15", sourceType: "physical", scope: "global" } },
+  { label: "Out: +15% Fire Damage", rule: { mode: "out_dmg_inc", percentFormula: "15", sourceType: "fire", scope: "global" } },
   { label: "Out: 25% Physical -> Fire", rule: { mode: "out_convert", percentFormula: "25", sourceType: "physical", targetType: "fire", asNonlethal: false, scope: "item" } },
   { label: "Out: +10% Physical as Extra Cold", rule: { mode: "out_extra", percentFormula: "10", sourceType: "physical", targetType: "cold", asNonlethal: false, scope: "global" } },
   { label: "Out: 25% Slashing -> Nonlethal", rule: { mode: "out_convert", percentFormula: "25", sourceType: "slashing", targetType: "nonlethal", asNonlethal: true, scope: "item" } },
@@ -386,6 +389,8 @@ export function registerDamageConversionSettings() {
 export const HIGH_POWER_D200_COMBAT_MODS = [
   // Weapons
   { id: "hp_ember_edge", categories: ["weapon"], minTier: "standard", title: "Emberforged Conversion", rule: { mode: "out_convert", percentFormula: "20", sourceType: "physical", targetType: "fire", scope: "item" } },
+  { id: "hp_keen_might", categories: ["weapon"], minTier: "standard", title: "Tempered Force (+% Physical)", rule: { mode: "out_dmg_inc", percentFormula: "12", sourceType: "physical", scope: "item" } },
+  { id: "hp_elem_focus", categories: ["wondrous"], minTier: "standard", title: "Elemental Conduit (+% Elemental)", rule: { mode: "out_dmg_inc", percentFormula: "15", sourceType: "elemental", scope: "global" } },
   { id: "hp_frost_conduit", categories: ["weapon"], minTier: "standard", title: "Frostbite Conduit", rule: { mode: "out_extra", percentFormula: "10", sourceType: "physical", targetType: "cold", scope: "item" } },
   { id: "hp_storm_surge", categories: ["weapon"], minTier: "standard", title: "Stormcharged Arc", rule: { mode: "out_extra", percentFormula: "10", sourceType: "physical", targetType: "electricity", scope: "item" } },
   { id: "hp_force_edge", categories: ["weapon"], minTier: "high", title: "Aether-Etched Edge", rule: { mode: "out_convert", percentFormula: "25", sourceType: "physical", targetType: "force", scope: "item" } },
@@ -654,6 +659,7 @@ export function isItemActiveForConversion(item, rule, attackItem = null) {
  */
 export function collectActorDamageConversions(actor, attackItem = null) {
   const result = {
+    outgoingDmgInc: [],
     outgoingConvert: [],
     outgoingExtra: [],
     outgoingPenFlat: [],
@@ -721,7 +727,8 @@ export function collectActorDamageConversions(actor, attackItem = null) {
       };
 
       result.rawRules.push(resolved);
-      if (mode === "out_convert") result.outgoingConvert.push(resolved);
+      if (mode === "out_dmg_inc") result.outgoingDmgInc.push(resolved);
+      else if (mode === "out_convert") result.outgoingConvert.push(resolved);
       else if (mode === "out_extra") result.outgoingExtra.push(resolved);
       else if (mode === "out_pen_flat") result.outgoingPenFlat.push(resolved);
       else if (mode === "out_pen_pct") result.outgoingPenPct.push(resolved);
@@ -745,6 +752,7 @@ export function formatRuleSummary(rule, { short = true } = {}) {
   }
 
   switch (rule.mode) {
+    case "out_dmg_inc": return `+${num}% ${src} Dmg`;
     case "out_extra": return `+${num}% ${src} as ${dst}`;
     case "out_pen_flat": return `Pen ${num} Flat ${src}`;
     case "out_pen_pct": return `Pen ${num}% ${src}`;
@@ -811,6 +819,7 @@ function _largestRemainderSplit(total, shares) {
 
 export function resolveDamageConversion(rawInstances = [], rules = {}, options = {}) {
   const extraBaseMode = options.extraBaseMode || getDamageConversionExtraBase() || "pre";
+  const dmgIncRules = Array.isArray(rules.dmgInc) ? rules.dmgInc : [];
   const convertRules = Array.isArray(rules.convert) ? rules.convert : [];
   const extraRules = Array.isArray(rules.extra) ? rules.extra : [];
 
@@ -831,10 +840,27 @@ export function resolveDamageConversion(rawInstances = [], rules = {}, options =
   }
 
   let anyChanged = false;
-  const postConversionInstances = [];
   const breakdownLines = [];
 
-  for (const inst of normalizedInputs) {
+  // Step 0: Outgoing % Damage Increase (additive per matching damage type, runs before conversion & extra damage)
+  const scaledInputs = normalizedInputs.map(inst => {
+    if (dmgIncRules.length === 0) return { ...inst, types: [...inst.types] };
+    let totalIncPct = 0;
+    for (const r of dmgIncRules) {
+      if (doesSourceMatchInstance(r.sourceType, inst)) totalIncPct += Math.max(0, Number(r.percent || 0));
+    }
+    if (totalIncPct <= 0) return { ...inst, types: [...inst.types] };
+    const boosted = Math.max(inst.value, Math.round(inst.value * (1 + totalIncPct / 100)));
+    if (boosted !== inst.value) {
+      anyChanged = true;
+      breakdownLines.push(`${inst.value} -> ${boosted} ${formatInstanceLabel(inst, { short: true })} (+${totalIncPct}%)`);
+    }
+    return { ...inst, value: boosted, types: [...inst.types] };
+  });
+
+  const postConversionInstances = [];
+
+  for (const inst of scaledInputs) {
     const origKey = _bucketKey(inst.types, inst.nonlethal);
     const destMap = new Map();
 
@@ -901,7 +927,7 @@ export function resolveDamageConversion(rawInstances = [], rules = {}, options =
     }
   }
 
-  const extraBasePool = extraBaseMode === "post" ? postConversionInstances : normalizedInputs;
+  const extraBasePool = extraBaseMode === "post" ? postConversionInstances : scaledInputs;
   const extraOutputInstances = [];
   let extraTotal = 0;
 
@@ -1676,10 +1702,10 @@ function _computeDamageConversionPayload(message, html = null) {
       allInstancesForBypass.push(...normalInsts, ...critInsts);
 
       const normalRes = normalInsts.length > 0
-        ? resolveDamageConversion(normalInsts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode })
+        ? resolveDamageConversion(normalInsts, { dmgInc: mods.outgoingDmgInc, convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode })
         : null;
       const critRes = critInsts.length > 0
-        ? resolveDamageConversion(critInsts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode })
+        ? resolveDamageConversion(critInsts, { dmgInc: mods.outgoingDmgInc, convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode })
         : null;
 
       const normalLeech = normalRes ? computeLeechSummary(normalRes.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp) : { hpLeech: 0, tempHp: 0 };
@@ -1720,7 +1746,7 @@ function _computeDamageConversionPayload(message, html = null) {
     if (dmgRolls.length > 0) {
       const insts = _extractDamageInstancesFromRollList(dmgRolls, isItemNonlethal, item);
       allInstancesForBypass.push(...insts);
-      const res = resolveDamageConversion(insts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode });
+      const res = resolveDamageConversion(insts, { dmgInc: mods.outgoingDmgInc, convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode });
       const normalLeech = computeLeechSummary(res.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp);
       const hasPen = mods.outgoingPenFlat.length > 0 || mods.outgoingPenPct.length > 0;
       if (res.changed || hasPen || normalLeech.hpLeech > 0 || normalLeech.tempHp > 0) {
@@ -1745,7 +1771,7 @@ function _computeDamageConversionPayload(message, html = null) {
     if (Number.isFinite(dmgTotal) && dmgTotal > 0) {
       const insts = [{ value: dmgTotal, types: fallbackTypes.length ? fallbackTypes : ["untyped"], nonlethal: isItemNonlethal }];
       allInstancesForBypass.push(...insts);
-      const res = resolveDamageConversion(insts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode });
+      const res = resolveDamageConversion(insts, { dmgInc: mods.outgoingDmgInc, convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode });
       const normalLeech = computeLeechSummary(res.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp);
       const hasPen = mods.outgoingPenFlat.length > 0 || mods.outgoingPenPct.length > 0;
       if (res.changed || hasPen || normalLeech.hpLeech > 0 || normalLeech.tempHp > 0) {
@@ -2093,49 +2119,33 @@ export function injectActorSheetDamageConversions(app, html) {
 
   const globalData = collectActorDamageConversions(actor, null);
 
-  // 1. Defensive Strip near permanent Defenses Footer (visible on all tabs) AND Attributes Defenses area
+  const renderDefPills = (rules) => rules.map(r => {
+    const cls = r.mode === "in_pct_dr" ? "is-pctdr" : r.mode === "in_fortification" ? "is-fort" : "is-def";
+    const hint = r.mode === "in_pct_dr"
+      ? `Applied after Flat DR/ER (Cap ${getPctDrMaxCap()}%, min 1 dmg)`
+      : r.mode === "in_fortification"
+        ? "Reduces bonus critical hit damage"
+        : "Applied before Flat DR/Resistances";
+    return `<span class="d200-dc-pill ${cls}" title="Source: ${escHtml(r.sourceItemName)} — ${hint}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
+  }).join(" ");
+
+  const renderOffPills = (rules) => rules.map(r => {
+    const cls = r.mode === "out_dmg_inc" ? "is-inc"
+      : r.mode === "out_extra" ? "is-extra"
+      : r.mode.startsWith("out_pen") ? "is-pen"
+      : r.mode.startsWith("out_leech") ? "is-leech"
+      : "is-out";
+    return `<span class="d200-dc-pill ${cls}" title="Source: ${escHtml(r.sourceItemName)}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
+  }).join(" ");
+
   const allDefRules = [
     ...globalData.incomingConvert,
     ...globalData.incomingPctDr,
     ...globalData.incomingFortification
   ];
-  if (allDefRules.length > 0 && !root.querySelector(".d200-dc-defenses-box")) {
-    const pills = allDefRules.map(r => {
-      const cls = r.mode === "in_pct_dr" ? "is-pctdr" : r.mode === "in_fortification" ? "is-fort" : "is-def";
-      const hint = r.mode === "in_pct_dr"
-        ? `Applied after Flat DR/ER (Cap ${getPctDrMaxCap()}%, min 1 dmg)`
-        : r.mode === "in_fortification"
-          ? "Reduces bonus critical hit damage"
-          : "Applied before Flat DR/Resistances";
-      return `<span class="d200-dc-pill ${cls}" title="Source: ${escHtml(r.sourceItemName)} — ${hint}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
-    }).join(" ");
 
-    const makeDefBox = () => {
-      const box = document.createElement("div");
-      box.className = "d200-dc-defenses-box";
-      box.innerHTML = `
-        <span class="d200-dc-strip-label">D200 Defenses</span>
-        <span class="d200-dc-pill-row">${pills}</span>
-      `;
-      return box;
-    };
-
-    // Prefer PF1e v12's permanent bottom Defenses footer (right above AC/CMD/Saves) so it's always visible!
-    const footerDefHost = root.querySelector("footer.sheet-footer, .sheet-footer, .combat-defenses, .defenses-footer, .actor-footer");
-    if (footerDefHost) {
-      footerDefHost.prepend(makeDefBox());
-    } else {
-      const fallbackHost = root.querySelector(".defenses")
-        || root.querySelector('[data-group="defenses"]')
-        || root.querySelector('.tab[data-tab="combat"]')
-        || root.querySelector('.tab[data-tab="summary"]')
-        || root.querySelector(".sheet-body");
-      if (fallbackHost) fallbackHost.prepend(makeDefBox());
-    }
-  }
-
-  // 2. Global Outgoing Summary Strip on Combat Tab
   const globalOutgoing = [
+    ...globalData.outgoingDmgInc,
     ...globalData.outgoingConvert,
     ...globalData.outgoingExtra,
     ...globalData.outgoingPenFlat,
@@ -2143,28 +2153,61 @@ export function injectActorSheetDamageConversions(app, html) {
     ...globalData.outgoingLeechHp,
     ...globalData.outgoingLeechTemp
   ];
-  if (globalOutgoing.length > 0 && !root.querySelector(".d200-dc-combat-box")) {
-    const combatHost = root.querySelector('.tab[data-tab="combat"] .inventory-body')
-      || root.querySelector('.tab[data-tab="combat"] .item-groups-list')
-      || root.querySelector('.tab[data-tab="combat"] section')
-      || root.querySelector('.tab[data-tab="combat"]');
 
-    if (combatHost) {
+  // 1. Dedicated Subtle Panel on Attributes Tab (% Conversions & Resistances)
+  const attrTab = root.querySelector('.tab[data-tab="attributes"]');
+  if (attrTab && !attrTab.querySelector(".d200-dc-attr-panel")) {
+    const attrHost = attrTab.querySelector(".traits, .defenses, .attributes-body, .primary-body") || attrTab;
+    const panel = document.createElement("div");
+    panel.className = "d200-dc-sheet-panel d200-dc-attr-panel";
+    panel.innerHTML = `
+      <span class="d200-dc-strip-label">% Conversions &amp; Resistances</span>
+      <span class="d200-dc-pill-row">${allDefRules.length > 0 ? renderDefPills(allDefRules) : `<span class="d200-dc-none">None active</span>`}</span>
+    `;
+    attrHost.appendChild(panel);
+  }
+
+  // 2. Compact Defensive Strip above permanent bottom AC/Saves footer (only when defensive rules are active)
+  if (allDefRules.length > 0 && !root.querySelector(".d200-dc-defenses-box")) {
+    const footerDefHost = root.querySelector("footer.sheet-footer, .sheet-footer, .combat-defenses, .defenses-footer, .actor-footer");
+    if (footerDefHost) {
       const box = document.createElement("div");
-      box.className = "d200-dc-combat-box";
-      const pills = globalOutgoing.map(r => {
-        const cls = r.mode === "out_extra" ? "is-extra" : r.mode.startsWith("out_pen") ? "is-pen" : r.mode.startsWith("out_leech") ? "is-leech" : "is-out";
-        return `<span class="d200-dc-pill ${cls}" title="Source: ${escHtml(r.sourceItemName)}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
-      }).join(" ");
+      box.className = "d200-dc-sheet-panel d200-dc-defenses-box";
       box.innerHTML = `
-        <span class="d200-dc-strip-label">D200 Offense</span>
-        <span class="d200-dc-pill-row">${pills}</span>
+        <span class="d200-dc-strip-label">Defenses</span>
+        <span class="d200-dc-pill-row">${renderDefPills(allDefRules)}</span>
       `;
-      combatHost.prepend(box);
+      footerDefHost.prepend(box);
     }
   }
 
-  // 3. Per-Attack / Weapon Row Outgoing Tags
+  // 3. Dedicated Subtle Panel on Combat / Attacks Tab (% Damage Increase, Conversions, Gain Extra, Pen, Leech)
+  const combatTab = root.querySelector('.tab[data-tab="combat"]');
+  if (combatTab && !combatTab.querySelector(".d200-dc-combat-box")) {
+    const combatHost = combatTab.querySelector(".inventory-body, .item-groups-list, section") || combatTab;
+    const box = document.createElement("div");
+    box.className = "d200-dc-sheet-panel d200-dc-combat-box";
+    box.innerHTML = `
+      <span class="d200-dc-strip-label">Attack % &amp; Conversions</span>
+      <span class="d200-dc-pill-row">${globalOutgoing.length > 0 ? renderOffPills(globalOutgoing) : `<span class="d200-dc-none">None active</span>`}</span>
+    `;
+    combatHost.prepend(box);
+  }
+
+  // 4. Dedicated Subtle Panel on Spells / Spellbook Tab (% Spell Damage, Conversions, Gain Extra, Pen, Leech)
+  const spellTab = root.querySelector('.tab[data-tab="spellbook"], .tab[data-tab="spells"]');
+  if (spellTab && !spellTab.querySelector(".d200-dc-spells-box")) {
+    const spellHost = spellTab.querySelector(".spellbook-body, .inventory-body, .tab.active, section") || spellTab;
+    const box = document.createElement("div");
+    box.className = "d200-dc-sheet-panel d200-dc-spells-box";
+    box.innerHTML = `
+      <span class="d200-dc-strip-label">Spell % &amp; Conversions</span>
+      <span class="d200-dc-pill-row">${globalOutgoing.length > 0 ? renderOffPills(globalOutgoing) : `<span class="d200-dc-none">None active</span>`}</span>
+    `;
+    spellHost.prepend(box);
+  }
+
+  // 5. Per-Attack / Weapon / Spell Row Outgoing Tags
   root.querySelectorAll("li.item[data-item-id], tr.item[data-item-id], .item-list [data-item-id]").forEach(rowEl => {
     if (rowEl.querySelector(".d200-dc-item-tags")) return;
     const itemId = rowEl.dataset.itemId;
@@ -2180,6 +2223,7 @@ export function injectActorSheetDamageConversions(app, html) {
 
     const effective = collectActorDamageConversions(actor, item);
     const itemOnlyRules = [
+      ...effective.outgoingDmgInc,
       ...effective.outgoingConvert,
       ...effective.outgoingExtra,
       ...effective.outgoingPenFlat,
@@ -2195,7 +2239,11 @@ export function injectActorSheetDamageConversions(app, html) {
     const tagWrap = document.createElement("span");
     tagWrap.className = "d200-dc-item-tags";
     tagWrap.innerHTML = displayRules.map(r => {
-      const cls = r.mode === "out_extra" ? "is-extra" : r.mode.startsWith("out_pen") ? "is-pen" : r.mode.startsWith("out_leech") ? "is-leech" : "is-out";
+      const cls = r.mode === "out_dmg_inc" ? "is-inc"
+        : r.mode === "out_extra" ? "is-extra"
+        : r.mode.startsWith("out_pen") ? "is-pen"
+        : r.mode.startsWith("out_leech") ? "is-leech"
+        : "is-out";
       return `<span class="d200-dc-mini-tag ${cls}" title="${escHtml(r.sourceItemName)}: ${escHtml(formatRuleSummary(r, { short: false }))}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
     }).join("");
     nameHost.appendChild(tagWrap);

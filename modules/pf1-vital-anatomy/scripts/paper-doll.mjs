@@ -688,9 +688,9 @@ export function injectPaperDollPanel(app, html) {
   const activeTheme = getActiveVisualTheme(gmCfg);
   const colorMode = getActiveColorMode(activeTheme, gmCfg);
   const expandedActive = getActiveLayoutMode(gmCfg) === "expanded";
-  const summaryTab = root.querySelector('.tab.summary, .tab[data-tab="summary"], section[data-tab="summary"]');
-  const isSummaryTabActive = Boolean(summaryTab?.classList.contains("active"));
-  const hideLeftDockForExpanded = expandedActive && isSummaryTabActive;
+  // Mutually exclusive layout modes: Expanded Mode hides the left dock across ALL tabs so the tab bar
+  // never shifts sideways and the left sidebar can never appear alongside the Expanded Summary.
+  const hideLeftDockForExpanded = expandedActive;
 
   let dock = winContent.querySelector(":scope > .va-paperdoll-dock");
   if (!dock) {
@@ -738,14 +738,6 @@ export function injectPaperDollPanel(app, html) {
 
   // Move equipped gear visually out of PF1e's native Inventory list
   filterEquippedInventoryRows(root, actor, equipData, gmCfg);
-
-  // Sync left dock visibility automatically whenever user switches sheet tabs in Expanded Mode!
-  if (!root._vaTabSyncBound) {
-    root._vaTabSyncBound = true;
-    root.querySelector("nav.sheet-navigation, .sheet-navigation")?.addEventListener("click", () => {
-      setTimeout(() => { injectPaperDollPanel(app, root); }, 25);
-    });
-  }
 
   // Helper: inline click-to-edit numeric value directly in place (without altering Max HP!)
   const startInlineNumberEdit = (spanEl, currentVal, { min = -99999, max = 99999, onCommit }) => {

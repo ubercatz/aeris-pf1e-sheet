@@ -845,10 +845,10 @@
 .d200-dc-item-editor {
   margin-top: 10px;
   padding: 8px 10px;
-  border: 1px solid rgba(212, 175, 55, 0.38);
-  border-radius: 6px;
-  background: rgba(18, 22, 32, 0.72);
-  color: #e4e8f0;
+  border: 1px solid var(--va-st-border, rgba(160, 145, 115, 0.35));
+  border-radius: var(--va-st-radius, 5px);
+  background: var(--va-st-surface, rgba(20, 22, 28, 0.52));
+  color: var(--va-st-text, inherit);
 }
 
 .d200-dc-editor-header {
@@ -860,16 +860,17 @@
 }
 
 .d200-dc-editor-title {
+  font-family: var(--va-st-heading-font, inherit);
   font-weight: 700;
-  font-size: 0.92em;
-  color: #f0ca75;
+  font-size: 0.9em;
+  color: var(--va-st-accent, #d8b86a);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 .d200-dc-editor-hint {
   font-size: 0.78em;
-  color: #a4b0c4;
+  color: var(--va-st-text-muted, #9aa4b4);
   margin-bottom: 6px;
 }
 
@@ -1003,25 +1004,40 @@
   background: rgba(220, 76, 70, 0.28);
 }
 
-/* Actor Sheet Defenses & Combat Summary Strips */
+/* Subtle, Theme-Matched Actor Sheet Panels (Attributes, Combat, Spells, Defenses) */
+.d200-dc-sheet-panel,
 .d200-dc-defenses-box,
-.d200-dc-combat-box {
+.d200-dc-combat-box,
+.d200-dc-spells-box {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 5px 0;
-  padding: 5px 8px;
-  border-radius: 5px;
-  border: 1px solid rgba(212, 175, 55, 0.34);
-  background: rgba(20, 25, 36, 0.7);
-  font-size: 0.82em;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: var(--va-st-radius, 4px);
+  border: 1px solid var(--va-st-border, rgba(160, 145, 115, 0.28));
+  background: var(--va-st-surface-alt, rgba(0, 0, 0, 0.16));
+  color: var(--va-st-text, inherit);
+  font-family: var(--va-st-body-font, inherit);
+  font-size: 0.8em;
 }
 
 .d200-dc-strip-label {
+  font-family: var(--va-st-heading-font, inherit);
   font-weight: 700;
-  color: #ebd08c;
+  font-size: 0.86em;
+  letter-spacing: 0.03em;
+  color: var(--va-st-text-muted, inherit);
+  opacity: 0.9;
   white-space: nowrap;
+}
+
+.d200-dc-none {
+  font-style: italic;
+  font-size: 0.88em;
+  color: var(--va-st-text-muted, inherit);
+  opacity: 0.65;
 }
 
 .d200-dc-pill-row {
@@ -1034,50 +1050,37 @@
 .d200-dc-pill {
   display: inline-block;
   padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 0.82em;
+  border-radius: var(--va-st-radius, 3px);
+  font-size: 0.84em;
   font-weight: 600;
-  background: rgba(212, 175, 55, 0.16);
-  border: 1px solid rgba(212, 175, 55, 0.45);
-  color: #f3dba0;
+  background: var(--va-st-surface, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--va-st-border, rgba(160, 145, 115, 0.35));
+  color: var(--va-st-text, inherit);
+}
+
+.d200-dc-pill.is-inc,
+.d200-dc-mini-tag.is-inc {
+  border-color: var(--va-st-accent, rgba(212, 175, 55, 0.55));
 }
 
 .d200-dc-pill.is-extra {
-  background: rgba(52, 152, 219, 0.18);
-  border-color: rgba(88, 176, 235, 0.55);
-  color: #b7e0ff;
+  border-color: var(--va-st-accent-2, rgba(88, 176, 235, 0.45));
 }
 
-.d200-dc-pill.is-def {
-  background: rgba(46, 204, 113, 0.15);
-  border-color: rgba(78, 214, 134, 0.48);
-  color: #b8f2cf;
-}
-
-.d200-dc-pill.is-pctdr {
-  background: rgba(41, 128, 185, 0.22);
-  border-color: rgba(93, 173, 226, 0.55);
-  color: #c2e5ff;
-}
-
+.d200-dc-pill.is-def,
+.d200-dc-pill.is-pctdr,
 .d200-dc-pill.is-fort {
-  background: rgba(155, 89, 182, 0.2);
-  border-color: rgba(187, 143, 206, 0.52);
-  color: #e4c7f2;
+  border-color: var(--va-st-border-strong, rgba(140, 160, 140, 0.45));
 }
 
 .d200-dc-pill.is-pen,
 .d200-dc-mini-tag.is-pen {
-  background: rgba(230, 126, 34, 0.2);
-  border-color: rgba(240, 160, 82, 0.55);
-  color: #fbd4a8;
+  border-color: var(--va-st-accent, rgba(220, 145, 75, 0.45));
 }
 
 .d200-dc-pill.is-leech,
 .d200-dc-mini-tag.is-leech {
-  background: rgba(192, 57, 43, 0.22);
-  border-color: rgba(231, 76, 60, 0.55);
-  color: #f8bbb4;
+  border-color: var(--va-st-accent-2, rgba(210, 90, 80, 0.45));
 }
 
 .d200-dc-leech-btn {
@@ -1128,19 +1131,17 @@
 .d200-dc-mini-tag {
   display: inline-block;
   padding: 0 5px;
-  border-radius: 3px;
+  border-radius: var(--va-st-radius, 3px);
   font-size: 0.72em;
   font-weight: 600;
   line-height: 1.45;
-  background: rgba(212, 175, 55, 0.18);
-  border: 1px solid rgba(212, 175, 55, 0.48);
-  color: #f0d084;
+  background: var(--va-st-surface-alt, rgba(255, 255, 255, 0.06));
+  border: 1px solid var(--va-st-border, rgba(160, 145, 115, 0.35));
+  color: var(--va-st-text, inherit);
 }
 
 .d200-dc-mini-tag.is-extra {
-  background: rgba(52, 152, 219, 0.18);
-  border-color: rgba(88, 176, 235, 0.5);
-  color: #aedbff;
+  border-color: var(--va-st-accent-2, rgba(88, 176, 235, 0.45));
 }
 
 /* Chat Card Damage Conversion Breakdown */
