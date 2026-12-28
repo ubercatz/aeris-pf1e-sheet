@@ -27,6 +27,12 @@ Install **D200 Core** first, then add any combination of the D200 companion modu
 - **Granular Values:** Ability scores, bonuses, penalties, saves, BAB, AC, DR, and DCs can take any integer value instead of multiples of 10 (for example, `+13` attack, `DR 17`, `DC 145`).
 - **Crit & Fumble Thresholds:** A natural `20` threat range (`20`) becomes `191-200`, `19-20` becomes `181-200`, and `18-20` becomes `171-200`. Default fumble range is `1-10` (editable per item).
 - **Item Variance:** Crafted, rolled, or vendor-generated items can roll independent stat variance on individual attributes (damage, crit, AC, hardness, HP). Variance indicators appear on inventory rows and inside item sheets.
+- **Damage Conversion & Gain Extra Damage:**
+  - Supports **Outgoing Convert %** (e.g., `25% Physical -> Fire`, `20% Slashing -> Nonlethal`), **Outgoing Gain Extra %** (e.g., `Gain 10% Physical as Extra Cold`), and **Incoming Damage Taken Convert %** (e.g., `25% Fire Taken -> Cold`).
+  - Conversions run in a **single pass** (no chaining/loops). Total conversions over 100% scale down proportionally so no damage is duplicated.
+  - **Incoming conversions run before resistances** (DR, Energy Resistance, Immunities, and Vulnerabilities evaluate the converted types).
+  - **Gain Extra %** calculates from either Pre-Conversion original damage or Post-Conversion remaining damage (configurable by the GM in Module Settings).
+  - **Nonlethal** coexists alongside any damage type (converting to Nonlethal preserves the base type such as `Fire (Nonlethal)`, or can be combined with any target type).
 - **Conditions:** Standard PF1e condition modifiers are scaled to 10x automatically.
 
 ### How to Operate
@@ -35,6 +41,8 @@ Install **D200 Core** first, then add any combination of the D200 companion modu
    - **Enable 10x Granularity Engine** (turn off to run standard 1x PF1e with the companion tools).
    - **Enable Fractional Progression** (optional fractional BAB/save scaling).
    - **Scale Small Buffs/Debuffs (<10)**.
+   - **Enable Damage Conversion Engine**, **Gain Extra % Calculation Base** (Pre- vs. Post-Conversion), and incoming conversion chat notices.
+3. **Adding Damage Conversions:** Open any weapon, equipment, buff, feat, class feature, or spell -> **Changes** tab -> **Damage Conversions** -> click **Add Conversion**. Enter a flat percentage or PF1e `@formula`, choose Source/Target types (plus optional `NL` flag), and set scope to **Global** (whole character when equipped/active) or **This Item** (that weapon/attack only). Outgoing rules display on corresponding attacks and damage chat cards; defensive incoming rules display near the actor's Defenses area.
 3. **Per-Item Overrides:** Open any item sheet -> **Advanced** tab to set a custom `10x Fumble Range` or disable 10x scaling globally, on sheet only, or on chat rolls only. You can also use inline formula tags: `[nomulti]` / `[nm]`, `[nosheet]` / `[nms]`, or `[nocard]` / `[nmc]`.
 4. **Floating HUD:** Appears automatically once at least one companion module registers buttons. Drag the left grip handle to move it; double-click the handle to reset its position.
 

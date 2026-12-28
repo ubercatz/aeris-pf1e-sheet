@@ -10,6 +10,7 @@ import {
 } from "./item-variance-inspector.mjs";
 import * as DataStorage from "./data-storage.mjs";
 import * as EnchantmentRegistry from "./enchantment-registry.mjs";
+import * as DamageConversion from "./damage-conversion.mjs";
 import {
   WEAPON_ENCHANT_QUALITIES,
   MAGIC_GEAR_PRESETS,
@@ -39,6 +40,10 @@ export const D200Core = {
   WEAPON_ENCHANT_QUALITIES,
   MAGIC_GEAR_PRESETS,
   computeGearItemPriceGp,
+  DamageConversion,
+  resolveDamageConversion: DamageConversion.resolveDamageConversion,
+  collectActorDamageConversions: DamageConversion.collectActorDamageConversions,
+  applyConvertedInstancesToActor: DamageConversion.applyConvertedInstancesToActor,
   registerHudButton: (cfg) => AerisFloatingHud.registerButton(cfg),
   registerGmSuiteItem: (cfg) => AerisFloatingHud.registerGmItem(cfg),
   ensureHudVisibilitySetting: (key, opts) => AerisFloatingHud.ensureVisibilitySetting(key, opts),
@@ -291,6 +296,8 @@ Hooks.once("init", () => {
     default: []
   });
 
+  DamageConversion.registerDamageConversionSettings();
+
   apply10xConfig();
 
   // Ensure Cloudflare/browsers never serve a stale cached aeris-pf1e.css
@@ -420,6 +427,7 @@ function _injectItemSheet10xControls(app, html) {
 function _handleRenderItemSheet(app, html) {
   _injectItemSheet10xControls(app, html);
   injectItemSheetVariancePanel(app, html);
+  DamageConversion.injectItemSheetDamageConversionEditor(app, html);
 }
 
 Hooks.on("renderItemSheet", _handleRenderItemSheet);
@@ -428,6 +436,7 @@ Hooks.on("renderItemSheetPF", _handleRenderItemSheet);
 
 function _handleRenderActorSheet(app, html) {
   injectInventoryVarianceBadges(app, html);
+  DamageConversion.injectActorSheetDamageConversions(app, html);
 }
 
 Hooks.on("renderActorSheet", _handleRenderActorSheet);
@@ -790,6 +799,12 @@ Hooks.once("init", () => {
   libWrapper.register(MODULE_ID, "CONFIG.Actor.documentClass.prototype.prepareDerivedData", function (wrapped, ...args) {
     wrapped(...args);
 
+    if (game.system.id === "pf1" && DamageConversion.isDamageConversionEnabled()) {
+      try {
+        safeSet(this.system, "d200DamageConversions", DamageConversion.collectActorDamageConversions(this));
+      } catch (e) {}
+    }
+
     if (game.system.id !== "pf1" || !game.settings.get(MODULE_ID, "enable10xGranularity")) return;
 
     if (this.system.attributes?.ac) {
@@ -890,6 +905,9 @@ Hooks.once("init", () => {
     }
     return rollData;
   }, "WRAPPER");
+
+  // 8. Incoming Damage Conversion Hook (Runs BEFORE PF1e DR, Energy Resistance, Immunities & Vulnerabilities)
+  DamageConversion.registerDamageConversionWrappers();
 });
 
 // ─── CHAT HOOKS (FOUNDRY v14 NATIVE DOM) ──────────────────────────────────
@@ -933,9 +951,15 @@ Hooks.on("preCreateChatMessage", (message, updateData, options, userId) => {
   }
 
   if (Object.keys(injectedData).length > 0) message.updateSource(injectedData);
+
+  // Outgoing Damage Conversion & Gain Extra Damage stamping
+  DamageConversion.handlePreCreateDamageConversionMessage(message, updateData, options, userId);
 });
 
 Hooks.on("renderChatMessageHTML", (message, html) => {
+  if (html instanceof HTMLElement) {
+    DamageConversion.handleRenderDamageConversionChatMessage(message, html);
+  }
   if (!game.settings.get(MODULE_ID, "enable10xGranularity")) return;
   if (!(html instanceof HTMLElement)) return;
 
