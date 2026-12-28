@@ -308,7 +308,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         </div>
       ` : ""}
 
-      <div class="va-anatomy-stage va-stage-theme-${activeTheme}">
+      <div class="va-anatomy-stage va-stage-theme-${activeTheme} ${activeTheme === "basic" ? "is-compact-stage" : "is-plate-stage"}">
         <div class="va-silhouette-wrap">
           ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages)}
         </div>
@@ -567,7 +567,7 @@ export function injectPaperDollPanel(app, html) {
   winContent.classList.add("va-sheet-host");
   winContent.classList.toggle("va-dock-collapsed", collapsed);
   winContent.style.setProperty("display", "grid", "important");
-  winContent.style.setProperty("grid-template-columns", collapsed ? "36px minmax(0, 1fr)" : "274px minmax(0, 1fr)", "important");
+  winContent.style.setProperty("grid-template-columns", collapsed ? "36px minmax(0, 1fr)" : "292px minmax(0, 1fr)", "important");
   winContent.style.setProperty("gap", "0", "important");
   winContent.style.setProperty("overflow", "hidden", "important");
 

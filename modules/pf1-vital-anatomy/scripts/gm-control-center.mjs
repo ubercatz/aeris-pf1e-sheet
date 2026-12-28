@@ -13,6 +13,7 @@ import {
   getAnatomyGmConfig,
   getEffectiveRegionDef
 } from "./anatomy-config.mjs";
+import { ILLUSTRATED_THEME_PATHS } from "./silhouette-themes.mjs";
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
@@ -92,13 +93,20 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
           </div>
           <div style="margin-top:8px;">
             <label style="display:block; font-weight:700; margin-bottom:4px; font-size:0.86em;">🎨 Default World Visual Theme for Body Health Regions (Players can also toggle locally on their sheet)</label>
-            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px;">
-              ${Object.values(BODY_VISUAL_THEMES).map(th => `
-                <button type="button" class="va-theme-pick-btn ${cfg.visualTheme === th.id ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:7px 6px; border-radius:5px; cursor:pointer; text-align:left; background:${cfg.visualTheme === th.id ? "rgba(242,207,132,0.18)" : "#111520"}; border:1px solid ${cfg.visualTheme === th.id ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
-                  <div style="font-weight:700; font-size:0.88em;">${th.icon} ${escHtml(th.shortLabel)}</div>
-                  <div style="font-size:0.74em; opacity:0.78; margin-top:2px; line-height:1.25;">${escHtml(th.description)}</div>
-                </button>
-              `).join("")}
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
+              ${Object.values(BODY_VISUAL_THEMES).map(th => {
+                const thumbSrc = ILLUSTRATED_THEME_PATHS[th.id] || "";
+                return `
+                  <button type="button" class="va-theme-pick-btn ${cfg.visualTheme === th.id ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:7px 6px; border-radius:6px; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:4px; background:${cfg.visualTheme === th.id ? "rgba(242,207,132,0.18)" : "#111520"}; border:1.5px solid ${cfg.visualTheme === th.id ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
+                    ${thumbSrc
+                      ? `<img src="${escHtml(thumbSrc)}" alt="${escHtml(th.shortLabel)}" style="width:68px; height:102px; object-fit:cover; border-radius:4px; border:1px solid #3d4a64;" />`
+                      : `<div style="width:68px; height:102px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:#0d111a; border:1px solid #3d4a64; font-size:28px;">🧍</div>`
+                    }
+                    <div style="font-weight:700; font-size:0.86em;">${th.icon} ${escHtml(th.shortLabel)}</div>
+                    <div style="font-size:0.72em; opacity:0.78; line-height:1.25;">${escHtml(th.description)}</div>
+                  </button>
+                `;
+              }).join("")}
             </div>
           </div>
         </div>
@@ -408,7 +416,11 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
       this.cfg.immuneCreatureTypes = Array.from(root.querySelectorAll(".va-imm-cb:checked")).map(x => x.value);
     }));
 
-    root.querySelector("#va-gm-cancel-btn")?.addEventListener("click", () => this.close());
+    root.querySelector("#va-gm-cancel-btn")?.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      this.close();
+    });
     root.querySelector("#va-gm-reset-btn")?.addEventListener("click", async () => {
       const ok = await DialogV2.confirm({
         window: { title: "Reset Vital Anatomy Rules?" },

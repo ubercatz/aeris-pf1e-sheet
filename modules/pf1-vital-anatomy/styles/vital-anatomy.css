@@ -2,7 +2,7 @@
 
 .va-sheet-host {
   display: grid !important;
-  grid-template-columns: 274px minmax(0, 1fr) !important;
+  grid-template-columns: 292px minmax(0, 1fr) !important;
   grid-template-rows: auto minmax(0, 1fr) !important;
   align-items: stretch !important;
   overflow: hidden !important;
@@ -52,8 +52,8 @@
 }
 
 .va-paperdoll-dock {
-  width: 274px;
-  flex: 0 0 274px;
+  width: 292px;
+  flex: 0 0 292px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -873,4 +873,94 @@
   border: 1px solid #3c465c;
   margin-top: 4px;
   background: #0d1017;
+}
+
+/* ── v1.2.0 Illustrated Full-Body Showcase Plate & Precision Anatomical Hitboxes ── */
+
+.va-anatomy-stage.is-plate-stage {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 7px !important;
+  padding: 6px !important;
+}
+
+.va-anatomy-stage.is-plate-stage .va-silhouette-wrap {
+  width: 100% !important;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0;
+}
+
+.va-illustrated-plate {
+  position: relative;
+  width: 186px;
+  aspect-ratio: 2 / 3;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  user-select: none;
+}
+
+.va-illustrated-plate.va-theme-anatomical {
+  border: 1.5px solid #bfa473;
+  background: #efe5cc;
+}
+
+.va-illustrated-plate.va-theme-apothecary {
+  border: 1.5px solid #8a6d3b;
+  background: #e5d2a7;
+}
+
+.va-illustrated-plate.va-theme-cyberpunk {
+  border: 1.5px solid rgba(0, 245, 212, 0.65);
+  box-shadow: 0 0 12px rgba(0, 245, 212, 0.22), 0 4px 14px rgba(0, 0, 0, 0.7);
+  background: #060a14;
+}
+
+.va-plate-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.va-plate-overlay-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+}
+
+.va-plate-hitbox {
+  cursor: pointer;
+  transition: opacity 0.14s ease, filter 0.14s ease;
+}
+
+.va-plate-hitbox path {
+  transition: fill 0.14s ease, stroke 0.14s ease;
+}
+
+.va-plate-hitbox:hover path {
+  stroke: #ffffff !important;
+  stroke-width: 2.2px !important;
+  fill: rgba(255, 255, 255, 0.16);
+}
+
+.va-plate-hitbox.is-bleeding path {
+  animation: vaPlatePulse 1.25s ease-in-out infinite;
+}
+
+@keyframes vaPlatePulse {
+  0%, 100% { stroke-opacity: 1; fill-opacity: 0.78; }
+  50% { stroke-opacity: 0.35; fill-opacity: 0.35; }
+}
+
+.va-anatomy-stage.is-plate-stage .va-region-grid {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
 }
