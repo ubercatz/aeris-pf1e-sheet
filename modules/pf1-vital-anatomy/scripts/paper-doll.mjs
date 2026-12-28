@@ -24,6 +24,7 @@ import {
   saveActorAnatomyRegions
 } from "./anatomy-engine.mjs";
 import { renderBodySilhouetteByTheme } from "./silhouette-themes.mjs";
+import { renderExpandedSummaryTakeover } from "./expanded-summary.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -175,6 +176,14 @@ function getActiveVisualTheme(gmCfg) {
   return (worldPref && BODY_VISUAL_THEMES[worldPref]) ? worldPref : "basic";
 }
 
+function getActiveLayoutMode(gmCfg) {
+  try {
+    const clientPref = globalThis.game?.settings?.get(MODULE_ID, "paperDollLayoutMode");
+    if (clientPref === "expanded" || clientPref === "docked") return clientPref;
+  } catch (e) {}
+  return gmCfg?.defaultLayoutMode === "expanded" ? "expanded" : "docked";
+}
+
 function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, selectedRegionId = null, gmCfg = null } = {}) {
   const cfg = gmCfg || getAnatomyGmConfig();
   const canEdit = Boolean(actor.isOwner || game.user?.isGM);
@@ -264,6 +273,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         <span class="va-pd-mode-pill">${state.isD200 ? "D200" : "PF1e"}</span>
       </div>
       <div class="va-pd-header-btns">
+        <button type="button" class="va-mini-icon-btn va-expand-mode-btn" title="Switch to Full-Screen Expanded Vital Summary Mode">⛶</button>
         <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)} (Click to switch theme)">${themeMeta.icon}</button>
         ${canEdit && !state.immune ? `<button type="button" class="va-mini-icon-btn va-fast-heal-btn" title="Apply Fast Healing / Regeneration / Rest to General HP + All Damaged Limbs">💤</button>` : ""}
         ${(isGM || canEdit) ? `<button type="button" class="va-mini-icon-btn va-preset-btn" title="Configure Creature Anatomy Preset / Immunity">🧬</button>` : ""}
@@ -615,6 +625,11 @@ export function injectPaperDollPanel(app, html) {
   const state = computeActorAnatomyState(actor, gmCfg);
   const equipData = partitionEquippedItemsForPaperDoll(actor);
   const selectedRegionId = _selectedRegionByActor.get(actor.id) || null;
+  const activeTheme = getActiveVisualTheme(gmCfg);
+  const expandedActive = getActiveLayoutMode(gmCfg) === "expanded";
+  const summaryTab = root.querySelector('.tab.summary, .tab[data-tab="summary"], section[data-tab="summary"]');
+  const isSummaryTabActive = Boolean(summaryTab?.classList.contains("active"));
+  const hideLeftDockForExpanded = expandedActive && isSummaryTabActive;
 
   let dock = winContent.querySelector(":scope > .va-paperdoll-dock");
   if (!dock) {
@@ -625,10 +640,34 @@ export function injectPaperDollPanel(app, html) {
   dock.classList.toggle("is-collapsed", collapsed);
   dock.style.setProperty("grid-column", "1", "important");
   dock.style.setProperty("grid-row", "1 / -1", "important");
+  dock.style.setProperty("display", hideLeftDockForExpanded ? "none" : "flex", "important");
+  winContent.style.setProperty(
+    "grid-template-columns",
+    hideLeftDockForExpanded ? "0px minmax(0, 1fr)" : (collapsed ? "36px minmax(0, 1fr)" : "292px minmax(0, 1fr)"),
+    "important"
+  );
+
+  // Ensure expanded full-screen summary has generous width (~940px+) on open when viewport permits
+  if (expandedActive && typeof app.setPosition === "function") {
+    const curW = Math.round(root.getBoundingClientRect?.().width || Number(app.position?.width) || 820);
+    const maxW = Math.max(820, (window.innerWidth || 1280) - 32);
+    if (curW < 920 && maxW >= 920) {
+      queueMicrotask(() => { try { app.setPosition({ width: Math.min(maxW, 980) }); } catch (e) {} });
+    }
+  }
+
   dock.innerHTML = buildPaperDollInnerHtml(actor, state, equipData, { collapsed, selectedRegionId, gmCfg });
 
   // Move equipped gear visually out of PF1e's native Inventory list
   filterEquippedInventoryRows(root, actor, equipData, gmCfg);
+
+  // Sync left dock visibility automatically whenever user switches sheet tabs in Expanded Mode!
+  if (!root._vaTabSyncBound) {
+    root._vaTabSyncBound = true;
+    root.querySelector("nav.sheet-navigation, .sheet-navigation")?.addEventListener("click", () => {
+      setTimeout(() => { injectPaperDollPanel(app, root); }, 25);
+    });
+  }
 
   // Helper: inline click-to-edit numeric value directly in place (without altering Max HP!)
   const startInlineNumberEdit = (spanEl, currentVal, { min = -99999, max = 99999, onCommit }) => {
@@ -666,14 +705,52 @@ export function injectPaperDollPanel(app, html) {
   };
 
   // ── Bind Dock Interactions ──
-  dock.querySelector(".va-theme-cycle-btn")?.addEventListener("click", async (ev) => {
-    ev.preventDefault();
-    ev.stopPropagation();
+  const cycleVisualTheme = async () => {
     const order = ["basic", "anatomical", "cyberpunk", "apothecary"];
     const cur = getActiveVisualTheme(gmCfg);
     const next = order[(order.indexOf(cur) + 1) % order.length];
     try { await game.settings.set(MODULE_ID, "paperDollTheme", next); } catch (e) {}
     injectPaperDollPanel(app, root);
+  };
+
+  const toggleExpandedLayout = async () => {
+    const next = expandedActive ? "docked" : "expanded";
+    try { await game.settings.set(MODULE_ID, "paperDollLayoutMode", next); } catch (e) {}
+    // If entering Expanded mode while on another tab, smoothly jump to Summary tab so user sees it right away!
+    if (next === "expanded" && !isSummaryTabActive) {
+      root.querySelector('nav.sheet-navigation [data-tab="summary"], .sheet-navigation [data-tab="summary"]')?.click();
+    }
+    injectPaperDollPanel(app, root);
+  };
+
+  dock.querySelector(".va-expand-mode-btn")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    await toggleExpandedLayout();
+  });
+
+  dock.querySelector(".va-theme-cycle-btn")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    await cycleVisualTheme();
+  });
+
+  // Mount or unmount the Full-Screen Expanded Vital Summary Takeover inside `.tab.summary`!
+  renderExpandedSummaryTakeover(app, root, actor, state, equipData, {
+    expandedActive,
+    activeTheme,
+    selectedRegionId,
+    gmCfg,
+    onSelectRegion: (rId) => {
+      _selectedRegionByActor.set(actor.id, rId);
+      injectPaperDollPanel(app, root);
+    },
+    onCycleTheme: cycleVisualTheme,
+    onToggleExpanded: toggleExpandedLayout,
+    onOpenPreset: () => openActorAnatomyPresetDialog(actor),
+    onPromptNumber: promptNumberDialog,
+    onStartInlineEdit: startInlineNumberEdit,
+    onRefresh: () => injectPaperDollPanel(app, root)
   });
 
   dock.querySelector(".va-edit-gen-hp")?.addEventListener("click", (ev) => {

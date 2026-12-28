@@ -964,3 +964,49 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
+
+/* ── v1.3.0 Full-Screen Expanded Vital Summary Takeover ── */
+
+.va-summary-replaced > :not(.va-expanded-summary-root) {
+  display: none !important;
+}
+
+.va-expanded-summary-root {
+  width: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
+.va-exp-slot {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 5px;
+  border-radius: 5px;
+  min-height: 32px;
+  min-width: 0;
+  cursor: pointer;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.va-exp-slot.is-empty {
+  justify-content: center;
+}
+
+.va-exp-slot:hover {
+  filter: brightness(1.1);
+}
+
+.va-exp-stat-box.is-rollable:hover {
+  filter: brightness(1.15);
+  transform: translateY(-1px);
+}
+
+.va-exp-reg-card:hover {
+  filter: brightness(1.06);
+}
+
+.va-exp-icon-btn:hover,
+.va-exp-qa-btn:hover {
+  filter: brightness(1.14);
+}

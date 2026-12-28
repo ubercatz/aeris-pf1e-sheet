@@ -2,7 +2,7 @@
   "id": "pf1-vital-anatomy",
   "title": "PF1e Vital Anatomy & Paper Doll",
   "description": "Docked Paper-Doll equipped gear container, overlapping localized body-region HP pools, continuous granular debuffs, death-save-style trauma saving throws, native PF1e item/ability change targets, and integrated Called Shots for Pathfinder 1e (Classic 1x & D200 10x).",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "socket": true,
   "authors": [
     {
