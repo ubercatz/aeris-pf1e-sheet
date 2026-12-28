@@ -238,18 +238,44 @@ export class MonsterKnowledgeEngine {
     const enforceBlind = game.settings.get(MODULE_ID, "idEnforceBlind");
     const rollOptions = enforceBlind ? { rollMode: CONST.DICE_ROLL_MODES.BLIND } : {};
 
+    const msgCountBefore = game.messages?.size || 0;
     const rawRoll = await actor.rollSkill(skillKey, rollOptions);
     if (!rawRoll) return;
 
-    let rollTotal = NaN;
-    if (typeof rawRoll === "number") {
-      rollTotal = rawRoll;
-    } else if (rawRoll?.total !== undefined) {
-      rollTotal = Number(rawRoll.total);
-    } else if (Array.isArray(rawRoll) && rawRoll[0]?.total !== undefined) {
-      rollTotal = Number(rawRoll[0].total);
-    } else if (rawRoll?.rolls && Array.isArray(rawRoll.rolls) && rawRoll.rolls[0]?.total !== undefined) {
-      rollTotal = Number(rawRoll.rolls[0].total);
+    const extractTotal = (obj, depth = 0) => {
+      if (obj == null || depth > 4) return NaN;
+      if (typeof obj === "number") return obj;
+      if (typeof obj.total === "number" && Number.isFinite(obj.total)) return obj.total;
+      if (typeof obj._total === "number" && Number.isFinite(obj._total)) return obj._total;
+      if (Array.isArray(obj)) {
+        for (const el of obj) {
+          const t = extractTotal(el, depth + 1);
+          if (!isNaN(t)) return t;
+        }
+        return NaN;
+      }
+      if (typeof obj === "object") {
+        for (const key of ["roll", "rolls", "message", "chatMessage", "result", "results", "system"]) {
+          if (obj[key] !== undefined) {
+            const t = extractTotal(obj[key], depth + 1);
+            if (!isNaN(t)) return t;
+          }
+        }
+      }
+      return NaN;
+    };
+
+    let rollTotal = extractTotal(rawRoll);
+
+    // Fallback for PF1e v12.1 rollSkill returning a ChatMessage wrapper or empty handle: read latest actor skill roll message
+    if (isNaN(rollTotal) && game.messages?.contents?.length > msgCountBefore) {
+      const recent = game.messages.contents.slice(msgCountBefore).reverse();
+      for (const m of recent) {
+        if (m.speaker?.actor === actor.id) {
+          const t = extractTotal(m.rolls) || extractTotal(m.system?.rolls);
+          if (!isNaN(t)) { rollTotal = t; break; }
+        }
+      }
     }
 
     if (isNaN(rollTotal)) {

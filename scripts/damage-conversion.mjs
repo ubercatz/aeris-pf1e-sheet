@@ -641,9 +641,9 @@ export function isItemActiveForConversion(item, rule, attackItem = null) {
   }
 
   const type = String(item.type || "").toLowerCase();
-  if (type === "buff") return item.system?.active === true;
+  if (type === "buff") return Boolean(item.system?.active || item.isActive);
   if (["equipment", "weapon", "implant"].includes(type)) {
-    return item.system?.equipped === true;
+    return Boolean(item.system?.equipped || item.isActive);
   }
   if (item.system?.disabled === true) return false;
   return true;
@@ -1531,17 +1531,46 @@ export function registerDamageConversionWrappers() {
 
 // ─── CHAT CARD OUTGOING CONVERSION, LEECH & GLANCING BLOW HOOKS ───────────
 
-function _extractDamageInstancesFromRollList(rolls = [], defaultNonlethal = false) {
-  const out = [];
-  if (!Array.isArray(rolls)) return out;
+function _toList(val) {
+  if (!val) return [];
+  if (Array.isArray(val)) return val;
+  if (val instanceof Set) return Array.from(val);
+  if (typeof val === "object") return Object.values(val);
+  return [];
+}
 
-  for (const r of rolls) {
+function _getItemFallbackDamageTypes(item) {
+  const out = new Set();
+  const acts = _toList(item?.system?.actions);
+  for (const act of acts) {
+    const parts = _toList(act?.damage?.parts);
+    for (const p of parts) {
+      _collectRawTypes(p?.types ?? p?.type, out);
+    }
+    if (out.size > 0) break;
+  }
+  out.delete("nonlethal");
+  out.delete("lethal");
+  return Array.from(out);
+}
+
+function _extractDamageInstancesFromRollList(rolls = [], defaultNonlethal = false, item = null) {
+  const out = [];
+  const rollList = _toList(rolls);
+  if (rollList.length === 0) return out;
+  const itemFallbackTypes = item ? _getItemFallbackDamageTypes(item) : [];
+
+  for (const rawEntry of rollList) {
+    if (!rawEntry) continue;
+    const r = (typeof rawEntry === "string") ? (() => { try { return JSON.parse(rawEntry); } catch (e) { return null; } })() : rawEntry;
     if (!r) continue;
-    const total = Math.round(Number(r.total ?? r._total ?? 0));
+    const total = Math.round(Number(r.total ?? r._total ?? r.value ?? 0));
     if (!Number.isFinite(total) || total <= 0) continue;
 
     const typeSet = new Set();
     _collectRawTypes(r.damageType, typeSet);
+    _collectRawTypes(r.damageTypes, typeSet);
+    _collectRawTypes(r.types, typeSet);
     _collectRawTypes(r.options?.damageType, typeSet);
     _collectRawTypes(r.options?.types, typeSet);
     _collectRawTypes(r.options?.damageTypes, typeSet);
@@ -1555,8 +1584,11 @@ function _extractDamageInstancesFromRollList(rolls = [], defaultNonlethal = fals
     }
 
     if (typeSet.size === 0 && r.options?.flavor) _collectRawTypes(r.options.flavor, typeSet);
+    if (typeSet.size === 0 && itemFallbackTypes.length > 0) {
+      itemFallbackTypes.forEach(t => typeSet.add(t));
+    }
 
-    const nonlethal = Boolean(defaultNonlethal || r.options?.nonlethal || r.nonlethal || typeSet.has("nonlethal"));
+    const nonlethal = Boolean(defaultNonlethal || r.options?.nonlethal || r.nonlethal || r.isNonlethal || typeSet.has("nonlethal"));
     typeSet.delete("nonlethal");
     typeSet.delete("lethal");
 
@@ -1576,29 +1608,55 @@ function _resolveMessageActorAndItem(message) {
   }
 
   let item = null;
-  const itemSrc = message?.system?.itemSource || message?.flags?.pf1?.metadata?.item || message?.flags?.pf1?.item;
-  if (actor && itemSrc && typeof itemSrc === "string") {
-    item = actor.items?.get?.(itemSrc) || null;
-    if (!item && typeof fromUuidSync === "function") {
-      try { item = fromUuidSync(itemSrc); } catch (e) {}
+  // 1. PF1e v12 ChatMessagePF `itemSource` getter
+  try {
+    if (message?.itemSource && typeof message.itemSource === "object" && message.itemSource.id) {
+      item = message.itemSource;
+    }
+  } catch (e) {}
+
+  // 2. Check structured item ID / UUID fields on system & flags
+  if (!item) {
+    const candidates = [
+      message?.system?.item?.id,
+      typeof message?.system?.item === "string" ? message.system.item : null,
+      message?.system?.itemSource,
+      message?.flags?.pf1?.metadata?.item,
+      message?.flags?.pf1?.item
+    ].filter(Boolean);
+
+    for (const c of candidates) {
+      if (actor?.items?.get) {
+        item = actor.items.get(c) || null;
+        if (item) break;
+      }
+      if (typeof fromUuidSync === "function" && String(c).includes(".")) {
+        try {
+          const doc = fromUuidSync(c);
+          if (doc) { item = doc; break; }
+        } catch (e) {}
+      }
     }
   }
+
+  // 3. Fallback: parse `data-item-id="..."` from PF1e chat card HTML content
+  if (!item && actor && typeof message?.content === "string") {
+    const m = message.content.match(/data-item-id="([^"]+)"/);
+    if (m?.[1]) item = actor.items?.get?.(m[1]) || null;
+  }
+
   return { actor, item };
 }
 
-export function handlePreCreateDamageConversionMessage(message, _updateData, _options, userId) {
-  if (!isDamageConversionEnabled()) return;
-  if (globalThis.game?.user?.id !== userId) return;
-
+function _computeDamageConversionPayload(message, html = null) {
   const { actor, item } = _resolveMessageActorAndItem(message);
-  if (!actor) return;
+  if (!actor) return null;
 
   const mods = collectActorDamageConversions(actor, item);
   const extraBaseMode = getDamageConversionExtraBase();
   const is10x = Boolean(_getSetting("enable10xGranularity", true));
   const isItemNonlethal = Boolean(item?.system?.nonlethal || item?.system?.properties?.nnl || message?.system?.nonlethal);
 
-  // Target AC lookup for Glancing Blows
   const targetTok = Array.from(globalThis.game?.user?.targets || [])[0] || null;
   const targetActor = targetTok?.actor || null;
   const isTouch = Boolean(item?.system?.touch || message?.system?.touch);
@@ -1606,15 +1664,15 @@ export function handlePreCreateDamageConversionMessage(message, _updateData, _op
     ? Number(isTouch ? targetActor.system?.attributes?.ac?.touch?.total : targetActor.system?.attributes?.ac?.normal?.total)
     : NaN;
 
-  const attacks = message?.system?.rolls?.attacks;
+  const attacks = _toList(message?.system?.rolls?.attacks);
   const convertedAttacks = [];
   let hasAnyCardFeature = false;
   const allInstancesForBypass = [];
 
-  if (Array.isArray(attacks) && attacks.length > 0) {
+  if (attacks.length > 0) {
     attacks.forEach((ag, idx) => {
-      const normalInsts = _extractDamageInstancesFromRollList(ag?.damage, isItemNonlethal);
-      const critInsts = _extractDamageInstancesFromRollList(ag?.critDamage, isItemNonlethal);
+      const normalInsts = _extractDamageInstancesFromRollList(ag?.damage, isItemNonlethal, item);
+      const critInsts = _extractDamageInstancesFromRollList(ag?.critDamage, isItemNonlethal, item);
       allInstancesForBypass.push(...normalInsts, ...critInsts);
 
       const normalRes = normalInsts.length > 0
@@ -1624,11 +1682,9 @@ export function handlePreCreateDamageConversionMessage(message, _updateData, _op
         ? resolveDamageConversion(critInsts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode })
         : null;
 
-      // Leech summary
       const normalLeech = normalRes ? computeLeechSummary(normalRes.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp) : { hpLeech: 0, tempHp: 0 };
       const critLeech = critRes ? computeLeechSummary(critRes.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp) : { hpLeech: 0, tempHp: 0 };
 
-      // Glancing Blow check against targeted token AC
       let glancing = null;
       if (isGlancingBlowsEnabled() && Number.isFinite(targetAc) && ag?.attack) {
         const atkTotal = Number(ag.attack.total ?? ag.attack._total);
@@ -1662,7 +1718,32 @@ export function handlePreCreateDamageConversionMessage(message, _updateData, _op
   } else if (Array.isArray(message?.rolls) && message.rolls.length > 0) {
     const dmgRolls = message.rolls.filter(r => r?.constructor?.name === "DamageRoll" || r?.options?.damageType || r?.damageType);
     if (dmgRolls.length > 0) {
-      const insts = _extractDamageInstancesFromRollList(dmgRolls, isItemNonlethal);
+      const insts = _extractDamageInstancesFromRollList(dmgRolls, isItemNonlethal, item);
+      allInstancesForBypass.push(...insts);
+      const res = resolveDamageConversion(insts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode });
+      const normalLeech = computeLeechSummary(res.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp);
+      const hasPen = mods.outgoingPenFlat.length > 0 || mods.outgoingPenPct.length > 0;
+      if (res.changed || hasPen || normalLeech.hpLeech > 0 || normalLeech.tempHp > 0) {
+        hasAnyCardFeature = true;
+        convertedAttacks.push({
+          index: 0,
+          label: item?.name || "Damage",
+          normal: res,
+          crit: null,
+          critBonusRatio: 0,
+          normalLeech,
+          critLeech: { hpLeech: 0, tempHp: 0 },
+          glancing: null
+        });
+      }
+    }
+  } else if (html instanceof HTMLElement) {
+    // DOM fallback for hydrated PF1e v12 attack cards when rolls were stored in card HTML
+    const fallbackTypes = _getItemFallbackDamageTypes(item);
+    const dmgEl = html.querySelector(".chat-attack .damage .inline-roll, .chat-attack .damage .dice-total, [data-action='applyDamage'] .inline-roll");
+    const dmgTotal = dmgEl ? parseInt(dmgEl.textContent, 10) : NaN;
+    if (Number.isFinite(dmgTotal) && dmgTotal > 0) {
+      const insts = [{ value: dmgTotal, types: fallbackTypes.length ? fallbackTypes : ["untyped"], nonlethal: isItemNonlethal }];
       allInstancesForBypass.push(...insts);
       const res = resolveDamageConversion(insts, { convert: mods.outgoingConvert, extra: mods.outgoingExtra }, { extraBaseMode });
       const normalLeech = computeLeechSummary(res.instances, mods.outgoingLeechHp, mods.outgoingLeechTemp);
@@ -1683,31 +1764,40 @@ export function handlePreCreateDamageConversionMessage(message, _updateData, _op
     }
   }
 
-  if (!hasAnyCardFeature) return;
+  if (!hasAnyCardFeature) return null;
 
-  const bypasses = extractAttackBypasses(item, allInstancesForBypass);
+  return {
+    actorId: actor.id,
+    itemId: item?.id || null,
+    itemName: item?.name || "",
+    extraBaseMode,
+    bypasses: extractAttackBypasses(item, allInstancesForBypass),
+    penFlat: mods.outgoingPenFlat.map(r => ({ sourceType: r.sourceType, percent: r.percent, sourceItemName: r.sourceItemName })),
+    penPct: mods.outgoingPenPct.map(r => ({ sourceType: r.sourceType, percent: r.percent, sourceItemName: r.sourceItemName })),
+    leechHpRules: mods.outgoingLeechHp.map(r => ({ sourceType: r.sourceType, percent: r.percent })),
+    leechTempRules: mods.outgoingLeechTemp.map(r => ({ sourceType: r.sourceType, percent: r.percent })),
+    attacks: convertedAttacks
+  };
+}
+
+export function handlePreCreateDamageConversionMessage(message, _updateData, _options, userId) {
+  if (!isDamageConversionEnabled()) return;
+  if (globalThis.game?.user?.id !== userId) return;
+
+  const payload = _computeDamageConversionPayload(message, null);
+  if (!payload) return;
 
   message.updateSource({
-    [`flags.${MODULE_ID}.damageConversion`]: {
-      actorId: actor.id,
-      itemId: item?.id || null,
-      itemName: item?.name || "",
-      extraBaseMode,
-      bypasses,
-      penFlat: mods.outgoingPenFlat.map(r => ({ sourceType: r.sourceType, percent: r.percent, sourceItemName: r.sourceItemName })),
-      penPct: mods.outgoingPenPct.map(r => ({ sourceType: r.sourceType, percent: r.percent, sourceItemName: r.sourceItemName })),
-      leechHpRules: mods.outgoingLeechHp.map(r => ({ sourceType: r.sourceType, percent: r.percent })),
-      leechTempRules: mods.outgoingLeechTemp.map(r => ({ sourceType: r.sourceType, percent: r.percent })),
-      attacks: convertedAttacks
-    }
+    [`flags.${MODULE_ID}.damageConversion`]: payload
   });
 }
 
 export function handleRenderDamageConversionChatMessage(message, html) {
+  if (!isDamageConversionEnabled()) return;
   if (!(html instanceof HTMLElement)) return;
-  const payload = message?.flags?.[MODULE_ID]?.damageConversion;
-  if (!payload || !Array.isArray(payload.attacks) || payload.attacks.length === 0) return;
   if (html.querySelector(".d200-dc-card")) return;
+  const payload = message?.flags?.[MODULE_ID]?.damageConversion || _computeDamageConversionPayload(message, html);
+  if (!payload || !Array.isArray(payload.attacks) || payload.attacks.length === 0) return;
 
   const penBadges = [
     ...(payload.penFlat || []).map(p => `<span class="d200-dc-pill is-pen">Pen ${p.percent} Flat ${escHtml(formatDamageTypeLabel(p.sourceType, { short: true }))}</span>`),
@@ -2003,38 +2093,44 @@ export function injectActorSheetDamageConversions(app, html) {
 
   const globalData = collectActorDamageConversions(actor, null);
 
-  // 1. Defensive Strip near Defenses / DR / Resistances (Incoming Convert, % DR, Smooth Fortification)
+  // 1. Defensive Strip near permanent Defenses Footer (visible on all tabs) AND Attributes Defenses area
   const allDefRules = [
     ...globalData.incomingConvert,
     ...globalData.incomingPctDr,
     ...globalData.incomingFortification
   ];
   if (allDefRules.length > 0 && !root.querySelector(".d200-dc-defenses-box")) {
-    const defHost = root.querySelector(".defenses")
-      || root.querySelector(".combat-defenses")
-      || root.querySelector('[data-group="defenses"]')
-      || root.querySelector('.tab[data-tab="attributes"] .traits')
-      || root.querySelector('.tab[data-tab="combat"] .attributes')
-      || root.querySelector('.tab[data-tab="summary"] .defenses, .tab[data-tab="summary"] .attributes')
-      || root.querySelector('.tab[data-tab="combat"]');
+    const pills = allDefRules.map(r => {
+      const cls = r.mode === "in_pct_dr" ? "is-pctdr" : r.mode === "in_fortification" ? "is-fort" : "is-def";
+      const hint = r.mode === "in_pct_dr"
+        ? `Applied after Flat DR/ER (Cap ${getPctDrMaxCap()}%, min 1 dmg)`
+        : r.mode === "in_fortification"
+          ? "Reduces bonus critical hit damage"
+          : "Applied before Flat DR/Resistances";
+      return `<span class="d200-dc-pill ${cls}" title="Source: ${escHtml(r.sourceItemName)} — ${hint}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
+    }).join(" ");
 
-    if (defHost) {
+    const makeDefBox = () => {
       const box = document.createElement("div");
       box.className = "d200-dc-defenses-box";
-      const pills = allDefRules.map(r => {
-        const cls = r.mode === "in_pct_dr" ? "is-pctdr" : r.mode === "in_fortification" ? "is-fort" : "is-def";
-        const hint = r.mode === "in_pct_dr"
-          ? `Applied after Flat DR/ER (Cap ${getPctDrMaxCap()}%, min 1 dmg)`
-          : r.mode === "in_fortification"
-            ? "Reduces bonus critical hit damage"
-            : "Applied before Flat DR/Resistances";
-        return `<span class="d200-dc-pill ${cls}" title="Source: ${escHtml(r.sourceItemName)} — ${hint}">${escHtml(formatRuleSummary(r, { short: true }))}</span>`;
-      }).join(" ");
       box.innerHTML = `
         <span class="d200-dc-strip-label">D200 Defenses</span>
         <span class="d200-dc-pill-row">${pills}</span>
       `;
-      defHost.appendChild(box);
+      return box;
+    };
+
+    // Prefer PF1e v12's permanent bottom Defenses footer (right above AC/CMD/Saves) so it's always visible!
+    const footerDefHost = root.querySelector("footer.sheet-footer, .sheet-footer, .combat-defenses, .defenses-footer, .actor-footer");
+    if (footerDefHost) {
+      footerDefHost.prepend(makeDefBox());
+    } else {
+      const fallbackHost = root.querySelector(".defenses")
+        || root.querySelector('[data-group="defenses"]')
+        || root.querySelector('.tab[data-tab="combat"]')
+        || root.querySelector('.tab[data-tab="summary"]')
+        || root.querySelector(".sheet-body");
+      if (fallbackHost) fallbackHost.prepend(makeDefBox());
     }
   }
 
@@ -2050,6 +2146,7 @@ export function injectActorSheetDamageConversions(app, html) {
   if (globalOutgoing.length > 0 && !root.querySelector(".d200-dc-combat-box")) {
     const combatHost = root.querySelector('.tab[data-tab="combat"] .inventory-body')
       || root.querySelector('.tab[data-tab="combat"] .item-groups-list')
+      || root.querySelector('.tab[data-tab="combat"] section')
       || root.querySelector('.tab[data-tab="combat"]');
 
     if (combatHost) {
