@@ -890,11 +890,11 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
         acBonusLost: nextSecHp <= 0 ? sec.acBonus : 0
       };
       extraChatNotes.push(
-        `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;">🛡️ <strong>${sec.armorName} (${targetRegion.shortLabel}):</strong> Hardness blocked ${armorResult.hardnessAbsorbed}, armor section absorbed ${armorDmgTaken} (${nextSecHp}/${sec.max} HP)${armorResult.brokenNow ? ` — <strong style="color:#ff6b6b;">💔 SECTION BROKEN (-${sec.acBonus} AC to ${targetRegion.label})!</strong>` : ""}.</div>`
+        `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;"><strong>${sec.armorName} (${targetRegion.shortLabel}):</strong> Hardness blocked ${armorResult.hardnessAbsorbed}, armor section absorbed ${armorDmgTaken} (${nextSecHp}/${sec.max} HP)${armorResult.brokenNow ? ` — <strong style="color:#ff6b6b;">SECTION BROKEN (-${sec.acBonus} AC to ${targetRegion.label})</strong>` : ""}.</div>`
       );
     } else {
       extraChatNotes.push(
-        `<div style="font-size:0.82em; margin-top:3px; color:#ff9d9d;">💔 <strong>${sec.armorName} (${targetRegion.shortLabel}) is BROKEN:</strong> No armor protection on this region (-${sec.acBonus} AC)!</div>`
+        `<div style="font-size:0.82em; margin-top:3px; color:#ff9d9d;"><strong>${sec.armorName} (${targetRegion.shortLabel}) is BROKEN:</strong> No armor protection on this region (-${sec.acBonus} AC).</div>`
       );
     }
   } else if (armorMode === "hardness_dr" && equippedArmor && beforeState.armorSummary.hardnessDrFlat > 0) {
@@ -912,7 +912,7 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
       hardnessDrPct: beforeState.armorSummary.hardnessDrPct
     };
     extraChatNotes.push(
-      `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;">🛡️ <strong>${equippedArmor.name} Hardness DR (${armorResult.hardnessDrPct}%):</strong> Reduced ${targetRegion.label} trauma by <strong>${blocked}</strong> (Armor HP intact).</div>`
+      `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;"><strong>${equippedArmor.name} Hardness DR (${armorResult.hardnessDrPct}%):</strong> Reduced ${targetRegion.label} trauma by <strong>${blocked}</strong> (Armor HP intact).</div>`
     );
   }
 
@@ -945,7 +945,7 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
         }
         itemResult = { itemId: chosenItem.id, itemName: chosenItem.name, roll100, effectiveChance, iHard, iDmg, nextItemHp, iMax };
         extraChatNotes.push(
-          `<div style="font-size:0.82em; margin-top:3px; color:#f7b801;">✨ <strong>Collateral Item Hit (${chosenItem.name}):</strong> Rolled ${roll100} ≤ ${effectiveChance}% · ${iDmg > 0 ? `Took <strong>${iDmg}</strong> dmg (Hardness ${iHard}) → ${nextItemHp}/${iMax} HP${nextItemHp <= Math.floor(iMax / 2) ? " (BROKEN!)" : ""}` : `Hardness ${iHard} absorbed all collateral damage!`}.</div>`
+          `<div style="font-size:0.82em; margin-top:3px; color:#f7b801;"><strong>Collateral Item Hit (${chosenItem.name}):</strong> Rolled ${roll100} <= ${effectiveChance}% · ${iDmg > 0 ? `Took <strong>${iDmg}</strong> dmg (Hardness ${iHard}) -> ${nextItemHp}/${iMax} HP${nextItemHp <= Math.floor(iMax / 2) ? " (BROKEN)" : ""}` : `Hardness ${iHard} absorbed all collateral damage`}.</div>`
         );
       }
     }
@@ -1246,12 +1246,15 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
   const totalBonus = conMod + state.mods.deathSaveBonus + state.mods.traumaSaveBonus;
   const dc = Math.round(Number(gmCfg.traumaSaveBaseDc1x ?? 10) * scale) + Math.abs(reg.hp);
 
+  const noScaleData = { flags: { [D200_MODULE_ID]: { disable10x: true } } };
   const dieFormula = state.isD200 ? "1d200" : "1d20";
   let dieTotal = 0;
   if (typeof rollFn === "function") {
     dieTotal = Number(await rollFn(dieFormula));
   } else {
-    const r = await new Roll(dieFormula).evaluate();
+    const r = new Roll(dieFormula, noScaleData);
+    for (const t of (r.terms || [])) { t.options = t.options || {}; t.options._pf1arScaled = true; }
+    await r.evaluate();
     dieTotal = Math.round(r.total);
   }
   const total = dieTotal + totalBonus;
@@ -1268,7 +1271,10 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
     if (typeof rollFn === "function") {
       traumaDmg = Math.max(1, Math.round(Number(await rollFn(dmgFormula))));
     } else {
-      const dr = await new Roll(dmgFormula).evaluate();
+      // Explicitly prevent D200 Master from multiplying an already-D200 damage die (e.g. 1d20 -> 1d200)!
+      const dr = new Roll(dmgFormula, noScaleData);
+      for (const t of (dr.terms || [])) { t.options = t.options || {}; t.options._pf1arScaled = true; }
+      await dr.evaluate();
       traumaDmg = Math.max(1, Math.round(dr.total));
     }
     nextHp = Math.max(reg.negFloor, reg.hp - traumaDmg);

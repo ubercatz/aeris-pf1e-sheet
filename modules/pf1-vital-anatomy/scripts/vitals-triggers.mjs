@@ -11,7 +11,7 @@
  *   Apply Extra Damage, Apply Healing, or Post Chat Alert.
  */
 
-import { MODULE_ID, DEFAULT_REGION_DEFS, getAnatomyGmConfig } from "./anatomy-config.mjs";
+import { MODULE_ID, D200_MODULE_ID, DEFAULT_REGION_DEFS, getAnatomyGmConfig } from "./anatomy-config.mjs";
 import { PLATE_REGION_PATHS } from "./silhouette-themes.mjs";
 
 const { ApplicationV2 } = foundry.applications.api;
@@ -154,7 +154,9 @@ async function evalTriggerAmount(formula, rollFn = null) {
   try {
     if (typeof rollFn === "function") return Math.max(0, Math.round(Number(await rollFn(s))));
     if (typeof Roll !== "undefined") {
-      const r = await new Roll(s).evaluate();
+      const r = new Roll(s, { flags: { [D200_MODULE_ID]: { disable10x: true } } });
+      for (const t of (r.terms || [])) { t.options = t.options || {}; t.options._pf1arScaled = true; }
+      await r.evaluate();
       return Math.max(0, Math.round(Number(r.total || 0)));
     }
   } catch (e) {}

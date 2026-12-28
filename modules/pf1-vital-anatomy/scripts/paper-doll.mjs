@@ -570,8 +570,8 @@ function filterEquippedInventoryRows(root, actor, equipData, gmCfg) {
     btn.title = isEquipped ? `Unequip ${item.name} back to Inventory` : `Equip ${item.name} onto Vitals Panel`;
     btn.textContent = isEquipped ? "Unequip" : "Equip";
     btn.style.cssText = isEquipped
-      ? "margin-left:5px; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; line-height:1.4; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(192,57,43,0.22); color:#ffb8b8; border:1px solid rgba(231,76,60,0.65); white-space:nowrap;"
-      : "margin-left:5px; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; line-height:1.4; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(46,204,113,0.18); color:#82f2b0; border:1px solid rgba(46,204,113,0.6); white-space:nowrap;";
+      ? "margin-right:4px; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:700; line-height:1.35; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(192,57,43,0.22); color:#ffb8b8; border:1px solid rgba(231,76,60,0.65); white-space:nowrap;"
+      : "margin-right:4px; padding:1px 5px; border-radius:3px; font-size:10px; font-weight:700; line-height:1.35; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(46,204,113,0.18); color:#82f2b0; border:1px solid rgba(46,204,113,0.6); white-space:nowrap;";
 
     btn.addEventListener("click", async (ev) => {
       ev.preventDefault();
@@ -584,9 +584,10 @@ function filterEquippedInventoryRows(root, actor, equipData, gmCfg) {
       }
     });
 
-    const controlsHost = row.querySelector(".item-controls, .controls, .item-detail.item-actions")
-      || row.querySelector(".item-name, .name");
+    const controlsHost = row.querySelector(".item-controls, .controls, .item-detail.item-actions");
     if (controlsHost) {
+      controlsHost.style.display = "inline-flex";
+      controlsHost.style.alignItems = "center";
       controlsHost.prepend(btn);
     } else {
       row.appendChild(btn);
