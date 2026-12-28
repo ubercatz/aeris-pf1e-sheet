@@ -308,11 +308,11 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         </div>
       ` : ""}
 
-      <div class="va-anatomy-stage va-stage-theme-${activeTheme} ${activeTheme === "basic" ? "is-compact-stage" : "is-plate-stage"}">
-        <div class="va-silhouette-wrap">
+      <div class="va-anatomy-stage va-stage-theme-${activeTheme} ${activeTheme === "basic" ? "is-compact-stage" : "is-plate-stage"}" ${activeTheme === "basic" ? "" : `style="display:flex; flex-direction:column; align-items:stretch; gap:7px; padding:6px;"`}>
+        <div class="va-silhouette-wrap" ${activeTheme === "basic" ? "" : `style="width:100%; display:flex; justify-content:center; align-items:center; padding:0;"`}>
           ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages)}
         </div>
-        <div class="va-region-grid">
+        <div class="va-region-grid" ${activeTheme === "basic" ? "" : `style="width:100%; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px;"`}>
           ${regionChipsHtml}
         </div>
       </div>

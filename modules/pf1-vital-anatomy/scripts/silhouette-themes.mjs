@@ -160,13 +160,19 @@ function renderIllustratedPlateTheme(themeId, state, selectedRegionId, customReg
     ? String(customRegionImages[selectedRegionId]).trim()
     : "";
 
+  const themeFrameStyle = themeId === "cyberpunk"
+    ? "border:1.5px solid rgba(0,245,212,0.7); box-shadow:0 0 12px rgba(0,245,212,0.22), 0 4px 14px rgba(0,0,0,0.7); background:#060a14;"
+    : themeId === "apothecary"
+      ? "border:1.5px solid #8a6d3b; box-shadow:0 4px 14px rgba(0,0,0,0.55); background:#e5d2a7;"
+      : "border:1.5px solid #bfa473; box-shadow:0 4px 14px rgba(0,0,0,0.55); background:#efe5cc;";
+
   return `
-    <div class="va-illustrated-plate va-theme-${themeId}" data-theme="${themeId}">
-      <img class="va-plate-img" src="${escAttr(imgSrc)}" alt="${escAttr(themeId)} anatomical plate" draggable="false" />
-      <svg class="va-plate-overlay-svg va-theme-${themeId}" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid meet" aria-label="${escAttr(themeId)} interactive regions">
+    <div class="va-illustrated-plate va-theme-${themeId}" data-theme="${themeId}" style="position:relative; width:196px; height:294px; aspect-ratio:2/3; border-radius:7px; overflow:hidden; user-select:none; margin:0 auto; ${themeFrameStyle}">
+      <img class="va-plate-img" src="${escAttr(imgSrc)}" alt="${escAttr(themeId)} anatomical plate" draggable="false" style="display:block; width:100%; height:100%; object-fit:cover; pointer-events:none; margin:0; padding:0; border:0;" />
+      <svg class="va-plate-overlay-svg va-theme-${themeId}" viewBox="0 0 200 300" preserveAspectRatio="xMidYMid meet" aria-label="${escAttr(themeId)} interactive regions" style="position:absolute; top:0; left:0; right:0; bottom:0; width:100%; height:100%; z-index:2; pointer-events:auto;">
         ${regionLayers.join("")}
       </svg>
-      ${customImgUrl ? `<img class="va-custom-region-img" src="${escAttr(customImgUrl)}" alt="${escAttr(selectedRegionId)}" />` : ""}
+      ${customImgUrl ? `<img class="va-custom-region-img" src="${escAttr(customImgUrl)}" alt="${escAttr(selectedRegionId)}" style="position:absolute; bottom:4px; right:4px; width:48px; height:48px; object-fit:cover; border-radius:4px; border:1px solid #f2cf84; z-index:3;" />` : ""}
     </div>
   `;
 }

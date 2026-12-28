@@ -93,18 +93,18 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
           </div>
           <div style="margin-top:8px;">
             <label style="display:block; font-weight:700; margin-bottom:4px; font-size:0.86em;">🎨 Default World Visual Theme for Body Health Regions (Players can also toggle locally on their sheet)</label>
-            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px;">
+            <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px;">
               ${Object.values(BODY_VISUAL_THEMES).map(th => {
                 const thumbSrc = ILLUSTRATED_THEME_PATHS[th.id] || "";
                 return `
-                  <button type="button" class="va-theme-pick-btn ${cfg.visualTheme === th.id ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:7px 6px; border-radius:6px; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:4px; background:${cfg.visualTheme === th.id ? "rgba(242,207,132,0.18)" : "#111520"}; border:1.5px solid ${cfg.visualTheme === th.id ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
+                  <div role="button" tabindex="0" class="va-theme-pick-btn ${cfg.visualTheme === th.id ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:8px 6px; border-radius:6px; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:5px; height:auto; line-height:1.25; background:${cfg.visualTheme === th.id ? "rgba(242,207,132,0.18)" : "#111520"}; border:1.5px solid ${cfg.visualTheme === th.id ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
                     ${thumbSrc
-                      ? `<img src="${escHtml(thumbSrc)}" alt="${escHtml(th.shortLabel)}" style="width:68px; height:102px; object-fit:cover; border-radius:4px; border:1px solid #3d4a64;" />`
-                      : `<div style="width:68px; height:102px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:#0d111a; border:1px solid #3d4a64; font-size:28px;">🧍</div>`
+                      ? `<img src="${escHtml(thumbSrc)}" alt="${escHtml(th.shortLabel)}" style="width:72px; height:108px; object-fit:cover; border-radius:4px; border:1px solid #3d4a64; display:block;" />`
+                      : `<div style="width:72px; height:108px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:#0d111a; border:1px solid #3d4a64; font-size:28px;">🧍</div>`
                     }
                     <div style="font-weight:700; font-size:0.86em;">${th.icon} ${escHtml(th.shortLabel)}</div>
                     <div style="font-size:0.72em; opacity:0.78; line-height:1.25;">${escHtml(th.description)}</div>
-                  </button>
+                  </div>
                 `;
               }).join("")}
             </div>
@@ -321,7 +321,7 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
       <footer class="va-gm-footer">
         <button type="button" id="va-gm-reset-btn" class="va-btn-secondary" style="color:#ff9d9d;">↺ Reset to Defaults</button>
         <div style="display:flex; gap:8px;">
-          <button type="button" id="va-gm-cancel-btn" class="va-btn-secondary">Cancel</button>
+          <button type="button" id="va-gm-cancel-btn" data-action="close" class="va-btn-secondary">Cancel</button>
           <button type="button" id="va-gm-save-btn" class="va-btn-primary">💾 Save Vital Anatomy Rules</button>
         </div>
       </footer>
