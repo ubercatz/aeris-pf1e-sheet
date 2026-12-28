@@ -14,6 +14,7 @@ import {
   D200_MODULE_ID,
   VITAL_ANATOMY_CHANGE_TARGETS,
   ANATOMY_PRESETS,
+  REGION_TO_EQUIP_SLOTS,
   getAnatomyGmConfig,
   getEffectiveRegionDef
 } from "./anatomy-config.mjs";
@@ -97,6 +98,10 @@ export function evaluateActorAnatomyModifiers(actor) {
     dyingThresholdBonus: 0, // auto-detected bonuses to max negative HP before death
     calledShotAttackBonus: 0,
     extraCalledShotsPerRound: 0,
+    armorHardnessLimbDrPctBonus: 0,
+    itemWardPct: 0,
+    hasArmorAnatomyFeat: false,
+    hasItemDamageFeat: false,
     sources: []
   };
 
@@ -139,6 +144,10 @@ export function evaluateActorAnatomyModifiers(actor) {
         else if (sk === "traumaSaveBonus") mods.traumaSaveBonus += val;
         else if (sk === "calledShotAttackBonus") mods.calledShotAttackBonus += val;
         else if (sk === "extraCalledShotsPerRound") mods.extraCalledShotsPerRound += val;
+        else if (sk === "armorHardnessLimbDrPctBonus") {
+          mods.armorHardnessLimbDrPctBonus += val;
+          if (val > 0) mods.hasArmorAnatomyFeat = true;
+        } else if (sk === "itemWardPct") mods.itemWardPct += val;
         mods.sources.push(`${itemName}: ${targetDef.label.replace("Vital Anatomy: ", "")} ${val >= 0 ? "+" : ""}${val}`);
         continue;
       }
@@ -180,6 +189,17 @@ export function evaluateActorAnatomyModifiers(actor) {
         const extraNeg = Math.round(conTotal * 0.5);
         mods.dyingThresholdBonus += extraNeg;
         mods.sources.push(`${itemName}: +${extraNeg} Negative Floor`);
+      }
+      if (/\b(armor\s*deflection|hardened\s*plates|sectional\s*armor|vital\s*armor|reinforced\s*armor)\b/i.test(itemName)) {
+        mods.hasArmorAnatomyFeat = true;
+        if (/\b(armor\s*deflection|hardened\s*plates)\b/i.test(itemName) && mods.armorHardnessLimbDrPctBonus === 0) {
+          mods.armorHardnessLimbDrPctBonus += 50;
+        }
+        mods.sources.push(`${itemName}: Vital Armor Mastery`);
+      }
+      if (/\b(item\s*sunder|gear\s*breaker|shatter\s*strike)\b/i.test(itemName)) {
+        mods.hasItemDamageFeat = true;
+        mods.sources.push(`${itemName}: Collateral Gear Strike`);
       }
     }
 
@@ -260,6 +280,82 @@ export function getActorGeneralHp(actor) {
   return { value, max, offset };
 }
 
+export function getEquippedArmorItem(actor) {
+  const items = getItemsArray(actor);
+  return items.find(i =>
+    i.system?.equipped === true &&
+    (i.type === "armor" || (i.type === "equipment" && String(i.system?.subType || i.system?.equipmentSubtype || "").toLowerCase() === "armor"))
+  ) || null;
+}
+
+export function getEquippedItemsInRegion(actor, regionId) {
+  const mappedSlots = REGION_TO_EQUIP_SLOTS[regionId] || [];
+  if (!mappedSlots.length) return [];
+  const slotSet = new Set(mappedSlots);
+  const out = [];
+  let ringIdx = 0;
+  let weaponIdx = 0;
+  for (const item of getItemsArray(actor)) {
+    if (item.system?.equipped !== true) continue;
+    if (!["weapon", "equipment", "armor", "shield"].includes(item.type)) continue;
+    const subType = String(item.system?.subType || item.system?.equipmentSubtype || "").toLowerCase();
+    const slotRaw = String(item.system?.slot || "").toLowerCase();
+    if (subType === "armor" || item.type === "armor") continue; // Armor handled separately by Style B/C!
+
+    let resolvedSlot = slotRaw;
+    if (item.type === "weapon") {
+      resolvedSlot = weaponIdx === 0 ? "mainHand" : "offHand";
+      weaponIdx++;
+    } else if (subType === "shield" || item.type === "shield") {
+      resolvedSlot = "offHand";
+    } else if (slotRaw === "ring") {
+      resolvedSlot = ringIdx === 0 ? "ring1" : "ring2";
+      ringIdx++;
+    }
+    if (slotSet.has(resolvedSlot)) out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Resolves which Armor Trauma Mode is active for `actor`:
+ * - Global GM setting `armorDamageMode` ("off" | "sectional_hp" | "hardness_dr"), optionally gated by `armorModeRequireFeat`.
+ * - OR even if global mode is "off", an actor with a feat/item granting `vitalAnatomyArmorHardnessPct > 0` unlocks "hardness_dr"!
+ */
+export function getEffectiveArmorModeForActor(actor, mods, gmCfg) {
+  const cfg = gmCfg || getAnatomyGmConfig();
+  const baseMode = String(cfg.armorDamageMode || "off");
+  const hasFeatUnlock = Boolean(mods?.hasArmorAnatomyFeat || (mods?.armorHardnessLimbDrPctBonus || 0) > 0);
+  if (baseMode !== "off") {
+    if (cfg.armorModeRequireFeat === true && !hasFeatUnlock) return "off";
+    return baseMode;
+  }
+  if ((mods?.armorHardnessLimbDrPctBonus || 0) > 0) return "hardness_dr";
+  return "off";
+}
+
+/**
+ * Repairs all (or one) localized armor section(s) on the actor's currently equipped armor (Style B).
+ */
+export async function repairArmorSections(actor, regionId = null, { postChat = true } = {}) {
+  const armor = getEquippedArmorItem(actor);
+  if (!armor) return null;
+  const curSections = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.armorSections || {});
+  if (regionId) {
+    delete curSections[regionId];
+  } else {
+    for (const k of Object.keys(curSections)) delete curSections[k];
+  }
+  await actor.setFlag(MODULE_ID, "armorSections", curSections);
+  if (postChat && typeof ChatMessage !== "undefined") {
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `<div class="pf1 chat-card va-chat-card" style="padding:7px 9px; border-left:4px solid #3498db;"><strong>🔧 ${actor.name} — Armor Repaired (${armor.name})</strong><div style="font-size:0.84em; margin-top:2px;">Restored ${regionId ? `the <strong>${regionId}</strong> section` : "all localized armor sections"} to full structural integrity.</div></div>`
+    });
+  }
+  return computeActorAnatomyState(actor);
+}
+
 /**
  * Computes the complete live anatomical state of an actor (pure read/compute — safe to call on render).
  * Includes:
@@ -268,11 +364,13 @@ export function getActorGeneralHp(actor) {
  * - `negFloor`: anchored negative trauma floor (`-(baseMax * mult + dyingBonuses + regionNegFloorBonus)`)
  * - `severity`: smooth 0..1 continuous ramp from 100% -> 25% of `effectiveMax`!
  * - `state`: "healthy" | "injured" | "crippled" | "debilitated"
- * - `penalties`: exact scaled D200/1x stat modifiers for this region right now!
+ * - `traumaSave`: actor's CON + death-save + anatomy bonus & per-region Save DC!
+ * - `armorSection`: optional Style B localized armor HP/hardness/broken state!
  */
 export function computeActorAnatomyState(actor, gmCfg = null) {
   const cfg = gmCfg || getAnatomyGmConfig();
   const scale = getScaleForActor(actor);
+  const isD200 = scale === 10;
   const immune = isActorImmuneToAnatomy(actor, cfg);
   const presetId = detectAnatomyPresetForActor(actor, cfg);
   const mods = evaluateActorAnatomyModifiers(actor);
@@ -289,6 +387,22 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
   const negMult = Math.max(0.1, Number(cfg.negativeFloorMultiplier ?? 1.0));
   const startRatio = Math.max(0.1, Math.min(1.0, Number(cfg.gradualDebuffStartPct ?? 100) / 100));
   const peakRatio = Math.max(0.01, Math.min(startRatio - 0.05, Number(cfg.gradualDebuffPeakPct ?? 25) / 100));
+
+  const conMod = Number(actor?.system?.abilities?.con?.mod ?? 0);
+  const traumaBaseDc = Math.round(Number(cfg.traumaSaveBaseDc1x ?? 10) * scale);
+  const traumaSaveTotalBonus = conMod + mods.deathSaveBonus + mods.traumaSaveBonus;
+  const traumaFailDamageFormula = isD200
+    ? (String(cfg.traumaSaveFailDamageD200 || "1d20").trim() || "1d20")
+    : (String(cfg.traumaSaveFailDamage1x || "1d2").trim() || "1d2");
+
+  // Optional Armor Trauma Mode (Style B: Sectional Armor HP, Style C: Hardness Limb DR)
+  const effectiveArmorMode = getEffectiveArmorModeForActor(actor, mods, cfg);
+  const equippedArmor = getEquippedArmorItem(actor);
+  const armorMaxHpRaw = Number(equippedArmor?.system?.hp?.max ?? equippedArmor?.system?.hp?.value ?? 0);
+  const armorHardnessRaw = Number(equippedArmor?.system?.hardness ?? 0);
+  const armorAcBonus = Number(equippedArmor?.system?.armor?.value ?? 0) + Number(equippedArmor?.system?.armor?.enh ?? 0);
+  const savedArmorSections = savedFlag.armorSections || {};
+  let brokenArmorSectionCount = 0;
 
   const regions = [];
   const totalPenalties = {};
@@ -310,7 +424,7 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
     const negFloor = -negFloorDepth;
 
     const saved = savedRegions[rId];
-    // If region hasn't been damaged yet, it tracks 100% of current effectiveMax
+    // If region hasn't been specifically damaged yet (`hp == null`), it tracks 100% of current effectiveMax
     const rawHp = (saved && typeof saved.hp === "number" && Number.isFinite(saved.hp))
       ? Math.min(effectiveMax, Math.round(saved.hp))
       : effectiveMax;
@@ -367,6 +481,28 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
     }
 
     const calledShotPenalty = Math.min(0, (Number(def.calledShotPenalty1x || -3) * scale) + mods.calledShotAttackBonus);
+    const traumaSaveDc = traumaBaseDc + Math.abs(Math.min(0, hp));
+
+    // Optional Style B localized armor section for this region
+    let armorSection = null;
+    if (effectiveArmorMode === "sectional_hp" && equippedArmor && armorMaxHpRaw > 0) {
+      const secMax = Math.max(1, Math.floor(armorMaxHpRaw * effPct));
+      const secSaved = savedArmorSections[rId];
+      const secHp = (secSaved && secSaved.armorId === equippedArmor.id && typeof secSaved.hp === "number" && Number.isFinite(secSaved.hp))
+        ? Math.max(0, Math.min(secMax, Math.round(secSaved.hp)))
+        : secMax;
+      const broken = secHp <= 0;
+      if (broken) brokenArmorSectionCount++;
+      armorSection = {
+        armorId: equippedArmor.id,
+        armorName: equippedArmor.name,
+        hp: secHp,
+        max: secMax,
+        hardness: armorHardnessRaw,
+        acBonus: armorAcBonus,
+        broken
+      };
+    }
 
     regions.push({
       id: rId,
@@ -386,18 +522,43 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
       stabilized: Boolean(saved?.stabilized) && hp < 0 && hp > negFloor,
       autoPassedRound: saved?.autoPassedRound ?? null,
       needsTraumaSave: hp < 0 && hp > negFloor && !saved?.stabilized,
+      traumaSaveDc,
       calledShotPenalty,
-      activePenalties
+      activePenalties,
+      armorSection
     });
   }
+
+  const effectiveHardnessDrPct = effectiveArmorMode === "hardness_dr"
+    ? Math.max(0, (cfg.armorDamageMode === "hardness_dr" ? Number(cfg.armorHardnessLimbDrPct ?? 100) : 0) + Number(mods.armorHardnessLimbDrPctBonus || 0))
+    : 0;
 
   return {
     immune,
     scale,
-    isD200: scale === 10,
+    isD200,
     presetId,
     genHp,
     mods,
+    traumaSave: {
+      conMod,
+      deathSaveBonus: mods.deathSaveBonus,
+      traumaSaveBonus: mods.traumaSaveBonus,
+      totalBonus: traumaSaveTotalBonus,
+      baseDc: traumaBaseDc,
+      failDamageFormula: traumaFailDamageFormula
+    },
+    armorSummary: {
+      mode: effectiveArmorMode,
+      itemId: equippedArmor?.id || null,
+      itemName: equippedArmor?.name || null,
+      hardness: armorHardnessRaw,
+      maxHp: armorMaxHpRaw,
+      acBonus: armorAcBonus,
+      brokenCount: brokenArmorSectionCount,
+      hardnessDrPct: effectiveHardnessDrPct,
+      hardnessDrFlat: effectiveArmorMode === "hardness_dr" && equippedArmor ? Math.round(armorHardnessRaw * effectiveHardnessDrPct / 100) : 0
+    },
     regions,
     regionMap: Object.fromEntries(regions.map(r => [r.id, r])),
     totalPenalties
@@ -592,44 +753,214 @@ export async function adjustActorGeneralHp(actor, deltaHp) {
 }
 
 /**
- * Applies a Targeted Strike (Called Shot) to `regionId`:
- * - Subtracts damage from BOTH General HP (proportionally updating all other regions' effectiveMax)
- *   AND the targeted region's `hp` (without double-dipping!).
+ * Directly sets an Actor's current General HP (never changes stat-determined Max HP!)
+ * and syncs region proportional caps cleanly without treating it as targeted limb healing/damage.
  */
-export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { sourceLabel = "Targeted Strike", postChat = true } = {}) {
-  const dmg = Math.max(0, Math.round(Number(damageAmount || 0)));
-  if (!actor || dmg <= 0) return null;
+export async function setActorGeneralHpDirect(actor, exactHp) {
+  if (!actor || !Number.isFinite(Number(exactHp))) return null;
+  const gen = getActorGeneralHp(actor);
+  const nextVal = Math.min(gen.max, Math.round(Number(exactHp)));
+  const nextOffset = nextVal - gen.max;
+  actor._vitalAnatomyInternalHpUpdate = true;
+  try {
+    await actor.update({ "system.attributes.hp.offset": nextOffset });
+  } finally {
+    setTimeout(() => { delete actor._vitalAnatomyInternalHpUpdate; }, 50);
+  }
+  const state = computeActorAnatomyState(actor);
+  const nextMap = {};
+  for (const r of state.regions) {
+    const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
+    if (savedRaw === null || savedRaw === undefined) {
+      nextMap[r.id] = { hp: null, stabilized: false, autoPassedRound: r.autoPassedRound };
+    } else {
+      const clamped = Math.max(r.negFloor, Math.min(r.effectiveMax, Math.round(savedRaw)));
+      nextMap[r.id] = {
+        hp: clamped >= r.baseMax ? null : clamped,
+        stabilized: clamped >= 0 ? false : r.stabilized,
+        autoPassedRound: r.autoPassedRound
+      };
+    }
+  }
+  return await saveActorAnatomyRegions(actor, nextMap);
+}
 
+/**
+ * Directly sets a specific Body Region's current HP value (strictly clamped between `negFloor` and `effectiveMax`)
+ * without altering General HP or Max HP!
+ */
+export async function setLimbHpDirect(actor, regionId, exactHp) {
+  if (!actor || !Number.isFinite(Number(exactHp))) return null;
   const beforeState = computeActorAnatomyState(actor);
+  const reg = beforeState.regionMap[regionId];
+  if (!reg) return null;
+
+  const clamped = Math.max(reg.negFloor, Math.min(reg.effectiveMax, Math.round(Number(exactHp))));
+  const nextMap = {};
+  for (const r of beforeState.regions) {
+    const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
+    if (r.id === regionId) {
+      // Only clear to `null` (fully restored) if set all the way to full-health `baseMax`!
+      nextMap[r.id] = {
+        hp: clamped >= r.baseMax ? null : clamped,
+        stabilized: clamped >= 0 ? false : r.stabilized,
+        autoPassedRound: r.autoPassedRound
+      };
+    } else {
+      const preserved = (savedRaw === null || savedRaw === undefined) ? null : Math.max(r.negFloor, Math.min(r.effectiveMax, Math.round(savedRaw)));
+      nextMap[r.id] = {
+        hp: preserved !== null && preserved >= r.baseMax ? null : preserved,
+        stabilized: r.stabilized,
+        autoPassedRound: r.autoPassedRound
+      };
+    }
+  }
+  return await saveActorAnatomyRegions(actor, nextMap);
+}
+
+/**
+ * Applies a Targeted Strike (Called Shot) to `regionId`:
+ * - Optional Style B (`sectional_hp`): armor hardness applies first, armor section HP absorbs damage, 0 HP breaks that armor section!
+ * - Optional Style C (`hardness_dr` or feat unlock): ignores armor HP (unless sundered) and reduces limb trauma by % of armor hardness!
+ * - Optional Style A (`itemDamageEnabled`): chance-based collateral damage to worn magic/slotted items in that struck region!
+ * - Subtracts resulting damage from BOTH General HP & targeted region HP (without double-dipping!).
+ */
+export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { sourceLabel = "Targeted Strike", postChat = true, attacker = null, rollFn = null } = {}) {
+  const rawDmg = Math.max(0, Math.round(Number(damageAmount || 0)));
+  if (!actor || rawDmg <= 0) return null;
+
+  const gmCfg = getAnatomyGmConfig();
+  const beforeState = computeActorAnatomyState(actor, gmCfg);
   if (beforeState.immune) {
-    await adjustActorGeneralHp(actor, -dmg);
-    return { immune: true, dmg };
+    await adjustActorGeneralHp(actor, -rawDmg);
+    return { immune: true, dmg: rawDmg };
   }
 
   const targetRegion = beforeState.regionMap[regionId];
   if (!targetRegion) return null;
 
+  let generalDmg = rawDmg;
+  let limbDmg = rawDmg;
+  const extraChatNotes = [];
+  let armorResult = null;
+  let itemResult = null;
+
+  // ── Optional Style B: Localized Sectional Armor HP & Hardness ──
+  const armorMode = beforeState.armorSummary?.mode || "off";
+  const equippedArmor = getEquippedArmorItem(actor);
+  if (armorMode === "sectional_hp" && equippedArmor && targetRegion.armorSection) {
+    const sec = targetRegion.armorSection;
+    if (!sec.broken) {
+      const hardness = Math.max(0, sec.hardness);
+      const afterHard = Math.max(0, rawDmg - hardness);
+      const absorbPct = Math.max(0, Math.min(100, Number(gmCfg.armorSectionAbsorbPct ?? 100))) / 100;
+      const desiredArmorDmg = Math.round(afterHard * absorbPct);
+      const armorDmgTaken = Math.min(sec.hp, desiredArmorDmg);
+      const nextSecHp = Math.max(0, sec.hp - armorDmgTaken);
+      const bleedThrough = Math.max(0, afterHard - armorDmgTaken);
+
+      const nextSections = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.armorSections || {});
+      nextSections[regionId] = { armorId: equippedArmor.id, hp: nextSecHp };
+      await actor.setFlag(MODULE_ID, "armorSections", nextSections);
+
+      generalDmg = bleedThrough;
+      limbDmg = bleedThrough;
+      armorResult = {
+        mode: "sectional_hp",
+        armorName: sec.armorName,
+        hardnessAbsorbed: Math.min(rawDmg, hardness),
+        armorDmgTaken,
+        nextSecHp,
+        secMax: sec.max,
+        brokenNow: nextSecHp <= 0,
+        acBonusLost: nextSecHp <= 0 ? sec.acBonus : 0
+      };
+      extraChatNotes.push(
+        `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;">🛡️ <strong>${sec.armorName} (${targetRegion.shortLabel}):</strong> Hardness blocked ${armorResult.hardnessAbsorbed}, armor section absorbed ${armorDmgTaken} (${nextSecHp}/${sec.max} HP)${armorResult.brokenNow ? ` — <strong style="color:#ff6b6b;">💔 SECTION BROKEN (-${sec.acBonus} AC to ${targetRegion.label})!</strong>` : ""}.</div>`
+      );
+    } else {
+      extraChatNotes.push(
+        `<div style="font-size:0.82em; margin-top:3px; color:#ff9d9d;">💔 <strong>${sec.armorName} (${targetRegion.shortLabel}) is BROKEN:</strong> No armor protection on this region (-${sec.acBonus} AC)!</div>`
+      );
+    }
+  } else if (armorMode === "hardness_dr" && equippedArmor && beforeState.armorSummary.hardnessDrFlat > 0) {
+    // ── Optional Style C: Armor Hardness Limb DR (Armor HP ignored unless sundered!) ──
+    const dr = beforeState.armorSummary.hardnessDrFlat;
+    const blocked = Math.min(limbDmg, dr);
+    limbDmg = Math.max(0, limbDmg - dr);
+    if (gmCfg.armorHardnessReducesGeneralHp === true) {
+      generalDmg = Math.max(0, generalDmg - dr);
+    }
+    armorResult = {
+      mode: "hardness_dr",
+      armorName: equippedArmor.name,
+      hardnessDrBlocked: blocked,
+      hardnessDrPct: beforeState.armorSummary.hardnessDrPct
+    };
+    extraChatNotes.push(
+      `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;">🛡️ <strong>${equippedArmor.name} Hardness DR (${armorResult.hardnessDrPct}%):</strong> Reduced ${targetRegion.label} trauma by <strong>${blocked}</strong> (Armor HP intact).</div>`
+    );
+  }
+
+  // ── Optional Style A: Chance-Based Collateral Damage to Worn Magic / Slotted Item ──
+  const attackerMods = attacker ? evaluateActorAnatomyModifiers(attacker) : null;
+  const itemDmgAllowed = gmCfg.itemDamageEnabled === true &&
+    (gmCfg.itemDamageRequireFeat !== true || Boolean(attackerMods?.hasItemDamageFeat));
+  const eligibleThreshold = gmCfg.itemDamageOnlyBelowHalf !== true || (targetRegion.hp - limbDmg) <= Math.floor(targetRegion.effectiveMax * 0.5);
+  if (itemDmgAllowed && eligibleThreshold && rawDmg > 0) {
+    const slotItems = getEquippedItemsInRegion(actor, regionId);
+    if (slotItems.length > 0) {
+      const baseChance = Math.max(0, Math.min(100, Number(gmCfg.itemDamageChancePct ?? 25)));
+      const effectiveChance = Math.max(0, baseChance - Number(beforeState.mods.itemWardPct || 0));
+      let roll100 = 0;
+      if (typeof rollFn === "function") {
+        roll100 = Number(await rollFn("1d100"));
+      } else {
+        roll100 = Math.floor(Math.random() * 100) + 1;
+      }
+      if (effectiveChance > 0 && roll100 <= effectiveChance) {
+        const chosenItem = slotItems[0];
+        const iHard = Number(chosenItem.system?.hardness ?? 0);
+        const iMax = Number(chosenItem.system?.hp?.max ?? chosenItem.system?.hp?.value ?? 10);
+        const iCur = Number(chosenItem.system?.hp?.value ?? iMax);
+        const pctHit = Math.max(1, Math.min(100, Number(gmCfg.itemDamagePctOfHit ?? 50))) / 100;
+        const iDmg = Math.max(0, Math.round(rawDmg * pctHit) - iHard);
+        const nextItemHp = Math.max(0, iCur - iDmg);
+        if (iDmg > 0 && typeof chosenItem.update === "function") {
+          try { await chosenItem.update({ "system.hp.value": nextItemHp }); } catch (e) {}
+        }
+        itemResult = { itemId: chosenItem.id, itemName: chosenItem.name, roll100, effectiveChance, iHard, iDmg, nextItemHp, iMax };
+        extraChatNotes.push(
+          `<div style="font-size:0.82em; margin-top:3px; color:#f7b801;">✨ <strong>Collateral Item Hit (${chosenItem.name}):</strong> Rolled ${roll100} ≤ ${effectiveChance}% · ${iDmg > 0 ? `Took <strong>${iDmg}</strong> dmg (Hardness ${iHard}) → ${nextItemHp}/${iMax} HP${nextItemHp <= Math.floor(iMax / 2) ? " (BROKEN!)" : ""}` : `Hardness ${iHard} absorbed all collateral damage!`}.</div>`
+        );
+      }
+    }
+  }
+
   // 1. Reduce General HP first (lowering effectiveMax for all intact regions proportionally)
-  await adjustActorGeneralHp(actor, -dmg);
+  if (generalDmg > 0) {
+    await adjustActorGeneralHp(actor, -generalDmg);
+  }
   const afterGen = getActorGeneralHp(actor);
 
-  // 2. Build next regions map: targeted limb takes direct damage (clamped to new effectiveMax & negFloor),
-  //    all other intact regions stay `hp: null` so they track 100% of proportional effectiveMax cleanly!
+  // 2. Build next regions map: targeted limb takes direct damage (strictly numeric unless full baseMax!),
+  //    untouched intact regions stay `hp: null` while previously damaged regions preserve numeric HP!
   const nextMap = {};
   for (const r of beforeState.regions) {
     const newEffMax = Math.max(1, Math.min(r.baseMax, Math.floor(Math.max(0, afterGen.value) * r.pct) + beforeState.mods.regionMaxFlat));
+    const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
     if (r.id === regionId) {
-      const nextHp = Math.max(r.negFloor, Math.min(newEffMax, r.hp - dmg));
+      const nextHp = Math.max(r.negFloor, Math.min(newEffMax, r.hp - limbDmg));
       nextMap[r.id] = {
-        hp: nextHp >= newEffMax ? null : nextHp,
-        stabilized: false,
-        autoPassedRound: null
+        hp: nextHp >= r.baseMax ? null : nextHp,
+        stabilized: limbDmg > 0 ? false : r.stabilized,
+        autoPassedRound: limbDmg > 0 ? null : r.autoPassedRound
       };
     } else {
-      const wasIntact = r.hp >= r.effectiveMax;
+      const wasUntouched = savedRaw === null || savedRaw === undefined;
       const clampedOther = Math.max(r.negFloor, Math.min(newEffMax, r.hp));
       nextMap[r.id] = {
-        hp: (wasIntact || clampedOther >= newEffMax) ? null : clampedOther,
+        hp: (wasUntouched || clampedOther >= r.baseMax) ? null : clampedOther,
         stabilized: r.stabilized,
         autoPassedRound: r.autoPassedRound
       };
@@ -643,8 +974,16 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
     const stateColor = updatedReg.state === "debilitated" ? "#c0392b"
       : updatedReg.state === "crippled" ? "#e67e22"
       : updatedReg.state === "injured" ? "#f1c40f" : "#2ecc71";
-    const traumaBtn = updatedReg.needsTraumaSave
-      ? `<button type="button" class="va-chat-trauma-btn" data-actor-uuid="${actor.uuid}" data-region-id="${regionId}" style="margin-top:5px; width:100%; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700;">🎲 Roll Trauma Save (${updatedReg.label})</button>`
+    const ts = finalState.traumaSave;
+    const bonusSign = ts.totalBonus >= 0 ? "+" : "";
+    const traumaSaveBanner = updatedReg.needsTraumaSave
+      ? `
+        <div style="margin-top:5px; padding:5px 7px; border-radius:4px; background:rgba(192,57,43,0.16); border:1px solid rgba(231,76,60,0.6); font-size:0.83em;">
+          <strong style="color:#ff8a8a;">🎲 Trauma Save Required: DC ${updatedReg.traumaSaveDc}</strong>
+          <div style="margin-top:2px;">Save Bonus: <strong>${bonusSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Anatomy +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${ts.failDamageFormula}</strong> limb trauma dmg</div>
+          <button type="button" class="va-chat-trauma-btn" data-actor-uuid="${actor.uuid}" data-region-id="${regionId}" style="margin-top:5px; width:100%; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700;">🎲 Roll Trauma Save (${updatedReg.label} · DC ${updatedReg.traumaSaveDc})</button>
+        </div>
+      `
       : "";
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
@@ -652,24 +991,26 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
         <div class="pf1 chat-card va-chat-card" style="padding:8px 10px; border-left:4px solid ${stateColor};">
           <strong>🩸 ${actor.name} — ${updatedReg.label} Struck (${sourceLabel})</strong>
           <div style="font-size:0.86em; margin-top:3px;">
-            Took <strong>${dmg}</strong> damage to General HP (${afterGen.value}/${afterGen.max}) &amp; <strong>${updatedReg.label}</strong> (${updatedReg.hp} / ${updatedReg.effectiveMax} HP · Floor ${updatedReg.negFloor}).
+            Took <strong>${generalDmg}</strong> General HP (${afterGen.value}/${afterGen.max}) &amp; <strong>${limbDmg}</strong> <strong>${updatedReg.label}</strong> (${updatedReg.hp} / ${updatedReg.effectiveMax} HP · Base ${updatedReg.baseMax} · Floor ${updatedReg.negFloor}).
           </div>
-          <div style="font-size:0.84em; margin-top:2px; color:${stateColor}; font-weight:700;">
+          ${extraChatNotes.join("")}
+          <div style="font-size:0.84em; margin-top:3px; color:${stateColor}; font-weight:700;">
             Condition: ${updatedReg.statusLabel}${updatedReg.state === "injured" ? ` (${Math.round(updatedReg.severity * 100)}% Minor Ramp)` : ""}
           </div>
-          ${traumaBtn}
+          ${traumaSaveBanner}
         </div>
       `
     });
   }
 
-  return { state: finalState, region: updatedReg, dmg };
+  return { state: finalState, region: updatedReg, dmg: limbDmg, generalDmg, armorResult, itemResult };
 }
 
 /**
  * Applies Targeted Healing to a specific region:
- * - Restores full `amount` to that limb (capped at `effectiveMax`).
- * - Any OVERFLOW past `effectiveMax` rolls cleanly into General HP (which also lifts `effectiveMax`!).
+ * - Restores full `amount` to that limb (STRICTLY capped at current `effectiveMax`!).
+ * - Any OVERFLOW past current `effectiveMax` rolls cleanly into General HP.
+ * - Never stores out-of-bounds HP or silently resets to full `baseMax` when `effectiveMax < baseMax`!
  * - Auto-passes the limb's trauma save for the current combat round (if GM rule enabled)!
  */
 export async function applyTargetedLimbHealing(actor, regionId, healAmount, { sourceLabel = "Targeted Healing", postChat = true } = {}) {
@@ -698,18 +1039,20 @@ export async function applyTargetedLimbHealing(actor, regionId, healAmount, { so
   const nextMap = {};
   for (const r of beforeState.regions) {
     const newEffMax = Math.max(1, Math.min(r.baseMax, Math.floor(Math.max(0, afterGen.value) * r.pct) + beforeState.mods.regionMaxFlat));
+    const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
     if (r.id === regionId) {
+      // Limb receives ONLY `appliedToLimb` (strictly capped at its pre-overflow effectiveMax, NEVER storing overheal!)
       const nextHp = Math.min(newEffMax, r.hp + appliedToLimb);
-      const reachedCap = (r.hp + appliedToLimb) >= targetReg.effectiveMax || nextHp >= newEffMax;
       nextMap[r.id] = {
-        hp: reachedCap ? null : nextHp,
-        stabilized: (reachedCap || nextHp >= 0) ? false : (gmCfg.autoPassTraumaOnHealOrStabilize !== false ? true : r.stabilized),
+        hp: nextHp >= r.baseMax ? null : nextHp,
+        stabilized: nextHp >= 0 ? false : (gmCfg.autoPassTraumaOnHealOrStabilize !== false ? true : r.stabilized),
         autoPassedRound: gmCfg.autoPassTraumaOnHealOrStabilize !== false ? currentRound : r.autoPassedRound
       };
     } else {
-      const wasIntact = r.hp >= r.effectiveMax;
+      const wasUntouched = savedRaw === null || savedRaw === undefined;
+      const clamped = Math.min(newEffMax, r.hp);
       nextMap[r.id] = {
-        hp: wasIntact ? null : Math.min(newEffMax, r.hp),
+        hp: (wasUntouched || clamped >= r.baseMax) ? null : clamped,
         stabilized: r.stabilized,
         autoPassedRound: r.autoPassedRound
       };
@@ -726,7 +1069,7 @@ export async function applyTargetedLimbHealing(actor, regionId, healAmount, { so
         <div class="pf1 chat-card va-chat-card" style="padding:8px 10px; border-left:4px solid #2ecc71;">
           <strong>💚 ${actor.name} — ${updatedReg.label} Healed (${sourceLabel})</strong>
           <div style="font-size:0.86em; margin-top:3px;">
-            Restored <strong>+${appliedToLimb} HP</strong> to <strong>${updatedReg.label}</strong> (${updatedReg.hp}/${updatedReg.effectiveMax} HP)${overflow > 0 ? ` · Overflow <strong>+${overflow} HP</strong> applied to General HP (${afterGen.value}/${afterGen.max})` : ""}.
+            Restored <strong>+${appliedToLimb} HP</strong> to <strong>${updatedReg.label}</strong> (${updatedReg.hp}/${updatedReg.effectiveMax} HP · Base ${updatedReg.baseMax})${overflow > 0 ? ` · Overflow <strong>+${overflow} HP</strong> applied to General HP (${afterGen.value}/${afterGen.max})` : ""}.
             ${gmCfg.autoPassTraumaOnHealOrStabilize !== false && targetReg.hp < 0 ? `<div style="color:#2ecc71; margin-top:2px;">✔️ Trauma save auto-passed / stabilized by healing!</div>` : ""}
           </div>
         </div>
@@ -758,11 +1101,13 @@ export async function applyFastHealingOrRestToAnatomy(actor, amount, { mode = "F
 
   for (const r of beforeState.regions) {
     const newEffMax = Math.max(1, Math.min(r.baseMax, Math.floor(Math.max(0, afterGen.value) * r.pct) + beforeState.mods.regionMaxFlat));
-    const wasDamaged = r.hp < r.effectiveMax;
+    const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
+    const wasUntouched = savedRaw === null || savedRaw === undefined;
+    const wasDamaged = !wasUntouched && r.hp < r.baseMax;
     const nextHp = wasDamaged ? Math.min(newEffMax, r.hp + amt) : newEffMax;
     if (wasDamaged) mendedLabels.push(`${r.shortLabel} (${r.hp} → ${nextHp})`);
     nextMap[r.id] = {
-      hp: (!wasDamaged || nextHp >= newEffMax) ? null : nextHp,
+      hp: (wasUntouched || nextHp >= r.baseMax) ? null : nextHp,
       stabilized: (!wasDamaged || nextHp >= 0) ? false : (gmCfg.autoPassTraumaOnHealOrStabilize !== false ? true : r.stabilized),
       autoPassedRound: (wasDamaged && gmCfg.autoPassTraumaOnHealOrStabilize !== false) ? currentRound : r.autoPassedRound
     };
@@ -798,7 +1143,7 @@ export async function stabilizeLimb(actor, regionId, { sourceLabel = "Stabilized
   const nextMap = {};
   for (const r of beforeState.regions) {
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
-    const preservedHp = (savedRaw === null || savedRaw === undefined || r.hp >= r.effectiveMax) ? null : r.hp;
+    const preservedHp = (savedRaw === null || savedRaw === undefined || r.hp >= r.baseMax) ? null : r.hp;
     nextMap[r.id] = {
       hp: preservedHp,
       stabilized: r.id === regionId ? true : r.stabilized,
@@ -879,7 +1224,7 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
   const nextMap = {};
   for (const r of state.regions) {
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
-    const preservedHp = (savedRaw === null || savedRaw === undefined || r.hp >= r.effectiveMax) ? null : r.hp;
+    const preservedHp = (savedRaw === null || savedRaw === undefined || r.hp >= r.baseMax) ? null : r.hp;
     nextMap[r.id] = {
       hp: r.id === regionId ? nextHp : preservedHp,
       stabilized: r.id === regionId ? (becameStabilized || r.stabilized) : r.stabilized,
@@ -931,12 +1276,12 @@ export async function handleExternalActorHpUpdate(actor, changes) {
   for (const r of state.regions) {
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
     if (savedRaw === null || savedRaw === undefined) {
-      // Intact limb: stays null so it always tracks 100% of proportional effectiveMax cleanly!
+      // Untouched limb: stays null so it always tracks 100% of proportional effectiveMax cleanly!
       nextMap[r.id] = { hp: null, stabilized: false, autoPassedRound: r.autoPassedRound };
       continue;
     }
     const clampedHp = Math.max(r.negFloor, Math.min(r.effectiveMax, savedRaw));
-    const nextStored = clampedHp >= r.effectiveMax ? null : clampedHp;
+    const nextStored = clampedHp >= r.baseMax ? null : clampedHp;
     if (savedRaw !== nextStored) changed = true;
     nextMap[r.id] = {
       hp: nextStored,

@@ -67,7 +67,73 @@ export const VITAL_ANATOMY_CHANGE_TARGETS = {
     label: "Vital Anatomy: Extra Called Shots / Round",
     category: "vitalAnatomy",
     statKey: "extraCalledShotsPerRound"
+  },
+  vitalAnatomyArmorHardnessPct: {
+    label: "Vital Anatomy: Armor Hardness Limb DR (%)",
+    category: "vitalAnatomy",
+    statKey: "armorHardnessLimbDrPctBonus"
+  },
+  vitalAnatomyItemWardPct: {
+    label: "Vital Anatomy: Worn Item Collateral Ward (%)",
+    category: "vitalAnatomy",
+    statKey: "itemWardPct"
   }
+};
+
+/**
+ * 4 Selectable Visual Themes for the Paper-Doll Body Health Display!
+ */
+export const BODY_VISUAL_THEMES = {
+  basic: {
+    id: "basic",
+    label: "Basic (Tactical Silhouette)",
+    shortLabel: "Basic",
+    icon: "🧍",
+    description: "Clean modern tactical silhouette with high-contrast health color coding."
+  },
+  anatomical: {
+    id: "anatomical",
+    label: "Anatomical (Medical Plate)",
+    shortLabel: "Anatomical",
+    icon: "🩺",
+    description: "Clinical doctor's anatomical diagram showing skull, ribcage, musculature contours, and diagnostic grid."
+  },
+  cyberpunk: {
+    id: "cyberpunk",
+    label: "Sci-Fi / Cyberpunk (Holo-Biometric)",
+    shortLabel: "Cyberpunk",
+    icon: "🦾",
+    description: "Neon holographic wireframe chassis with cybernetic telemetry reticles and scanline HUD."
+  },
+  apothecary: {
+    id: "apothecary",
+    label: "Apothecary / Medieval (Vitruvian Woodcut)",
+    shortLabel: "Apothecary",
+    icon: "⚗️",
+    description: "Aged vellum parchment with Vitruvian proportion circle, ink woodcut shading, and humoral sigils."
+  }
+};
+
+/**
+ * Maps each anatomical region ID to the PF1e worn equipment/weapon slots physically located there
+ * (used for optional Magic Item Collateral Damage & Localized Armor coverage!).
+ */
+export const REGION_TO_EQUIP_SLOTS = {
+  head:       ["head", "headband", "eyes"],
+  extraHead1: ["head", "headband", "eyes"],
+  extraHead2: ["head", "headband", "eyes"],
+  torso:      ["chest", "body", "shoulders", "neck", "belt"],
+  leftArm:    ["wrists", "hands", "ring1", "offHand"],
+  rightArm:   ["wrists", "hands", "ring2", "mainHand"],
+  extraArm1:  ["wrists", "hands"],
+  extraArm2:  ["wrists", "hands"],
+  leftLeg:    ["feet"],
+  rightLeg:   ["feet"],
+  extraLeg1:  ["feet"],
+  extraLeg2:  ["feet"],
+  leftWing:   ["shoulders"],
+  rightWing:  ["shoulders"],
+  tail:       ["belt"]
 };
 
 /**
@@ -400,6 +466,20 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   traumaSaveStabilizesOnPass: false,
   autoPassTraumaOnHealOrStabilize: true,
   autoRollTraumaOnTurnStart: true,
+  // Visual silhouette theme ("basic" | "anatomical" | "cyberpunk" | "apothecary") + optional custom image URLs per region
+  visualTheme: "basic",
+  customRegionImages: {},
+  // Optional Worn Gear & Localized Armor Trauma Rules (ALL OFF BY DEFAULT — or feat-unlocked!)
+  itemDamageEnabled: false,            // Style A: chance-based collateral damage to worn magic/slotted item in struck region
+  itemDamageChancePct: 25,             // Base % chance per targeted strike to damage a worn item in that slot
+  itemDamagePctOfHit: 50,              // % of incoming hit damage dealt to the item (before item hardness)
+  itemDamageOnlyBelowHalf: false,      // Only roll item damage if struck region is <= 50% HP or crit
+  itemDamageRequireFeat: false,        // Optional gate: only trigger when attacker/defender has a feat enabling it
+  armorDamageMode: "off",              // "off" | "sectional_hp" (Style B) | "hardness_dr" (Style C)
+  armorSectionAbsorbPct: 100,          // Style B: % of post-hardness hit absorbed by that region's armor section HP before bleed-through
+  armorHardnessLimbDrPct: 100,         // Style C: % of equipped armor's hardness reducing incoming limb trauma (armor HP ignored unless sundered)
+  armorHardnessReducesGeneralHp: false,// Style C: whether that hardness DR also reduces General HP (false = limb protection only)
+  armorModeRequireFeat: false,         // Optional gate: require a feat/ability (or vitalAnatomyArmorHardnessPct change) to activate armor style
   // Creature type immunities
   immuneCreatureTypes: ["ooze", "swarm", "elemental", "incorporeal"],
   // Editable per-region overrides (merged cleanly onto DEFAULT_REGION_DEFS)
@@ -417,6 +497,9 @@ export function getAnatomyGmConfig() {
         : [...DEFAULT_ANATOMY_GM_CONFIG.immuneCreatureTypes],
       regionOverrides: (saved.regionOverrides && typeof saved.regionOverrides === "object")
         ? saved.regionOverrides
+        : {},
+      customRegionImages: (saved.customRegionImages && typeof saved.customRegionImages === "object")
+        ? saved.customRegionImages
         : {}
     };
   } catch (e) {

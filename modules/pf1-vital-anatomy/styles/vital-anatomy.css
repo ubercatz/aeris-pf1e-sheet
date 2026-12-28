@@ -655,3 +655,222 @@
   cursor: pointer;
   font-weight: 600;
 }
+
+/* ── v1.1.0 Additions: General HP Header Bar, Click-to-Edit Inline Inputs, Trauma Save Alerts, Themes & Armor Sections ── */
+
+.va-gen-hp-card {
+  background: #141925;
+  border: 1px solid #303b52;
+  border-radius: 6px;
+  padding: 5px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.va-gen-hp-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9em;
+}
+
+.va-gen-hp-label {
+  font-weight: 700;
+  color: #f2d594;
+}
+
+.va-gen-hp-nums {
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.va-gen-hp-max {
+  color: #8fa0be;
+  font-weight: 600;
+}
+
+.va-gen-hp-bar {
+  height: 5px;
+  border-radius: 3px;
+  background: #0a0d14;
+  overflow: hidden;
+}
+
+.va-gen-hp-bar > div {
+  height: 100%;
+  transition: width 0.15s ease;
+}
+
+.va-editable-val {
+  cursor: text;
+  padding: 0 3px;
+  border-radius: 3px;
+  border-bottom: 1px dashed rgba(242, 207, 132, 0.55);
+  transition: background 0.12s ease;
+}
+
+.va-editable-val:hover {
+  background: rgba(242, 207, 132, 0.2);
+}
+
+.va-inline-hp-input {
+  width: 48px !important;
+  height: 18px !important;
+  padding: 0 3px !important;
+  margin: 0 !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  background: #0a0e17 !important;
+  color: #fff !important;
+  border: 1px solid #f2cf84 !important;
+  border-radius: 3px !important;
+  text-align: center;
+}
+
+.va-region-chip-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.68em;
+  color: #8fa0be;
+  margin-top: 2px;
+  line-height: 1.1;
+}
+
+.va-chip-dc {
+  color: #ff8a8a;
+  font-weight: 800;
+}
+
+.va-chip-arm {
+  color: #8ecae6;
+  font-weight: 700;
+}
+
+.va-chip-arm.is-broken {
+  color: #ff6b6b;
+}
+
+.va-arm-mini-bar {
+  height: 2.5px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: rgba(142, 202, 230, 0.16);
+  overflow: hidden;
+}
+
+.va-arm-mini-bar > div {
+  height: 100%;
+  background: #64b5f6;
+}
+
+.va-trauma-alert-bar {
+  background: rgba(192, 57, 43, 0.22);
+  border: 1px solid #e74c3c;
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 0.8em;
+  color: #ffd5d5;
+}
+
+.va-alert-save-btn {
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #ff7675;
+  background: #7b241c;
+  color: #fff;
+  font-size: 0.9em;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.va-alert-save-btn:hover {
+  background: #a93226;
+}
+
+.va-ri-save-row {
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 0.78em;
+  background: rgba(52, 152, 219, 0.12);
+  border: 1px solid rgba(52, 152, 219, 0.35);
+  color: #cfe3f8;
+}
+
+.va-ri-save-row.is-urgent {
+  background: rgba(192, 57, 43, 0.24);
+  border-color: rgba(231, 76, 60, 0.7);
+  color: #ffd5d5;
+}
+
+.va-ri-armor-row {
+  margin-top: 4px;
+  padding: 3px 6px;
+  border-radius: 4px;
+  font-size: 0.78em;
+  background: rgba(100, 181, 246, 0.14);
+  border: 1px solid rgba(100, 181, 246, 0.4);
+  color: #cbe7ff;
+}
+
+.va-ri-armor-row.is-broken {
+  background: rgba(231, 76, 60, 0.2);
+  border-color: rgba(231, 76, 60, 0.65);
+  color: #ffb8b8;
+}
+
+.va-armor-mode-strip {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: rgba(100, 181, 246, 0.12);
+  border: 1px solid rgba(100, 181, 246, 0.35);
+  font-size: 0.78em;
+  color: #d0e8ff;
+}
+
+.va-armor-mode-strip.has-broken {
+  background: rgba(231, 76, 60, 0.16);
+  border-color: rgba(231, 76, 60, 0.55);
+}
+
+.va-mini-text-btn {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #243047;
+  border: 1px solid #4c628a;
+  color: #e6ecf7;
+  font-size: 0.9em;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.va-mini-text-btn:hover {
+  background: #324364;
+}
+
+.va-stage-theme-cyberpunk .va-silhouette-wrap {
+  filter: drop-shadow(0 0 4px rgba(0, 245, 212, 0.25));
+}
+
+.va-stage-theme-apothecary .va-silhouette-wrap {
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.45));
+}
+
+.va-custom-region-img {
+  width: 100%;
+  max-height: 54px;
+  object-fit: contain;
+  border-radius: 4px;
+  border: 1px solid #3c465c;
+  margin-top: 4px;
+  background: #0d1017;
+}

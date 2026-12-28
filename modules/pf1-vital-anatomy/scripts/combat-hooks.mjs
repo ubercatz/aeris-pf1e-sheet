@@ -168,7 +168,8 @@ export function injectCalledShotModifier(app, html) {
           ${regionOptions.map(r => {
             const p = computeCalledShotPenaltyForAttack(actor, targetActor, r.id, gmCfg);
             const hpNote = r.hp !== null ? ` · ${r.hp}/${r.effectiveMax} HP` : "";
-            return `<option value="${r.id}" ${r.id === chosenRegionId ? "selected" : ""}>${escHtml(r.label)} (${p.totalPen} Atk${hpNote})</option>`;
+            const armorNote = r.armorSection?.broken ? ` · 💔 Armor Broken (-${r.armorSection.acBonus} AC)` : (r.armorSection ? ` · 🛡️${r.armorSection.hp}/${r.armorSection.max}` : "");
+            return `<option value="${r.id}" ${r.id === chosenRegionId ? "selected" : ""}>${escHtml(r.label)} (${p.totalPen} Atk${hpNote}${armorNote})</option>`;
           }).join("")}
         </select>
         ${targetActor ? `<span style="font-size:0.76em; opacity:0.8; white-space:nowrap;">vs ${escHtml(targetActor.name)}</span>` : `<span style="font-size:0.74em; opacity:0.7;">(Target a token)</span>`}
@@ -351,8 +352,10 @@ export function handleRenderAnatomyChatMessage(message, html) {
     if (!targetActor.isOwner && !game.user?.isGM) {
       return ui.notifications?.warn("Only the GM or target's owner can apply damage to that creature.");
     }
+    const attackerActor = message?.speaker?.actor ? globalThis.game?.actors?.get(message.speaker.actor) : null;
     await applyTargetedLimbDamage(targetActor, cs.regionId, amt, {
-      sourceLabel: `Called Shot (${message.alias || "Attack"})`
+      sourceLabel: `Called Shot (${message.alias || "Attack"})`,
+      attacker: attackerActor
     });
   });
 

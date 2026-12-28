@@ -8,6 +8,7 @@ import {
   MODULE_ID,
   D200_MODULE_ID,
   ANATOMY_PRESETS,
+  BODY_VISUAL_THEMES,
   getAnatomyGmConfig
 } from "./anatomy-config.mjs";
 import {
@@ -17,8 +18,12 @@ import {
   applyFastHealingOrRestToAnatomy,
   stabilizeLimb,
   rollLimbTraumaSave,
+  setLimbHpDirect,
+  setActorGeneralHpDirect,
+  repairArmorSections,
   saveActorAnatomyRegions
 } from "./anatomy-engine.mjs";
+import { renderBodySilhouetteByTheme } from "./silhouette-themes.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -161,60 +166,22 @@ function buildSlotTileHtml(slotKey, slotLabel, item, canEdit) {
   `;
 }
 
-function buildHumanoidSvgHtml(state, selectedRegionId) {
-  const regColor = (id) => getRegionColor(state.regionMap[id]);
-  const regCls = (id) => {
-    const r = state.regionMap[id];
-    const parts = ["va-svg-part"];
-    if (!r) parts.push("is-absent");
-    if (selectedRegionId === id) parts.push("is-selected");
-    if (r?.needsTraumaSave) parts.push("is-bleeding");
-    return parts.join(" ");
-  };
-  const regTip = (id) => {
-    const r = state.regionMap[id];
-    if (!r) return "";
-    return `${r.label}: ${r.hp}/${r.effectiveMax} HP (Floor ${r.negFloor}) — ${r.statusLabel}`;
-  };
-
-  return `
-    <svg class="va-body-svg" viewBox="0 0 120 185" xmlns="http://www.w3.org/2000/svg">
-      <!-- Head -->
-      <g class="${regCls("head")}" data-region="head">
-        <title>${escHtml(regTip("head"))}</title>
-        <circle cx="60" cy="22" r="15" fill="${regColor("head")}" />
-      </g>
-      <!-- Torso -->
-      <g class="${regCls("torso")}" data-region="torso">
-        <title>${escHtml(regTip("torso"))}</title>
-        <rect x="40" y="41" width="40" height="58" rx="9" fill="${regColor("torso")}" />
-      </g>
-      <!-- Left Arm (Viewer Left = Character Right Arm, Viewer Right = Character Left Arm) -->
-      <g class="${regCls("rightArm")}" data-region="rightArm">
-        <title>${escHtml(regTip("rightArm"))}</title>
-        <rect x="17" y="43" width="18" height="54" rx="7" fill="${regColor("rightArm")}" />
-      </g>
-      <g class="${regCls("leftArm")}" data-region="leftArm">
-        <title>${escHtml(regTip("leftArm"))}</title>
-        <rect x="85" y="43" width="18" height="54" rx="7" fill="${regColor("leftArm")}" />
-      </g>
-      <!-- Legs -->
-      <g class="${regCls("rightLeg")}" data-region="rightLeg">
-        <title>${escHtml(regTip("rightLeg"))}</title>
-        <rect x="40" y="103" width="18" height="72" rx="7" fill="${regColor("rightLeg")}" />
-      </g>
-      <g class="${regCls("leftLeg")}" data-region="leftLeg">
-        <title>${escHtml(regTip("leftLeg"))}</title>
-        <rect x="62" y="103" width="18" height="72" rx="7" fill="${regColor("leftLeg")}" />
-      </g>
-    </svg>
-  `;
+function getActiveVisualTheme(gmCfg) {
+  try {
+    const clientPref = globalThis.game?.settings?.get(MODULE_ID, "paperDollTheme");
+    if (clientPref && clientPref !== "world" && BODY_VISUAL_THEMES[clientPref]) return clientPref;
+  } catch (e) {}
+  const worldPref = gmCfg?.visualTheme;
+  return (worldPref && BODY_VISUAL_THEMES[worldPref]) ? worldPref : "basic";
 }
 
-function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, selectedRegionId = null } = {}) {
+function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, selectedRegionId = null, gmCfg = null } = {}) {
+  const cfg = gmCfg || getAnatomyGmConfig();
   const canEdit = Boolean(actor.isOwner || game.user?.isGM);
   const isGM = Boolean(game.user?.isGM);
   const selectedReg = selectedRegionId ? state.regionMap[selectedRegionId] : null;
+  const activeTheme = getActiveVisualTheme(cfg);
+  const themeMeta = BODY_VISUAL_THEMES[activeTheme] || BODY_VISUAL_THEMES.basic;
 
   if (collapsed) {
     const injuredCount = state.regions.filter(r => r.state !== "healthy").length;
@@ -230,6 +197,12 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
   }
 
   const slot = (k, lbl) => buildSlotTileHtml(k, lbl, equipData.slots[k], canEdit);
+  const genPct = Math.max(0, Math.min(100, Math.round((state.genHp.value / Math.max(1, state.genHp.max)) * 100)));
+  const genColor = state.genHp.value <= 0 ? "#e74c3c" : genPct <= 35 ? "#e67e22" : genPct <= 70 ? "#f1c40f" : "#2ecc71";
+
+  const ts = state.traumaSave || { conMod: 0, deathSaveBonus: 0, traumaSaveBonus: 0, totalBonus: 0, baseDc: 100, failDamageFormula: "1d20" };
+  const tsSign = ts.totalBonus >= 0 ? "+" : "";
+  const bleedingRegions = state.regions.filter(r => r.needsTraumaSave);
 
   const regionChipsHtml = state.regions.map(r => {
     const col = getRegionColor(r);
@@ -237,15 +210,24 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
       ? Math.min(100, Math.round((Math.abs(r.hp) / Math.max(1, Math.abs(r.negFloor))) * 100))
       : Math.min(100, Math.round((r.hp / Math.max(1, r.effectiveMax)) * 100));
     const isSel = selectedRegionId === r.id;
+    const armSec = r.armorSection;
+    const armBarPct = armSec ? Math.min(100, Math.round((armSec.hp / Math.max(1, armSec.max)) * 100)) : 0;
     return `
-      <div class="va-region-chip ${isSel ? "is-selected" : ""} ${r.needsTraumaSave ? "is-bleeding" : ""}" data-region="${r.id}" title="${escHtml(r.label)}: ${r.hp}/${r.effectiveMax} HP (Base ${r.baseMax}, Floor ${r.negFloor}) — ${escHtml(r.statusLabel)}">
+      <div class="va-region-chip ${isSel ? "is-selected" : ""} ${r.needsTraumaSave ? "is-bleeding" : ""}" data-region="${r.id}" title="${escHtml(r.label)}: ${r.hp}/${r.effectiveMax} HP (Base ${r.baseMax}, -Max ${r.negFloor}) — ${escHtml(r.statusLabel)}${r.needsTraumaSave ? ` · Save DC ${r.traumaSaveDc}` : ""}">
         <div class="va-region-chip-top">
           <strong>${escHtml(r.shortLabel)}${r.needsTraumaSave ? " 🩸" : r.stabilized ? " 🩹" : ""}</strong>
-          <span style="color:${col}; font-weight:700;">${r.hp}/${r.effectiveMax}</span>
+          <span class="va-chip-hp-wrap" style="color:${col}; font-weight:700;">
+            ${canEdit ? `<span class="va-editable-val va-edit-limb-hp" data-region="${r.id}" title="Click to set ${escHtml(r.label)} HP directly (${r.negFloor} to ${r.effectiveMax})">${r.hp}</span>` : `<span>${r.hp}</span>`}<span class="va-hp-cap">/${r.effectiveMax}</span>
+          </span>
         </div>
         <div class="va-region-bar ${r.hp <= 0 ? "is-neg" : ""}">
           <div style="width:${barPct}%; background:${col};"></div>
         </div>
+        <div class="va-region-chip-sub">
+          <span>B:${r.baseMax} · ${r.negFloor}</span>
+          ${r.needsTraumaSave ? `<span class="va-chip-dc">DC ${r.traumaSaveDc}</span>` : armSec ? `<span class="va-chip-arm ${armSec.broken ? "is-broken" : ""}">${armSec.broken ? "💔0" : `🛡️${armSec.hp}`}</span>` : ""}
+        </div>
+        ${armSec ? `<div class="va-arm-mini-bar"><div style="width:${armBarPct}%;"></div></div>` : ""}
       </div>
     `;
   }).join("");
@@ -254,6 +236,27 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
     .map(([k, v]) => `<span class="va-debuff-pill">${k.toUpperCase()} ${v > 0 ? "+" : ""}${v}${k === "speedPct" ? "%" : ""}</span>`)
     .join("");
 
+  const armorBannerHtml = (() => {
+    const as = state.armorSummary;
+    if (!as || as.mode === "off" || !as.itemName) return "";
+    if (as.mode === "sectional_hp") {
+      return `
+        <div class="va-armor-mode-strip ${as.brokenCount > 0 ? "has-broken" : ""}">
+          <span>🛡️ <strong>${escHtml(as.itemName)}</strong> (Hard ${as.hardness}${as.brokenCount > 0 ? ` · <b style="color:#ff8a8a;">${as.brokenCount} Broken</b>` : ""})</span>
+          ${canEdit ? `<button type="button" class="va-mini-text-btn va-repair-armor-btn" title="Repair all localized armor sections">🔧 Repair</button>` : ""}
+        </div>
+      `;
+    }
+    if (as.mode === "hardness_dr" && as.hardnessDrFlat > 0) {
+      return `
+        <div class="va-armor-mode-strip">
+          <span>🛡️ <strong>${escHtml(as.itemName)}</strong>: Limb Hardness DR <strong>-${as.hardnessDrFlat}</strong> (${as.hardnessDrPct}% of ${as.hardness})</span>
+        </div>
+      `;
+    }
+    return "";
+  })();
+
   return `
     <div class="va-pd-header">
       <div class="va-pd-title">
@@ -261,10 +264,25 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         <span class="va-pd-mode-pill">${state.isD200 ? "D200" : "PF1e"}</span>
       </div>
       <div class="va-pd-header-btns">
+        <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)} (Click to switch theme)">${themeMeta.icon}</button>
         ${canEdit && !state.immune ? `<button type="button" class="va-mini-icon-btn va-fast-heal-btn" title="Apply Fast Healing / Regeneration / Rest to General HP + All Damaged Limbs">💤</button>` : ""}
         ${(isGM || canEdit) ? `<button type="button" class="va-mini-icon-btn va-preset-btn" title="Configure Creature Anatomy Preset / Immunity">🧬</button>` : ""}
         ${isGM ? `<button type="button" class="va-mini-icon-btn va-gm-cfg-btn" title="Open GM Vital Anatomy Control Center">⚙️</button>` : ""}
         <button type="button" class="va-mini-icon-btn va-toggle-collapse-btn" title="Collapse Paper-Doll Panel">«</button>
+      </div>
+    </div>
+
+    <!-- General HP Header Bar (Current HP is click-to-edit; Max HP is stat-determined read-only!) -->
+    <div class="va-gen-hp-card">
+      <div class="va-gen-hp-top">
+        <span class="va-gen-hp-label">❤️ General HP</span>
+        <span class="va-gen-hp-nums">
+          ${canEdit ? `<span class="va-editable-val va-edit-gen-hp" title="Click to set current General HP directly (Max HP is stat-determined)" style="color:${genColor};">${state.genHp.value}</span>` : `<span style="color:${genColor};">${state.genHp.value}</span>`}
+          <span class="va-gen-hp-max">/ ${state.genHp.max}</span>
+        </span>
+      </div>
+      <div class="va-gen-hp-bar">
+        <div style="width:${genPct}%; background:${genColor};"></div>
       </div>
     </div>
 
@@ -274,14 +292,32 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         <span>This creature has no targetable vital regions (${escHtml(state.presetId)}).</span>
       </div>
     ` : `
-      <div class="va-anatomy-stage">
+      ${bleedingRegions.length > 0 ? `
+        <div class="va-trauma-alert-bar">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
+            <strong>🎲 Trauma Save Needed (${bleedingRegions.length})</strong>
+            <span style="font-size:0.86em;">Bonus <b>${tsSign}${ts.totalBonus}</b></span>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:3px;">
+            ${bleedingRegions.map(br => `
+              <button type="button" class="va-alert-save-btn va-trauma-region-btn" data-region="${br.id}" title="Roll Trauma Save for ${escHtml(br.label)} (DC ${br.traumaSaveDc}, Fail: ${escHtml(ts.failDamageFormula)})">
+                🎲 ${escHtml(br.shortLabel)} DC ${br.traumaSaveDc}
+              </button>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="va-anatomy-stage va-stage-theme-${activeTheme}">
         <div class="va-silhouette-wrap">
-          ${buildHumanoidSvgHtml(state, selectedRegionId)}
+          ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages)}
         </div>
         <div class="va-region-grid">
           ${regionChipsHtml}
         </div>
       </div>
+
+      ${armorBannerHtml}
 
       ${activeDebuffPills ? `
         <div class="va-active-debuffs">
@@ -294,11 +330,24 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         <div class="va-region-inspector">
           <div class="va-ri-head">
             <strong>${escHtml(selectedReg.label)}</strong>
-            <span style="color:${getRegionColor(selectedReg)}; font-weight:700;">${selectedReg.hp} / ${selectedReg.effectiveMax} HP</span>
+            <span style="color:${getRegionColor(selectedReg)}; font-weight:700;">
+              ${canEdit ? `<span class="va-editable-val va-edit-limb-hp" data-region="${selectedReg.id}" title="Click to set ${escHtml(selectedReg.label)} HP directly (${selectedReg.negFloor} to ${selectedReg.effectiveMax})">${selectedReg.hp}</span>` : `<span>${selectedReg.hp}</span>`} / ${selectedReg.effectiveMax} HP
+            </span>
           </div>
           <div class="va-ri-sub">
-            ${escHtml(selectedReg.statusLabel)} · Base Cap: ${selectedReg.baseMax} · Neg Floor: <strong>${selectedReg.negFloor}</strong> · Called Shot: <strong>${selectedReg.calledShotPenalty}</strong>
+            ${escHtml(selectedReg.statusLabel)} · Base Max: <strong>${selectedReg.baseMax}</strong> · -Max: <strong>${selectedReg.negFloor}</strong> · CS: <strong>${selectedReg.calledShotPenalty}</strong>
           </div>
+          <div class="va-ri-save-row ${selectedReg.needsTraumaSave ? "is-urgent" : ""}">
+            ${selectedReg.needsTraumaSave
+              ? `🎲 <strong>Save Required: DC ${selectedReg.traumaSaveDc}</strong> vs <strong>${tsSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Anat +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong>`
+              : `🎲 Trauma Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong> · Base DC ${ts.baseDc} + |Neg HP| · Fail: ${escHtml(ts.failDamageFormula)}`
+            }
+          </div>
+          ${selectedReg.armorSection ? `
+            <div class="va-ri-armor-row ${selectedReg.armorSection.broken ? "is-broken" : ""}">
+              🛡️ ${escHtml(selectedReg.armorSection.armorName)}: <strong>${selectedReg.armorSection.hp}/${selectedReg.armorSection.max} HP</strong> (Hard ${selectedReg.armorSection.hardness})${selectedReg.armorSection.broken ? ` — <strong>💔 BROKEN (-${selectedReg.armorSection.acBonus} AC here)</strong>` : ""}
+            </div>
+          ` : ""}
           ${Object.keys(selectedReg.activePenalties).length ? `
             <div class="va-ri-pens">Penalties: ${Object.entries(selectedReg.activePenalties).map(([k, v]) => `${k.toUpperCase()} ${v}${k === "speedPct" ? "%" : ""}`).join(" · ")}</div>
           ` : ""}
@@ -313,7 +362,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
             </div>
           ` : ""}
         </div>
-      ` : `<div class="va-ri-hint">Click any body region to damage, heal, stabilize, or roll trauma saves.</div>`}
+      ` : `<div class="va-ri-hint">Click any region to inspect · Click any HP number to edit directly · Trauma Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong></div>`}
     `}
 
     <div class="va-gear-section">
@@ -576,12 +625,88 @@ export function injectPaperDollPanel(app, html) {
   dock.classList.toggle("is-collapsed", collapsed);
   dock.style.setProperty("grid-column", "1", "important");
   dock.style.setProperty("grid-row", "1 / -1", "important");
-  dock.innerHTML = buildPaperDollInnerHtml(actor, state, equipData, { collapsed, selectedRegionId });
+  dock.innerHTML = buildPaperDollInnerHtml(actor, state, equipData, { collapsed, selectedRegionId, gmCfg });
 
   // Move equipped gear visually out of PF1e's native Inventory list
   filterEquippedInventoryRows(root, actor, equipData, gmCfg);
 
+  // Helper: inline click-to-edit numeric value directly in place (without altering Max HP!)
+  const startInlineNumberEdit = (spanEl, currentVal, { min = -99999, max = 99999, onCommit }) => {
+    if (!spanEl || spanEl.dataset.editing === "1") return;
+    spanEl.dataset.editing = "1";
+    const inp = document.createElement("input");
+    inp.type = "number";
+    inp.className = "va-inline-hp-input";
+    inp.value = String(currentVal);
+    inp.min = String(min);
+    inp.max = String(max);
+    inp.step = "1";
+    spanEl.replaceWith(inp);
+    inp.focus();
+    inp.select();
+
+    let finished = false;
+    const commit = async (save) => {
+      if (finished) return;
+      finished = true;
+      const parsed = parseInt(inp.value, 10);
+      if (save && Number.isFinite(parsed) && parsed !== currentVal) {
+        await onCommit(parsed);
+      } else {
+        injectPaperDollPanel(app, root);
+      }
+    };
+    inp.addEventListener("click", (e) => e.stopPropagation());
+    inp.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); commit(true); }
+      else if (e.key === "Escape") { e.preventDefault(); commit(false); }
+    });
+    inp.addEventListener("blur", () => commit(true));
+  };
+
   // ── Bind Dock Interactions ──
+  dock.querySelector(".va-theme-cycle-btn")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const order = ["basic", "anatomical", "cyberpunk", "apothecary"];
+    const cur = getActiveVisualTheme(gmCfg);
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    try { await game.settings.set(MODULE_ID, "paperDollTheme", next); } catch (e) {}
+    injectPaperDollPanel(app, root);
+  });
+
+  dock.querySelector(".va-edit-gen-hp")?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    startInlineNumberEdit(ev.currentTarget, state.genHp.value, {
+      min: -9999,
+      max: state.genHp.max,
+      onCommit: async (val) => { await setActorGeneralHpDirect(actor, val); }
+    });
+  });
+
+  dock.querySelectorAll(".va-edit-limb-hp").forEach(el => {
+    el.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rId = el.dataset.region;
+      const reg = state.regionMap[rId];
+      if (!reg) return;
+      startInlineNumberEdit(el, reg.hp, {
+        min: reg.negFloor,
+        max: reg.effectiveMax,
+        onCommit: async (val) => { await setLimbHpDirect(actor, rId, val); }
+      });
+    });
+  });
+
+  dock.querySelector(".va-repair-armor-btn")?.addEventListener("click", async (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    await repairArmorSections(actor, null);
+    injectPaperDollPanel(app, root);
+  });
   dock.querySelector(".va-toggle-collapse-btn")?.addEventListener("click", async (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -615,8 +740,9 @@ export function injectPaperDollPanel(app, html) {
 
   // Select body region (from either SVG silhouette or region HP chips)
   dock.querySelectorAll("[data-region]").forEach(el => {
-    if (el.tagName === "BUTTON") return;
+    if (el.tagName === "BUTTON" || el.classList.contains("va-edit-limb-hp")) return;
     el.addEventListener("click", (ev) => {
+      if (ev.target.closest(".va-edit-limb-hp, .va-inline-hp-input")) return;
       ev.stopPropagation();
       const rId = el.dataset.region;
       if (!rId || !state.regionMap[rId]) return;
@@ -655,9 +781,12 @@ export function injectPaperDollPanel(app, html) {
     await stabilizeLimb(actor, rId, { sourceLabel: "Stabilized / Bandaged" });
   });
 
-  dock.querySelector(".va-trauma-region-btn")?.addEventListener("click", async (ev) => {
-    const rId = ev.currentTarget.dataset.region;
-    await rollLimbTraumaSave(actor, rId);
+  dock.querySelectorAll(".va-trauma-region-btn").forEach(btn => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const rId = ev.currentTarget.dataset.region;
+      await rollLimbTraumaSave(actor, rId);
+    });
   });
 
   // Equipped Gear Slot Interactions (Click to Use/Attack, Right-Click to Open Sheet, × to Unequip)

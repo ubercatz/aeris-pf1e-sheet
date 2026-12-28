@@ -7,6 +7,7 @@ import {
   MODULE_ID,
   DEFAULT_ANATOMY_GM_CONFIG,
   DEFAULT_REGION_DEFS,
+  BODY_VISUAL_THEMES,
   IMMUNE_CREATURE_TYPE_OPTIONS,
   VITAL_ANATOMY_CHANGE_TARGETS,
   getAnatomyGmConfig,
@@ -82,12 +83,23 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
     if (activeTab === "rules") {
       bodyHtml = `
         <div class="va-gm-card">
-          <h3>🛡️ Master Switches &amp; Paper-Doll Container</h3>
+          <h3>🛡️ Master Switches, Visual Style &amp; Paper-Doll Container</h3>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.88em;">
             <label><input type="checkbox" data-bool="enabled" ${cfg.enabled !== false ? "checked" : ""}> Enable Vital Anatomy System</label>
             <label><input type="checkbox" data-bool="enablePaperDoll" ${cfg.enablePaperDoll !== false ? "checked" : ""}> Show Docked Left Paper-Doll Panel on Sheets</label>
             <label><input type="checkbox" data-bool="hideEquippedFromInventory" ${cfg.hideEquippedFromInventory !== false ? "checked" : ""}> Move Equipped Gear Out of Native Inventory List</label>
             <label><input type="checkbox" data-bool="enableOnNpcs" ${cfg.enableOnNpcs !== false ? "checked" : ""}> Enable on NPC / Monster Sheets</label>
+          </div>
+          <div style="margin-top:8px;">
+            <label style="display:block; font-weight:700; margin-bottom:4px; font-size:0.86em;">🎨 Default World Visual Theme for Body Health Regions (Players can also toggle locally on their sheet)</label>
+            <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px;">
+              ${Object.values(BODY_VISUAL_THEMES).map(th => `
+                <button type="button" class="va-theme-pick-btn ${cfg.visualTheme === th.id ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:7px 6px; border-radius:5px; cursor:pointer; text-align:left; background:${cfg.visualTheme === th.id ? "rgba(242,207,132,0.18)" : "#111520"}; border:1px solid ${cfg.visualTheme === th.id ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
+                  <div style="font-weight:700; font-size:0.88em;">${th.icon} ${escHtml(th.shortLabel)}</div>
+                  <div style="font-size:0.74em; opacity:0.78; margin-top:2px; line-height:1.25;">${escHtml(th.description)}</div>
+                </button>
+              `).join("")}
+            </div>
           </div>
         </div>
 
@@ -195,9 +207,69 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
             </div>
           </div>
 
+          <div style="font-size:0.84em;">
+            <label style="display:block; font-weight:700; margin-bottom:2px;">Optional Custom Image URL for ${escHtml(regDef.label)} (Leave blank to use active Visual Theme SVG)</label>
+            <input type="text" id="va-reg-custom-img" value="${escHtml(cfg.customRegionImages?.[selectedRegionId] || "")}" placeholder="e.g. worlds/my-world/art/head-plate.webp" style="width:100%;">
+          </div>
+
           ${renderTierRow("minor", "🟡 Minor / Gradual Peak Penalty (Ramps 100% → 25% of Current Max HP)")}
           ${renderTierRow("crippled", "🟠 Crippled Penalty (Triggered at 0 HP)")}
           ${renderTierRow("debilitated", "🔴 Debilitated / Lost Limb Penalty (Triggered at Negative Floor)")}
+        </div>
+      `;
+    } else if (activeTab === "armor") {
+      bodyHtml = `
+        <div class="va-gm-card">
+          <h3>🛡️ Localized Armor Trauma Styles (Optional — OFF by Default or Feat-Unlocked)</h3>
+          <div style="font-size:0.86em;">
+            <label style="display:block; font-weight:700; margin-bottom:4px;">Active Armor Trauma Mode</label>
+            <select data-str="armorDamageMode" style="width:100%;">
+              <option value="off" ${(cfg.armorDamageMode || "off") === "off" ? "selected" : ""}>OFF (Default — Armor provides normal AC only; individual feats using vitalAnatomyArmorHardnessPct still work!)</option>
+              <option value="sectional_hp" ${cfg.armorDamageMode === "sectional_hp" ? "selected" : ""}>Style B — Localized Armor HP Pools &amp; Sectional AC Loss (Armor HP splits across Vital regions; Hardness applies first; 0 HP breaks that armor section!)</option>
+              <option value="hardness_dr" ${cfg.armorDamageMode === "hardness_dr" ? "selected" : ""}>Style C — Armor Hardness Limb DR (Armor HP is ignored unless sundered; % of Armor Hardness reduces incoming limb damage!)</option>
+            </select>
+          </div>
+
+          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; margin-top:8px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Style B — Armor Section Absorption (% of Post-Hardness Hit)</label>
+              <input type="number" data-int="armorSectionAbsorbPct" value="${cfg.armorSectionAbsorbPct ?? 100}" min="10" max="100" step="5" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 100% (armor section absorbs damage until broken, bleed-through hits limb).</div>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Style C — Armor Hardness Applied as Limb DR (%)</label>
+              <input type="number" data-int="armorHardnessLimbDrPct" value="${cfg.armorHardnessLimbDrPct ?? 100}" min="0" max="200" step="10" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">e.g. 50% = half armor hardness reduces limb trauma; 100% = full hardness. Stacks with <code>vitalAnatomyArmorHardnessPct</code>!</div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
+            <label><input type="checkbox" data-bool="armorHardnessReducesGeneralHp" ${cfg.armorHardnessReducesGeneralHp === true ? "checked" : ""}> Style C: Hardness DR Also Reduces General HP (OFF = Limb Trauma Only)</label>
+            <label><input type="checkbox" data-bool="armorModeRequireFeat" ${cfg.armorModeRequireFeat === true ? "checked" : ""}> Gate Style B/C Behind Actor Feats (e.g. "Armor Deflection", "Hardened Plates", or <code>vitalAnatomyArmorHardnessPct</code>)</label>
+          </div>
+        </div>
+
+        <div class="va-gm-card">
+          <h3>✨ Style A — Chance-Based Collateral Damage to Worn Magic / Slotted Items</h3>
+          <p style="margin:0 0 6px; font-size:0.84em; opacity:0.82;">
+            When a body region is struck (e.g. Head → Headband/Eyes, Arm → Ring/Bracers, Leg → Boots), rolls a % chance to deal collateral damage to an equipped item in that slot (reduced by item hardness).
+          </p>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.86em; margin-bottom:8px;">
+            <label><input type="checkbox" data-bool="itemDamageEnabled" ${cfg.itemDamageEnabled === true ? "checked" : ""}> Enable Chance-Based Worn Item Collateral Damage (OFF by Default)</label>
+            <label><input type="checkbox" data-bool="itemDamageOnlyBelowHalf" ${cfg.itemDamageOnlyBelowHalf === true ? "checked" : ""}> Only Roll Collateral Damage When Region Drops ≤ 50% HP</label>
+            <label><input type="checkbox" data-bool="itemDamageRequireFeat" ${cfg.itemDamageRequireFeat === true ? "checked" : ""}> Require Attacker Feat ("Gear Breaker" / "Item Sunder" / "Shatter Strike")</label>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; font-size:0.86em;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Base Collateral Hit Chance (%)</label>
+              <input type="number" data-int="itemDamageChancePct" value="${cfg.itemDamageChancePct ?? 25}" min="1" max="100" step="5" style="width:100%;">
+              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Reduced by defender's <code>vitalAnatomyItemWardPct</code> bonuses.</div>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Damage Dealt to Item (% of Hit Before Hardness)</label>
+              <input type="number" data-int="itemDamagePctOfHit" value="${cfg.itemDamagePctOfHit ?? 50}" min="10" max="100" step="5" style="width:100%;">
+            </div>
+          </div>
         </div>
       `;
     } else {
@@ -232,9 +304,10 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
 
     wrapper.innerHTML = `
       <nav class="va-gm-tabs">
-        <button type="button" class="va-gm-tab-btn ${activeTab === "rules" ? "active" : ""}" data-tab="rules">⚙️ Core Rules &amp; Trauma Saves</button>
-        <button type="button" class="va-gm-tab-btn ${activeTab === "regions" ? "active" : ""}" data-tab="regions">🦴 Region Pools &amp; Debuff Table</button>
-        <button type="button" class="va-gm-tab-btn ${activeTab === "immunities" ? "active" : ""}" data-tab="immunities">🛡️ Immunities &amp; PF1e Item Targets</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "rules" ? "active" : ""}" data-tab="rules">⚙️ Core Rules &amp; Themes</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "armor" ? "active" : ""}" data-tab="armor">🛡️ Armor &amp; Item Trauma</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "regions" ? "active" : ""}" data-tab="regions">🦴 Regions &amp; Debuffs</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "immunities" ? "active" : ""}" data-tab="immunities">✨ Immunities &amp; PF1e Targets</button>
       </nav>
       <div class="va-gm-body">${bodyHtml}</div>
       <footer class="va-gm-footer">
@@ -289,6 +362,18 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
     root.querySelectorAll("[data-str]").forEach(inp => {
       const ev = inp.tagName === "SELECT" ? "change" : "input";
       inp.addEventListener(ev, () => { this.cfg[inp.dataset.str] = inp.value; });
+    });
+
+    root.querySelectorAll(".va-theme-pick-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.cfg.visualTheme = btn.dataset.themeId;
+      this.render();
+    }));
+
+    root.querySelector("#va-reg-custom-img")?.addEventListener("input", (e) => {
+      this.cfg.customRegionImages = this.cfg.customRegionImages || {};
+      const val = String(e.target.value || "").trim();
+      if (!val) delete this.cfg.customRegionImages[this.selectedRegionId];
+      else this.cfg.customRegionImages[this.selectedRegionId] = val;
     });
 
     root.querySelector("#va-reg-sel")?.addEventListener("change", (e) => {

@@ -9,6 +9,7 @@ import {
   DEFAULT_ANATOMY_GM_CONFIG,
   VITAL_ANATOMY_CHANGE_TARGETS,
   ANATOMY_PRESETS,
+  BODY_VISUAL_THEMES,
   getAnatomyGmConfig,
   registerVitalAnatomyPf1Targets
 } from "./anatomy-config.mjs";
@@ -21,6 +22,9 @@ import {
   applyFastHealingOrRestToAnatomy,
   stabilizeLimb,
   rollLimbTraumaSave,
+  setLimbHpDirect,
+  setActorGeneralHpDirect,
+  repairArmorSections,
   handleExternalActorHpUpdate
 } from "./anatomy-engine.mjs";
 import { injectPaperDollPanel, partitionEquippedItemsForPaperDoll } from "./paper-doll.mjs";
@@ -49,6 +53,14 @@ Hooks.once("init", () => {
     default: false
   });
 
+  game.settings.register(MODULE_ID, "paperDollTheme", {
+    name: "Paper-Doll Visual Theme",
+    scope: "client",
+    config: false,
+    type: String,
+    default: "world"
+  });
+
   game.settings.registerMenu(MODULE_ID, "vitalAnatomyControlMenu", {
     name: "Vital Anatomy & Paper Doll: GM Control Center",
     label: "Open GM Control Center",
@@ -71,6 +83,7 @@ Hooks.once("ready", () => {
     MODULE_ID,
     VITAL_ANATOMY_CHANGE_TARGETS,
     ANATOMY_PRESETS,
+    BODY_VISUAL_THEMES,
     getConfig: getAnatomyGmConfig,
     isD200ModeForActor,
     evaluateActorAnatomyModifiers,
@@ -81,6 +94,9 @@ Hooks.once("ready", () => {
     applyFastHealingOrRestToAnatomy,
     stabilizeLimb,
     rollLimbTraumaSave,
+    setLimbHpDirect,
+    setActorGeneralHpDirect,
+    repairArmorSections,
     openSettings: openVitalAnatomyGmSettings,
     VitalAnatomyGmControlApp
   };
