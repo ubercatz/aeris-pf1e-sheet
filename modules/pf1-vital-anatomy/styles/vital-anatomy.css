@@ -1010,3 +1010,336 @@
 .va-exp-qa-btn:hover {
   filter: brightness(1.14);
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   VITALS v1.5.0 — FULL-SHEET & GLOBAL THEME SKINNING ENGINE
+   Themes: Basic (PF1e Native), Anatomical, Cyberpunk, Gothic (Old Chapel)
+   Modes: Dark & Light + Custom Palette Overrides
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.va-sheet-themed {
+  border: 1.5px solid var(--va-st-border-strong) !important;
+  box-shadow: var(--va-st-frame-shadow) !important;
+  border-radius: var(--va-st-radius) !important;
+  font-family: var(--va-st-body-font) !important;
+  color: var(--va-st-text) !important;
+  background: var(--va-st-bg) !important;
+}
+
+.va-sheet-themed .window-header {
+  background: var(--va-st-header-bg) !important;
+  color: var(--va-st-header-text) !important;
+  border-bottom: 1.5px solid var(--va-st-border-strong) !important;
+  font-family: var(--va-st-heading-font) !important;
+  letter-spacing: 0.03em;
+}
+
+.va-sheet-themed .window-header .window-title,
+.va-sheet-themed .window-header a,
+.va-sheet-themed .window-header button {
+  color: var(--va-st-header-text) !important;
+}
+
+.va-sheet-themed .window-content {
+  background: var(--va-st-bg-grad) !important;
+  color: var(--va-st-text) !important;
+}
+
+/* Primary Navigation Tabs */
+.va-sheet-themed nav.sheet-navigation,
+.va-sheet-themed .sheet-navigation {
+  border-bottom: 1.5px solid var(--va-st-border) !important;
+  gap: 3px;
+}
+
+.va-sheet-themed nav.sheet-navigation .item,
+.va-sheet-themed .sheet-navigation .item {
+  background: var(--va-st-tab-bg) !important;
+  color: var(--va-st-text-muted) !important;
+  border: 1px solid var(--va-st-border) !important;
+  border-radius: var(--va-st-radius) var(--va-st-radius) 0 0 !important;
+  font-family: var(--va-st-heading-font) !important;
+  transition: filter 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.va-sheet-themed nav.sheet-navigation .item:hover,
+.va-sheet-themed .sheet-navigation .item:hover {
+  color: var(--va-st-text) !important;
+  border-color: var(--va-st-border-strong) !important;
+}
+
+.va-sheet-themed nav.sheet-navigation .item.active,
+.va-sheet-themed .sheet-navigation .item.active {
+  background: var(--va-st-tab-active-bg) !important;
+  color: var(--va-st-tab-active-text) !important;
+  border-color: var(--va-st-border-strong) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* Headings, Section Bars & Tables */
+.va-sheet-themed h1,
+.va-sheet-themed h2,
+.va-sheet-themed h3,
+.va-sheet-themed h4,
+.va-sheet-themed .inventory-header,
+.va-sheet-themed .items-header,
+.va-sheet-themed .item-list-header,
+.va-sheet-themed .attribute-group-header {
+  font-family: var(--va-st-heading-font) !important;
+  border-color: var(--va-st-border) !important;
+}
+
+.va-sheet-themed .inventory-header,
+.va-sheet-themed .items-header,
+.va-sheet-themed .item-list-header,
+.va-sheet-themed table thead th {
+  background: var(--va-st-surface-alt) !important;
+  color: var(--va-st-text) !important;
+  border-color: var(--va-st-border) !important;
+}
+
+/* Stat Boxes, Attribute Cards & Footer */
+.va-sheet-themed .attribute,
+.va-sheet-themed .attributes .attribute,
+.va-sheet-themed .summary-box,
+.va-sheet-themed .ability-scores .ability,
+.va-sheet-themed .combat-attributes li,
+.va-sheet-themed .saving-throws li,
+.va-sheet-themed .defenses li,
+.va-sheet-themed .info-box,
+.va-sheet-themed .box-border,
+.va-sheet-themed .sheet-footer,
+.va-sheet-themed footer {
+  background: var(--va-st-surface) !important;
+  border-color: var(--va-st-border) !important;
+  color: var(--va-st-text) !important;
+  border-radius: var(--va-st-radius) !important;
+}
+
+.va-sheet-themed .sheet-footer,
+.va-sheet-themed footer {
+  background: var(--va-st-footer-bg) !important;
+  border-top: 1.5px solid var(--va-st-border-strong) !important;
+}
+
+/* Inputs, Selects & Buttons */
+.va-sheet-themed input[type="text"],
+.va-sheet-themed input[type="number"],
+.va-sheet-themed input[type="search"],
+.va-sheet-themed select,
+.va-sheet-themed textarea {
+  background: var(--va-st-input-bg) !important;
+  color: var(--va-st-input-text) !important;
+  border: 1px solid var(--va-st-input-border) !important;
+  border-radius: var(--va-st-radius) !important;
+}
+
+.va-sheet-themed input:focus,
+.va-sheet-themed select:focus,
+.va-sheet-themed textarea:focus {
+  border-color: var(--va-st-accent) !important;
+  box-shadow: 0 0 0 1px var(--va-st-accent) !important;
+}
+
+.va-sheet-themed button:not(.va-mini-icon-btn):not(.va-unequip-btn):not(.va-act-btn):not(.va-quick-equip-btn):not(.aeris-skill-craft-btn):not(.dc-del-btn):not(.d200-dc-add-btn) {
+  background: var(--va-st-btn-bg);
+  border-color: var(--va-st-btn-border);
+  color: var(--va-st-btn-text);
+  border-radius: var(--va-st-radius);
+}
+
+/* Item Rows & Lists */
+.va-sheet-themed .item-list .item,
+.va-sheet-themed ol.item-list li.item,
+.va-sheet-themed .skills-list li.skill {
+  border-bottom-color: var(--va-st-border) !important;
+  color: var(--va-st-text) !important;
+}
+
+.va-sheet-themed .item-list .item:nth-child(even),
+.va-sheet-themed .skills-list li.skill:nth-child(even) {
+  background: var(--va-st-surface-alt) !important;
+}
+
+/* High-Contrast Light Mode Readability Guard */
+.va-sheet-themed.va-mode-light .window-content,
+.va-sheet-themed.va-mode-light .sheet-body,
+.va-sheet-themed.va-mode-light label,
+.va-sheet-themed.va-mode-light .item-name,
+.va-sheet-themed.va-mode-light .skill-name,
+.va-sheet-themed.va-mode-light .value,
+.va-sheet-themed.va-mode-light .total,
+.va-sheet-themed.va-mode-light td,
+.va-sheet-themed.va-mode-light th,
+.va-sheet-themed.va-mode-light h1,
+.va-sheet-themed.va-mode-light h2,
+.va-sheet-themed.va-mode-light h3,
+.va-sheet-themed.va-mode-light h4 {
+  color: var(--va-st-text) !important;
+}
+
+.va-sheet-themed.va-mode-light .notes,
+.va-sheet-themed.va-mode-light .hint,
+.va-sheet-themed.va-mode-light .item-summary {
+  color: var(--va-st-text-muted) !important;
+}
+
+/* ─── THEME 1: BASIC (NATIVE PATHFINDER 1E PARITY) ───────────────────────── */
+.va-sheet-themed.va-theme-basic .window-header {
+  border-bottom: 2px solid var(--va-st-border-strong) !important;
+}
+
+.va-sheet-themed.va-theme-basic .va-paperdoll-dock {
+  border-right: 1.5px solid var(--va-st-border-strong) !important;
+}
+
+/* ─── THEME 2: ANATOMICAL (CLINICAL DIAGNOSTIC GRID) ─────────────────────── */
+.va-sheet-themed.va-theme-anatomical .window-content {
+  background-image:
+    linear-gradient(to right, rgba(78, 184, 173, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(78, 184, 173, 0.06) 1px, transparent 1px),
+    var(--va-st-bg-grad) !important;
+  background-size: 24px 24px, 24px 24px, 100% 100% !important;
+}
+
+.va-sheet-themed.va-theme-anatomical .value,
+.va-sheet-themed.va-theme-anatomical .total,
+.va-sheet-themed.va-theme-anatomical input[type="number"] {
+  font-family: var(--va-st-mono-font) !important;
+}
+
+.va-sheet-themed.va-theme-anatomical .va-paperdoll-dock {
+  border-right: 1.5px solid var(--va-st-border-strong) !important;
+}
+
+/* ─── THEME 3: CYBERPUNK (HOLO-TECH SCANLINES & NEON BEVELS) ─────────────── */
+.va-sheet-themed.va-theme-cyberpunk .window-header {
+  background-image:
+    repeating-linear-gradient(0deg, rgba(0, 245, 212, 0.07) 0px, rgba(0, 245, 212, 0.07) 1px, transparent 1px, transparent 3px),
+    var(--va-st-header-bg) !important;
+  border-bottom: 2px solid var(--va-st-border-strong) !important;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+
+.va-sheet-themed.va-theme-cyberpunk nav.sheet-navigation .item.active,
+.va-sheet-themed.va-theme-cyberpunk .sheet-navigation .item.active {
+  box-shadow: 0 0 10px rgba(0, 245, 212, 0.28), inset 0 -2px 0 var(--va-st-accent-2) !important;
+}
+
+.va-sheet-themed.va-theme-cyberpunk .attribute,
+.va-sheet-themed.va-theme-cyberpunk .ability-scores .ability,
+.va-sheet-themed.va-theme-cyberpunk .summary-box {
+  border-left: 2px solid var(--va-st-accent) !important;
+}
+
+.va-sheet-themed.va-theme-cyberpunk .value,
+.va-sheet-themed.va-theme-cyberpunk .total,
+.va-sheet-themed.va-theme-cyberpunk input[type="number"] {
+  font-family: var(--va-st-mono-font) !important;
+}
+
+.va-sheet-themed.va-theme-cyberpunk .va-paperdoll-dock {
+  border-right: 1.5px solid var(--va-st-border-strong) !important;
+  box-shadow: inset -1px 0 12px rgba(0, 245, 212, 0.14);
+}
+
+/* ─── THEME 4: GOTHIC (OLD STONE CHAPEL & WROUGHT-IRON BORDERS) ──────────── */
+.va-sheet-themed.va-theme-gothic {
+  border: 2px solid var(--va-st-border-strong) !important;
+  outline: 1px solid rgba(181, 145, 80, 0.35);
+  outline-offset: -5px;
+}
+
+.va-sheet-themed.va-theme-gothic .window-header {
+  border-bottom: 2px double var(--va-st-border-strong) !important;
+  box-shadow: inset 0 -1px 0 rgba(166, 41, 60, 0.45), 0 3px 10px rgba(0, 0, 0, 0.45);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.va-sheet-themed.va-theme-gothic nav.sheet-navigation .item,
+.va-sheet-themed.va-theme-gothic .sheet-navigation .item {
+  border-top-left-radius: 10px 6px !important;
+  border-top-right-radius: 10px 6px !important;
+  border-width: 1.5px !important;
+  box-shadow: inset 0 1px 0 rgba(196, 156, 82, 0.18);
+}
+
+.va-sheet-themed.va-theme-gothic nav.sheet-navigation .item.active,
+.va-sheet-themed.va-theme-gothic .sheet-navigation .item.active {
+  border-top: 2px solid var(--va-st-border-strong) !important;
+  box-shadow: inset 0 0 0 1px rgba(196, 156, 82, 0.3), 0 0 10px rgba(140, 29, 46, 0.35) !important;
+}
+
+.va-sheet-themed.va-theme-gothic .attribute,
+.va-sheet-themed.va-theme-gothic .summary-box,
+.va-sheet-themed.va-theme-gothic .ability-scores .ability,
+.va-sheet-themed.va-theme-gothic .sheet-footer,
+.va-sheet-themed.va-theme-gothic footer {
+  border: 1.5px solid var(--va-st-border) !important;
+  box-shadow: inset 0 0 0 1px rgba(196, 156, 82, 0.14), 0 2px 6px rgba(0, 0, 0, 0.32) !important;
+}
+
+.va-sheet-themed.va-theme-gothic .va-paperdoll-dock {
+  border-right: 3px double var(--va-st-border-strong) !important;
+  box-shadow: inset -4px 0 14px rgba(0, 0, 0, 0.35);
+}
+
+.va-stage-theme-gothic .va-silhouette-wrap {
+  border: 2px double #7d623b;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.5);
+}
+
+.va-illustrated-plate.va-theme-gothic {
+  border-radius: 6px 6px 3px 3px !important;
+}
+
+/* ─── GLOBAL SCOPE: SKIN D200 FLOATING HUD & COMPANION WINDOWS ───────────── */
+body.va-global-themed #aeris-floating-hud {
+  background: var(--va-st-header-bg) !important;
+  border: 1.5px solid var(--va-st-border-strong) !important;
+  box-shadow: var(--va-st-frame-shadow) !important;
+  border-radius: var(--va-st-radius) !important;
+}
+
+body.va-global-themed #aeris-floating-hud .aeris-btn {
+  background: var(--va-st-btn-bg) !important;
+  border-color: var(--va-st-btn-border) !important;
+  color: var(--va-st-btn-text) !important;
+  font-family: var(--va-st-heading-font) !important;
+}
+
+body.va-global-themed #aeris-floating-hud .aeris-gm-popover {
+  background: var(--va-st-surface) !important;
+  border: 1.5px solid var(--va-st-border-strong) !important;
+}
+
+body.va-global-themed #aeris-floating-hud .aeris-gm-item {
+  color: var(--va-st-text) !important;
+}
+
+body.va-global-themed .aeris-workshop-app,
+body.va-global-themed .aeris-creator-app,
+body.va-global-themed .aeris-monster-app,
+body.va-global-themed .aeris-gear-gen-app,
+body.va-global-themed .aeris-fight-sim-app,
+body.va-global-themed .aeris-shop-app,
+body.va-global-themed .va-gm-app {
+  border: 1.5px solid var(--va-st-border-strong) !important;
+  box-shadow: var(--va-st-frame-shadow) !important;
+  font-family: var(--va-st-body-font) !important;
+}
+
+body.va-global-themed .aeris-workshop-app .window-header,
+body.va-global-themed .aeris-creator-app .window-header,
+body.va-global-themed .aeris-monster-app .window-header,
+body.va-global-themed .aeris-gear-gen-app .window-header,
+body.va-global-themed .aeris-fight-sim-app .window-header,
+body.va-global-themed .aeris-shop-app .window-header,
+body.va-global-themed .va-gm-app .window-header {
+  background: var(--va-st-header-bg) !important;
+  color: var(--va-st-header-text) !important;
+  border-bottom: 1.5px solid var(--va-st-border-strong) !important;
+}

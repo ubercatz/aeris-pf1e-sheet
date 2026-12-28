@@ -81,36 +81,46 @@ export const VITAL_ANATOMY_CHANGE_TARGETS = {
 };
 
 /**
- * 4 Selectable Visual Themes for the Paper-Doll Body Health Display!
+ * Normalizes legacy theme IDs (`apothecary` -> `gothic`) so existing world/client settings migrate seamlessly.
+ */
+export function normalizeThemeId(raw) {
+  const id = String(raw || "").trim().toLowerCase();
+  if (id === "apothecary" || id === "gothic") return "gothic";
+  if (id === "anatomical" || id === "cyberpunk" || id === "basic") return id;
+  return "basic";
+}
+
+/**
+ * 4 Selectable Visual Themes for Vitals & Full Sheet Skinning!
  */
 export const BODY_VISUAL_THEMES = {
   basic: {
     id: "basic",
-    label: "Basic (Tactical Silhouette)",
+    label: "Basic (Pathfinder 1e Native)",
     shortLabel: "Basic",
-    icon: "🧍",
-    description: "Clean modern tactical silhouette with high-contrast health color coding."
+    icon: "PF1",
+    description: "Matches native Pathfinder 1e with an articulated dark oak & antique bronze mannequin."
   },
   anatomical: {
     id: "anatomical",
     label: "Anatomical (Medical Plate)",
     shortLabel: "Anatomical",
-    icon: "🩺",
-    description: "Clinical doctor's anatomical diagram showing skull, ribcage, musculature contours, and diagnostic grid."
+    icon: "MED",
+    description: "Clinical anatomical diagram with diagnostic gridlines, teal & arterial crimson telemetry."
   },
   cyberpunk: {
     id: "cyberpunk",
     label: "Sci-Fi / Cyberpunk (Holo-Biometric)",
     shortLabel: "Cyberpunk",
-    icon: "🦾",
-    description: "Neon holographic wireframe chassis with cybernetic telemetry reticles and scanline HUD."
+    icon: "CYB",
+    description: "Holographic biometric scan with chamfered neon cyan/magenta HUD borders and scanlines."
   },
-  apothecary: {
-    id: "apothecary",
-    label: "Apothecary / Medieval (Vitruvian Woodcut)",
-    shortLabel: "Apothecary",
-    icon: "⚗️",
-    description: "Aged vellum parchment with Vitruvian proportion circle, ink woodcut shading, and humoral sigils."
+  gothic: {
+    id: "gothic",
+    label: "Gothic (Old Chapel Stonework)",
+    shortLabel: "Gothic",
+    icon: "GTH",
+    description: "Carved cathedral effigy framed by dark gothic stone arches, wrought iron, and tarnished gold."
   }
 };
 
@@ -466,10 +476,11 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   traumaSaveStabilizesOnPass: false,
   autoPassTraumaOnHealOrStabilize: true,
   autoRollTraumaOnTurnStart: true,
-  // Visual silhouette theme ("basic" | "anatomical" | "cyberpunk" | "apothecary"), layout mode ("docked" | "expanded"), color mode ("theme" | "dark" | "light")
+  // Visual theme ("basic" | "anatomical" | "cyberpunk" | "gothic"), layout mode ("docked" | "expanded"), color mode ("theme" | "dark" | "light"), sheet skinning scope
   visualTheme: "basic",
   defaultLayoutMode: "docked",
   defaultColorMode: "theme",
+  sheetThemeScope: "full_sheet",
   customFullPlateUrl: "",
   customRegionImages: {},
   // Optional Full Color & Plate Lighting Overrides (OFF by default so built-in style defaults stay untouched!)

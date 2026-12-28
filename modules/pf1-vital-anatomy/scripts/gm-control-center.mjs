@@ -15,12 +15,14 @@ import {
   DEFAULT_ANATOMY_GM_CONFIG,
   DEFAULT_REGION_DEFS,
   BODY_VISUAL_THEMES,
+  normalizeThemeId,
   IMMUNE_CREATURE_TYPE_OPTIONS,
   VITAL_ANATOMY_CHANGE_TARGETS,
   getAnatomyGmConfig,
   getEffectiveRegionDef
 } from "./anatomy-config.mjs";
 import { ILLUSTRATED_THEME_PATHS } from "./silhouette-themes.mjs";
+import { SHEET_THEME_SCOPES, syncGlobalAndOpenSheetThemes } from "./sheet-themes.mjs";
 import {
   TRIGGER_CONDITIONS,
   TRIGGER_ACTIONS,
@@ -105,7 +107,7 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
             <label><input type="checkbox" data-bool="hideEquippedFromInventory" ${cfg.hideEquippedFromInventory !== false ? "checked" : ""}> Move Equipped Gear Out of Native Inventory List</label>
             <label><input type="checkbox" data-bool="enableOnNpcs" ${cfg.enableOnNpcs !== false ? "checked" : ""}> Enable on NPC / Monster Sheets</label>
           </div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
+          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
             <div>
               <label style="display:block; font-weight:700; margin-bottom:3px;">Default Sheet Layout Mode</label>
               <select data-str="defaultLayoutMode" style="width:100%;">
@@ -114,11 +116,17 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
               </select>
             </div>
             <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Default Color Mode (All Styles Support Dark &amp; Light)</label>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Default Color Mode (Dark &amp; Light)</label>
               <select data-str="defaultColorMode" style="width:100%;">
-                <option value="theme" ${(cfg.defaultColorMode || "theme") === "theme" ? "selected" : ""}>Theme Default (Cyberpunk/Basic Dark · Anatomical/Apothecary Light)</option>
+                <option value="theme" ${(cfg.defaultColorMode || "theme") === "theme" ? "selected" : ""}>Theme Default (Basic/Cyberpunk/Gothic Dark · Anatomical Light)</option>
                 <option value="dark" ${cfg.defaultColorMode === "dark" ? "selected" : ""}>Force Dark Mode Across All Styles</option>
                 <option value="light" ${cfg.defaultColorMode === "light" ? "selected" : ""}>Force Light Mode Across All Styles</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:3px;">Full-Sheet Theme Scope</label>
+              <select data-str="sheetThemeScope" style="width:100%;">
+                ${Object.entries(SHEET_THEME_SCOPES).map(([k, lbl]) => `<option value="${k}" ${(cfg.sheetThemeScope || "full_sheet") === k ? "selected" : ""}>${escHtml(lbl)}</option>`).join("")}
               </select>
             </div>
           </div>
@@ -127,12 +135,10 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
             <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px;">
               ${Object.values(BODY_VISUAL_THEMES).map(th => {
                 const thumbSrc = ILLUSTRATED_THEME_PATHS[th.id] || "";
+                const isSelected = normalizeThemeId(cfg.visualTheme) === th.id;
                 return `
-                  <div role="button" tabindex="0" class="va-theme-pick-btn ${cfg.visualTheme === th.id ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:8px 6px; border-radius:6px; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:5px; height:auto; line-height:1.25; background:${cfg.visualTheme === th.id ? "rgba(242,207,132,0.18)" : "#111520"}; border:1.5px solid ${cfg.visualTheme === th.id ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
-                    ${thumbSrc
-                      ? `<img src="${escHtml(thumbSrc)}" alt="${escHtml(th.shortLabel)}" style="width:72px; height:108px; object-fit:cover; border-radius:4px; border:1px solid #3d4a64; display:block;" />`
-                      : `<div style="width:72px; height:108px; display:flex; align-items:center; justify-content:center; border-radius:4px; background:#0d111a; border:1px solid #3d4a64; font-size:13px; font-weight:700; color:#95a5c4;">VECTOR</div>`
-                    }
+                  <div role="button" tabindex="0" class="va-theme-pick-btn ${isSelected ? "is-active" : ""}" data-theme-id="${th.id}" style="padding:8px 6px; border-radius:6px; cursor:pointer; text-align:center; display:flex; flex-direction:column; align-items:center; gap:5px; height:auto; line-height:1.25; background:${isSelected ? "rgba(242,207,132,0.18)" : "#111520"}; border:1.5px solid ${isSelected ? "#f2cf84" : "#2d374e"}; color:#e6ecf7;">
+                    <img src="${escHtml(thumbSrc)}" alt="${escHtml(th.shortLabel)}" style="width:72px; height:108px; object-fit:cover; border-radius:4px; border:1px solid #3d4a64; display:block;" />
                     <div style="font-weight:700; font-size:0.86em;">${escHtml(th.shortLabel)}</div>
                     <div style="font-size:0.72em; opacity:0.78; line-height:1.25;">${escHtml(th.description)}</div>
                   </div>
@@ -606,9 +612,10 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
     });
     root.querySelector("#va-gm-save-btn")?.addEventListener("click", async () => {
       await game.settings.set(MODULE_ID, "vitalAnatomyConfig", foundry.utils.deepClone(this.cfg));
+      syncGlobalAndOpenSheetThemes(this.cfg);
       ui.notifications.info("Saved Vitals rules.");
       for (const app of foundry.applications.instances.values()) {
-        if (app?.actor || app?.document?.documentName === "Actor") {
+        if (app?.actor || app?.document?.documentName === "Actor" || app?.document?.documentName === "Item") {
           try { app.render(false); } catch (e) {}
         }
       }

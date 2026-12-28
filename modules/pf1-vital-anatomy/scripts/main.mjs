@@ -10,9 +10,16 @@ import {
   VITAL_ANATOMY_CHANGE_TARGETS,
   ANATOMY_PRESETS,
   BODY_VISUAL_THEMES,
+  normalizeThemeId,
   getAnatomyGmConfig,
   registerVitalAnatomyPf1Targets
 } from "./anatomy-config.mjs";
+import {
+  SHEET_THEME_SCOPES,
+  THEME_PALETTES,
+  applyVitalsSheetTheme,
+  syncGlobalAndOpenSheetThemes
+} from "./sheet-themes.mjs";
 import {
   isD200ModeForActor,
   evaluateActorAnatomyModifiers,
@@ -84,6 +91,22 @@ Hooks.once("init", () => {
     default: "world"
   });
 
+  game.settings.register(MODULE_ID, "paperDollThemeScope", {
+    name: "Vitals Sheet Theme Scope",
+    hint: "Choose whether the active Vitals theme styles only the Vitals panel, full character/NPC sheets, or all sheets and D200 windows.",
+    scope: "client",
+    config: true,
+    type: String,
+    default: "world",
+    choices: {
+      world: "Follow World Default",
+      panel_only: "Vitals Panel Only",
+      full_sheet: "Full Character & NPC Sheets",
+      global_all: "Full Sheets + Item Sheets & D200 Windows"
+    },
+    onChange: () => syncGlobalAndOpenSheetThemes()
+  });
+
   game.settings.registerMenu(MODULE_ID, "vitalAnatomyControlMenu", {
     name: "Vitals GM Control Center",
     label: "Open GM Control Center",
@@ -105,6 +128,11 @@ Hooks.once("ready", () => {
     VITAL_ANATOMY_CHANGE_TARGETS,
     ANATOMY_PRESETS,
     BODY_VISUAL_THEMES,
+    SHEET_THEME_SCOPES,
+    THEME_PALETTES,
+    normalizeThemeId,
+    applyVitalsSheetTheme,
+    syncGlobalAndOpenSheetThemes,
     getConfig: getAnatomyGmConfig,
     isD200ModeForActor,
     evaluateActorAnatomyModifiers,
@@ -129,20 +157,33 @@ Hooks.once("ready", () => {
   game.vitalAnatomy = api;
   game.vitals = api;
 
+  syncGlobalAndOpenSheetThemes();
+
   console.log(`[${MODULE_ID}] Vitals ready (D200 Auto-Bridge: ${isD200ModeForActor() ? "ACTIVE 10x" : "Classic 1x"})`);
 });
 
-// ── Actor Sheet Left-Hand Paper-Doll Dock & Inventory Filter ──
+// ── Actor Sheet Left-Hand Vitals Dock, Full-Sheet Theme & Inventory Filter ──
 function _handleRenderActorSheet(app, html) {
   try {
     injectPaperDollPanel(app, html);
   } catch (err) {
-    console.warn(`[${MODULE_ID}] Paper-doll render warning:`, err);
+    console.warn(`[${MODULE_ID}] Vitals render warning:`, err);
   }
 }
 Hooks.on("renderActorSheet", _handleRenderActorSheet);
 Hooks.on("renderActorSheetV2", _handleRenderActorSheet);
 Hooks.on("renderActorSheetPF", _handleRenderActorSheet);
+
+// ── Item Sheet Theme Skinning (active when Scope = Full Sheets + Item Sheets & D200 Windows) ──
+function _handleRenderItemSheet(app, html) {
+  try {
+    const root = html instanceof HTMLElement ? html : html?.[0] || app?.element;
+    if (root) applyVitalsSheetTheme(root, { isItemSheet: true });
+  } catch (err) {}
+}
+Hooks.on("renderItemSheet", _handleRenderItemSheet);
+Hooks.on("renderItemSheetV2", _handleRenderItemSheet);
+Hooks.on("renderItemSheetPF", _handleRenderItemSheet);
 
 // ── General HP Change Sync (Proportional Region Cap Updates) ──
 Hooks.on("updateActor", (actor, changes, _opts, userId) => {

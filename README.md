@@ -127,4 +127,4 @@ See [modules/pf1-vital-anatomy/README.md](modules/pf1-vital-anatomy/README.md) f
 1. Install and enable **Vitals** (`pf1-vital-anatomy`).
 2. Open any actor sheet to use the left-hand Vitals & Worn Gear panel, or switch to **Expanded Summary** mode from the panel header.
 3. Click any region's current HP value to edit directly, use the Quick Equip buttons in Inventory, or select a target region during an attack roll to make a Called Shot.
-4. Use the panel settings button to pick a theme (`Basic`, `Anatomical`, `Cyberpunk`, `Apothecary`), toggle Dark/Light mode, customize colors, download the custom art overlay template, or configure Triggers (buffs, items, macros, healing, or damage fired on limb thresholds or combat events).
+4. Use the panel settings button to pick a theme (`Basic` native PF1e mannequin, `Anatomical`, `Cyberpunk`, or `Gothic` old stone chapel), toggle Dark/Light mode, choose Full-Sheet or Global Theme Scope, customize colors, download the custom art overlay template, or configure Triggers (buffs, items, macros, healing, or damage fired on limb thresholds or combat events).

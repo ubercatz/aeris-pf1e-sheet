@@ -11,6 +11,7 @@ import {
   MODULE_ID,
   D200_MODULE_ID,
   BODY_VISUAL_THEMES,
+  normalizeThemeId,
   getAnatomyGmConfig
 } from "./anatomy-config.mjs";
 import {
@@ -41,7 +42,7 @@ function fmtSigned(n) {
 
 function getThemeVars(themeId, colorMode = "dark") {
   const dark = colorMode === "dark";
-  switch (themeId) {
+  switch (normalizeThemeId(themeId)) {
     case "anatomical":
       if (dark) {
         return {
@@ -85,47 +86,47 @@ function getThemeVars(themeId, colorMode = "dark") {
         plateFrame: "border:2px solid #9e7f4a; box-shadow: 0 4px 16px rgba(68,46,16,0.22); background:#efe5cc;",
         isLight: true
       };
-    case "apothecary":
+    case "gothic":
       if (dark) {
         return {
-          bg: "radial-gradient(circle at 50% 20%, #241c13 0%, #18120c 70%, #110d08 100%)",
-          cardBg: "rgba(36, 28, 19, 0.92)",
-          cardBgAlt: "rgba(25, 19, 13, 0.88)",
-          border: "#785a32",
-          borderStrong: "#c89d54",
-          text: "#f0e1c2",
-          textMuted: "#b09670",
-          accent: "#d95d4c",
-          accent2: "#5fa876",
+          bg: "radial-gradient(circle at 50% 15%, #1d1522 0%, #120d15 68%, #0a070c 100%)",
+          cardBg: "rgba(25, 19, 29, 0.94)",
+          cardBgAlt: "rgba(16, 12, 19, 0.9)",
+          border: "#5c4a52",
+          borderStrong: "#b59150",
+          text: "#e8dfd2",
+          textMuted: "#a4949c",
+          accent: "#c49c52",
+          accent2: "#a6293c",
           headingFont: "'Palatino Linotype', 'Book Antiqua', Georgia, serif",
           bodyFont: "Georgia, serif",
-          monoFont: "'Courier New', monospace",
-          chipBg: "rgba(31, 24, 16, 0.94)",
-          tileBg: "rgba(40, 31, 21, 0.92)",
-          tileEmptyBg: "rgba(24, 18, 12, 0.6)",
-          shadow: "0 2px 12px rgba(0, 0, 0, 0.55)",
-          plateFrame: "border:2px solid #9a743b; box-shadow: 0 4px 18px rgba(0,0,0,0.65); background:#211911;",
+          monoFont: "'Consolas', monospace",
+          chipBg: "rgba(22, 16, 26, 0.94)",
+          tileBg: "rgba(30, 22, 34, 0.92)",
+          tileEmptyBg: "rgba(18, 13, 21, 0.65)",
+          shadow: "0 4px 16px rgba(0, 0, 0, 0.7), inset 0 0 0 1px rgba(181,145,80,0.22)",
+          plateFrame: "border:2px solid #7d623b; box-shadow: 0 0 0 2px #2a202b, 0 6px 20px rgba(0,0,0,0.85); background:#110d14;",
           isLight: false
         };
       }
       return {
-        bg: "radial-gradient(circle at 50% 20%, #efe0be 0%, #dcc597 68%, #caa974 100%)",
-        cardBg: "rgba(245, 232, 200, 0.82)",
-        cardBgAlt: "rgba(222, 198, 152, 0.68)",
-        border: "#856537",
-        borderStrong: "#593e1a",
-        text: "#2b1d0e",
-        textMuted: "#5e4628",
-        accent: "#7a1c1c",
-        accent2: "#3c694a",
+        bg: "radial-gradient(circle at 50% 15%, #f0eae0 0%, #e4dbcc 68%, #d4c7b4 100%)",
+        cardBg: "rgba(249, 245, 238, 0.9)",
+        cardBgAlt: "rgba(227, 218, 204, 0.78)",
+        border: "#7a685b",
+        borderStrong: "#594338",
+        text: "#1f181a",
+        textMuted: "#594a4f",
+        accent: "#781a28",
+        accent2: "#8a6830",
         headingFont: "'Palatino Linotype', 'Book Antiqua', Georgia, serif",
         bodyFont: "Georgia, serif",
-        monoFont: "'Courier New', monospace",
-        chipBg: "rgba(248, 238, 212, 0.9)",
-        tileBg: "rgba(239, 223, 186, 0.85)",
-        tileEmptyBg: "rgba(210, 184, 136, 0.42)",
-        shadow: "0 2px 10px rgba(56, 36, 10, 0.22)",
-        plateFrame: "border:2px solid #6e4f28; box-shadow: 0 4px 18px rgba(48,30,8,0.3); background:#e5d2a7;",
+        monoFont: "'Consolas', monospace",
+        chipBg: "rgba(250, 246, 239, 0.94)",
+        tileBg: "rgba(238, 231, 218, 0.9)",
+        tileEmptyBg: "rgba(214, 204, 188, 0.48)",
+        shadow: "0 3px 12px rgba(32, 20, 24, 0.24), inset 0 0 0 1px rgba(120,26,40,0.14)",
+        plateFrame: "border:2px solid #5e4b3e; box-shadow: 0 0 0 2px #cfc4b4, 0 4px 16px rgba(32,20,24,0.34); background:#1a141d;",
         isLight: true
       };
     case "cyberpunk":
@@ -175,44 +176,44 @@ function getThemeVars(themeId, colorMode = "dark") {
     default:
       if (!dark) {
         return {
-          bg: "linear-gradient(180deg, #f1f4f9 0%, #dfe6f0 100%)",
-          cardBg: "rgba(255, 255, 255, 0.92)",
-          cardBgAlt: "rgba(232, 238, 248, 0.85)",
-          border: "#98a9c4",
-          borderStrong: "#2c4a7a",
-          text: "#182233",
-          textMuted: "#51627d",
-          accent: "#9e6b00",
-          accent2: "#1f7a4c",
-          headingFont: "'Segoe UI', sans-serif",
-          bodyFont: "'Segoe UI', sans-serif",
+          bg: "linear-gradient(180deg, #f6efe0 0%, #e7dbc1 100%)",
+          cardBg: "rgba(252, 248, 238, 0.92)",
+          cardBgAlt: "rgba(234, 222, 198, 0.85)",
+          border: "#b39666",
+          borderStrong: "#751c20",
+          text: "#241b13",
+          textMuted: "#61503c",
+          accent: "#7a1d20",
+          accent2: "#996f24",
+          headingFont: "'Modesto Condensed', 'Palatino Linotype', Georgia, serif",
+          bodyFont: "'Signika', 'Segoe UI', sans-serif",
           monoFont: "'Consolas', monospace",
-          chipBg: "#ffffff",
-          tileBg: "#eef2f8",
-          tileEmptyBg: "rgba(218, 226, 238, 0.55)",
-          shadow: "0 2px 8px rgba(24, 34, 51, 0.1)",
-          plateFrame: "border:1.5px solid #8a9cb8; box-shadow: 0 3px 10px rgba(24,34,51,0.12); background:#e8eef6;",
+          chipBg: "#fffdf7",
+          tileBg: "#efe5cf",
+          tileEmptyBg: "rgba(226, 214, 188, 0.55)",
+          shadow: "0 2px 8px rgba(45, 30, 12, 0.14)",
+          plateFrame: "border:1.5px solid #8a682e; box-shadow: 0 0 0 1px #6e1a1e, 0 4px 14px rgba(45,30,12,0.28); background:#1d1619;",
           isLight: true
         };
       }
       return {
-        bg: "linear-gradient(180deg, #161b26 0%, #0f131c 100%)",
-        cardBg: "rgba(22, 28, 42, 0.92)",
-        cardBgAlt: "rgba(16, 21, 32, 0.85)",
-        border: "#34405a",
-        borderStrong: "#f2cf84",
-        text: "#e6ecf7",
-        textMuted: "#95a5c4",
-        accent: "#f2cf84",
-        accent2: "#4cd98a",
-        headingFont: "'Segoe UI', sans-serif",
-        bodyFont: "'Segoe UI', sans-serif",
+        bg: "linear-gradient(180deg, #1d181c 0%, #131016 100%)",
+        cardBg: "rgba(28, 23, 29, 0.94)",
+        cardBgAlt: "rgba(20, 16, 22, 0.88)",
+        border: "#6e5534",
+        borderStrong: "#c89d47",
+        text: "#efe7d6",
+        textMuted: "#b6a892",
+        accent: "#d4af37",
+        accent2: "#b5353a",
+        headingFont: "'Modesto Condensed', 'Palatino Linotype', Georgia, serif",
+        bodyFont: "'Signika', 'Segoe UI', sans-serif",
         monoFont: "'Consolas', monospace",
-        chipBg: "#171d2c",
-        tileBg: "#1d2436",
-        tileEmptyBg: "rgba(21, 27, 40, 0.55)",
-        shadow: "0 2px 10px rgba(0, 0, 0, 0.35)",
-        plateFrame: "border:1.5px solid #425170; box-shadow: 0 4px 14px rgba(0,0,0,0.45); background:#111622;",
+        chipBg: "rgba(24, 19, 25, 0.94)",
+        tileBg: "rgba(33, 26, 32, 0.92)",
+        tileEmptyBg: "rgba(20, 16, 22, 0.58)",
+        shadow: "0 2px 12px rgba(0, 0, 0, 0.55)",
+        plateFrame: "border:1.5px solid #c89d47; box-shadow: 0 0 0 1px #5c161b, 0 4px 16px rgba(0,0,0,0.72); background:#171215;",
         isLight: false
       };
   }

@@ -8,12 +8,13 @@
  * - Plus custom full-body 2:3 plate URL support (aligned to our downloadable 600x900 template!)
  */
 
-import { MODULE_ID } from "./anatomy-config.mjs";
+import { MODULE_ID, normalizeThemeId } from "./anatomy-config.mjs";
 
 export const ILLUSTRATED_THEME_PATHS = {
+  basic:      `modules/${MODULE_ID}/assets/themes/basic.jpg`,
   anatomical: `modules/${MODULE_ID}/assets/themes/anatomical.jpg`,
   cyberpunk:  `modules/${MODULE_ID}/assets/themes/cyberpunk.jpg`,
-  apothecary: `modules/${MODULE_ID}/assets/themes/apothecary.jpg`
+  gothic:     `modules/${MODULE_ID}/assets/themes/gothic.jpg`
 };
 
 function escAttr(s) {
@@ -55,7 +56,7 @@ function getOverlayStyleForRegion(reg, themeId, isSelected, { customPalette = nu
   const st = reg?.state || "healthy";
   const sev = Number(reg?.severity || 0);
   const isCyber = themeId === "cyberpunk";
-  const isLightParchment = themeId === "anatomical" || themeId === "apothecary";
+  const isLightParchment = themeId === "anatomical";
   const useCustom = Boolean(customPalette?.enabled);
   const opMult = Math.max(0.2, Math.min(1.6, Number(overlayOpacity || 1)));
 
@@ -180,13 +181,17 @@ function renderIllustratedPlateTheme(themeId, state, selectedRegionId, customReg
     ? (isDark
         ? "border:1.5px solid rgba(0,245,212,0.7); box-shadow:0 0 12px rgba(0,245,212,0.22), 0 4px 14px rgba(0,0,0,0.7); background:#060a14;"
         : "border:2px solid #008ca8; box-shadow:0 3px 12px rgba(0,110,140,0.22); background:#060a14;")
-    : themeId === "apothecary"
+    : themeId === "gothic"
       ? (isDark
-          ? "border:1.5px solid #9a743b; box-shadow:0 4px 16px rgba(0,0,0,0.7); background:#211911;"
-          : "border:1.5px solid #8a6d3b; box-shadow:0 4px 14px rgba(0,0,0,0.45); background:#e5d2a7;")
-      : (isDark
-          ? "border:1.5px solid #a88d5b; box-shadow:0 4px 16px rgba(0,0,0,0.7); background:#181c22;"
-          : "border:1.5px solid #bfa473; box-shadow:0 4px 14px rgba(0,0,0,0.45); background:#efe5cc;");
+          ? "border:2px solid #7d623b; box-shadow:0 0 0 2px #2a202b, 0 6px 20px rgba(0,0,0,0.85); background:#110d14;"
+          : "border:2px solid #5e4b3e; box-shadow:0 0 0 2px #cfc4b4, 0 4px 14px rgba(32,20,24,0.35); background:#1a141d;")
+      : themeId === "basic"
+        ? (isDark
+            ? "border:1.5px solid #c89d47; box-shadow:0 0 0 1px #5c161b, 0 4px 16px rgba(0,0,0,0.72); background:#171215;"
+            : "border:1.5px solid #8a682e; box-shadow:0 0 0 1px #6e1a1e, 0 4px 14px rgba(45,30,12,0.32); background:#1d1619;")
+        : (isDark
+            ? "border:1.5px solid #4eb8ad; box-shadow:0 4px 16px rgba(0,0,0,0.7); background:#131b23;"
+            : "border:1.5px solid #bfa473; box-shadow:0 4px 14px rgba(0,0,0,0.45); background:#efe5cc;");
 
   if (lighting) {
     const glowStr = Math.max(0, Math.min(32, Number(lighting.glowStrength ?? 10)));
@@ -203,8 +208,10 @@ function renderIllustratedPlateTheme(themeId, state, selectedRegionId, customReg
     const sat = Math.max(0, Math.min(220, Number(lighting.saturate ?? 100))) / 100;
     const sep = Math.max(0, Math.min(100, Number(lighting.sepia ?? 0))) / 100;
     imgFilter = `filter:brightness(${br.toFixed(2)}) contrast(${ct.toFixed(2)}) saturate(${sat.toFixed(2)}) sepia(${sep.toFixed(2)});`;
-  } else if (isDark && !customFullPlateUrl && (themeId === "anatomical" || themeId === "apothecary")) {
+  } else if (isDark && !customFullPlateUrl && themeId === "anatomical") {
     imgFilter = "filter:brightness(0.80) contrast(1.12) saturate(0.92);";
+  } else if (!isDark && !customFullPlateUrl && (themeId === "basic" || themeId === "gothic")) {
+    imgFilter = "filter:brightness(1.08) contrast(1.03);";
   }
 
   return `
@@ -219,13 +226,10 @@ function renderIllustratedPlateTheme(themeId, state, selectedRegionId, customReg
 }
 
 /**
- * Renders the chosen Visual Body Theme (`basic` vector OR illustrated/custom 2:3 full-body plate with overlays).
+ * Renders the chosen Visual Body Theme (all 4 built-in themes now use high-craft 2:3 full-body plates
+ * with aligned interactive SVG overlays, plus custom 600x900 full-body plate URL support).
  */
 export function renderBodySilhouetteByTheme(themeId, state, selectedRegionId, customRegionImages = {}, colorMode = "dark", opts = {}) {
-  const safeTheme = ["basic", "anatomical", "cyberpunk", "apothecary"].includes(themeId) ? themeId : "basic";
-  const hasCustomFullPlate = Boolean(String(opts.customFullPlateUrl || "").trim());
-  if (safeTheme === "basic" && !hasCustomFullPlate) {
-    return renderBasicTheme(state, selectedRegionId, opts.customPalette);
-  }
+  const safeTheme = normalizeThemeId(themeId);
   return renderIllustratedPlateTheme(safeTheme, state, selectedRegionId, customRegionImages, colorMode, opts);
 }

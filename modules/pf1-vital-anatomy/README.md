@@ -38,8 +38,9 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-vit
 2. **Equipping Gear:** Drag items onto worn gear slots or click the quick **Equip** button on inventory rows. Equipped items move from the inventory list into the Vitals gear slots while keeping all PF1e bonuses active.
 3. **Editing HP & Damage:** Click any region's current HP value (or General HP) to edit directly without forcing a damage/heal card, or use the region Damage / Heal buttons.
 4. **Called Shots:** Select a target body region in the attack dialog before rolling; use the resulting chat card button to apply damage to that region on hit.
-5. **Themes, Custom Art & Triggers:** Open the settings button in the Vitals panel to:
-   - Choose `Basic`, `Anatomical`, `Cyberpunk`, or `Apothecary`, toggle Dark/Light mode, and customize colors/lighting.
+5. **Themes, Full-Sheet Skinning, Custom Art & Triggers:** Open the settings button in the Vitals panel (or **Configure Settings -> Vitals**) to:
+   - Choose **`Basic`** (Native PF1e articulated oak & bronze mannequin), **`Anatomical`** (clinical medical plate with diagnostic grid), **`Cyberpunk`** (holo-biometric with scanlines and neon framing), or **`Gothic`** (old stone chapel carved effigy with ornate gothic borders), toggle Dark/Light mode, and customize colors/lighting.
+   - Set **Full-Sheet Theme Scope** to `Vitals Panel Only`, `Full Character & NPC Sheets`, or `Full Sheets + Item Sheets & D200 Windows`.
    - Download the overlay alignment template to plug in custom body art.
    - Add Triggers that activate buffs, items, macros, healing, or damage whenever a region crosses a threshold or a combat event fires.
    - Toggle limb immunity or custom anatomy regions per creature.

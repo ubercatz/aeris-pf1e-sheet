@@ -26,6 +26,12 @@ import {
 import { renderBodySilhouetteByTheme } from "./silhouette-themes.mjs";
 import { renderExpandedSummaryTakeover } from "./expanded-summary.mjs";
 import { openVitalsTriggersDialog, downloadCustomBodyTemplate } from "./vitals-triggers.mjs";
+import {
+  getActiveVisualTheme,
+  getActiveColorMode,
+  applyVitalsSheetTheme,
+  syncGlobalAndOpenSheetThemes
+} from "./sheet-themes.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -170,31 +176,12 @@ function buildSlotTileHtml(slotKey, slotLabel, item, canEdit) {
   `;
 }
 
-function getActiveVisualTheme(gmCfg) {
-  try {
-    const clientPref = globalThis.game?.settings?.get(MODULE_ID, "paperDollTheme");
-    if (clientPref && clientPref !== "world" && BODY_VISUAL_THEMES[clientPref]) return clientPref;
-  } catch (e) {}
-  const worldPref = gmCfg?.visualTheme;
-  return (worldPref && BODY_VISUAL_THEMES[worldPref]) ? worldPref : "basic";
-}
-
 function getActiveLayoutMode(gmCfg) {
   try {
     const clientPref = globalThis.game?.settings?.get(MODULE_ID, "paperDollLayoutMode");
     if (clientPref === "expanded" || clientPref === "docked") return clientPref;
   } catch (e) {}
   return gmCfg?.defaultLayoutMode === "expanded" ? "expanded" : "docked";
-}
-
-function getActiveColorMode(activeTheme, gmCfg) {
-  try {
-    const clientPref = globalThis.game?.settings?.get(MODULE_ID, "paperDollColorMode");
-    if (clientPref === "dark" || clientPref === "light") return clientPref;
-  } catch (e) {}
-  const worldPref = gmCfg?.defaultColorMode;
-  if (worldPref === "dark" || worldPref === "light") return worldPref;
-  return (activeTheme === "anatomical" || activeTheme === "apothecary") ? "light" : "dark";
 }
 
 function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, selectedRegionId = null, gmCfg = null, colorMode = "dark" } = {}) {
@@ -221,7 +208,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
   const slot = (k, lbl) => buildSlotTileHtml(k, lbl, equipData.slots[k], canEdit);
   const customPalette = cfg.customPalette?.enabled ? cfg.customPalette : null;
   const customFullPlateUrl = String(actor.flags?.[MODULE_ID]?.customFullPlateUrl || cfg.customFullPlateUrl || "").trim();
-  const isPlateView = activeTheme !== "basic" || Boolean(customFullPlateUrl);
+  const isPlateView = true;
   const genPct = Math.max(0, Math.min(100, Math.round((state.genHp.value / Math.max(1, state.genHp.max)) * 100)));
   const genColor = state.genHp.value <= 0 ? ((customPalette && customPalette.debilitated) || "#e74c3c")
     : genPct <= 35 ? ((customPalette && customPalette.crippled) || "#e67e22")
@@ -293,7 +280,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
       </div>
       <div class="va-pd-header-btns">
         <button type="button" class="va-mini-icon-btn va-expand-mode-btn" title="Expand Over Summary Tab">⛶</button>
-        <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)}">${themeMeta.icon}</button>
+        <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)}"><i class="fas fa-palette"></i></button>
         <button type="button" class="va-mini-icon-btn va-color-mode-btn" title="Color Mode: ${colorMode === "dark" ? "Dark" : "Light"}">${colorMode === "dark" ? "☀️" : "🌙"}</button>
         ${canEdit ? `<button type="button" class="va-mini-icon-btn va-triggers-btn" title="Vitals Event Triggers">⚡</button>` : ""}
         ${canEdit && !state.immune ? `<button type="button" class="va-mini-icon-btn va-fast-heal-btn" title="Fast Healing / Regeneration / Rest">💤</button>` : ""}
@@ -717,19 +704,21 @@ export function injectPaperDollPanel(app, html) {
   dock.style.setProperty("grid-row", "1 / -1", "important");
   dock.style.setProperty("display", hideLeftDockForExpanded ? "none" : "flex", "important");
   if (colorMode === "light") {
-    const lightBg = activeTheme === "apothecary" ? "linear-gradient(180deg, #ead8b2 0%, #d9c08e 100%)"
+    const lightBg = activeTheme === "gothic" ? "linear-gradient(180deg, #e9e2d6 0%, #d8cebe 100%)"
       : activeTheme === "anatomical" ? "linear-gradient(180deg, #f3e9d2 0%, #e6d5b4 100%)"
       : activeTheme === "cyberpunk" ? "linear-gradient(180deg, #e7f3f9 0%, #d2e5f0 100%)"
-      : "linear-gradient(180deg, #eef2f8 0%, #dce4f0 100%)";
+      : "linear-gradient(180deg, #f3ebda 0%, #e4d6b8 100%)";
     dock.style.setProperty("background", lightBg, "important");
     dock.style.setProperty("color", "#211a12", "important");
   } else {
-    const darkBg = activeTheme === "apothecary" ? "linear-gradient(180deg, #211911 0%, #15100a 100%)"
+    const darkBg = activeTheme === "gothic" ? "linear-gradient(180deg, #16101b 0%, #0d0911 100%)"
       : activeTheme === "cyberpunk" ? "linear-gradient(180deg, #090f1d 0%, #050811 100%)"
-      : "linear-gradient(180deg, #161a24 0%, #10131b 100%)";
+      : activeTheme === "anatomical" ? "linear-gradient(180deg, #121a22 0%, #0c1218 100%)"
+      : "linear-gradient(180deg, #1c161a 0%, #120f13 100%)";
     dock.style.setProperty("background", darkBg, "important");
-    dock.style.setProperty("color", "#e6ecf7", "important");
+    dock.style.setProperty("color", "#ece5d8", "important");
   }
+  applyVitalsSheetTheme(root, { themeId: activeTheme, colorMode, gmCfg });
   winContent.style.setProperty(
     "grid-template-columns",
     hideLeftDockForExpanded ? "0px minmax(0, 1fr)" : (collapsed ? "36px minmax(0, 1fr)" : "292px minmax(0, 1fr)"),
@@ -795,10 +784,11 @@ export function injectPaperDollPanel(app, html) {
 
   // ── Bind Dock Interactions ──
   const cycleVisualTheme = async () => {
-    const order = ["basic", "anatomical", "cyberpunk", "apothecary"];
+    const order = ["basic", "anatomical", "cyberpunk", "gothic"];
     const cur = getActiveVisualTheme(gmCfg);
     const next = order[(order.indexOf(cur) + 1) % order.length];
     try { await game.settings.set(MODULE_ID, "paperDollTheme", next); } catch (e) {}
+    syncGlobalAndOpenSheetThemes(gmCfg);
     injectPaperDollPanel(app, root);
   };
 
@@ -815,6 +805,7 @@ export function injectPaperDollPanel(app, html) {
   const toggleColorMode = async () => {
     const next = colorMode === "dark" ? "light" : "dark";
     try { await game.settings.set(MODULE_ID, "paperDollColorMode", next); } catch (e) {}
+    syncGlobalAndOpenSheetThemes(gmCfg);
     injectPaperDollPanel(app, root);
   };
 
