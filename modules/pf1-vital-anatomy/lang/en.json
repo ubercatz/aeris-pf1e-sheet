@@ -1,17 +1,5 @@
 {
-  "VITAL_ANATOMY": {
-    "Title": "PF1e Vital Anatomy & Paper Doll",
-    "CategoryLabel": "Vital Anatomy",
-    "TargetNegFloorAll": "All Limbs Negative Floor",
-    "TargetNegFloorHead": "Head Negative Floor",
-    "TargetNegFloorTorso": "Torso Negative Floor",
-    "TargetNegFloorArm": "Arms Negative Floor",
-    "TargetNegFloorLeg": "Legs Negative Floor",
-    "TargetNegFloorWing": "Wings Negative Floor",
-    "TargetMaxPct": "All Regions Max HP %",
-    "TargetMaxFlat": "All Regions Flat Max HP",
-    "TargetTraumaSave": "Limb Trauma Saving Throw",
-    "TargetCalledShot": "Called Shot Attack Bonus",
-    "TargetExtraCalls": "Extra Called Shots / Round"
-  }
+  "VITAL_ANATOMY.Title": "Vitals",
+  "VITAL_ANATOMY.GmControlTitle": "Vitals — GM Control Center",
+  "VITAL_ANATOMY.TargetsCategory": "Vitals"
 }

@@ -218,12 +218,13 @@ function getThemeVars(themeId, colorMode = "dark") {
   }
 }
 
-function getRegionStatusColor(reg, isLight) {
+function getRegionStatusColor(reg, isLight, customPalette = null) {
+  const useCustom = Boolean(customPalette?.enabled);
   if (!reg) return isLight ? "#6b5a42" : "#64748b";
-  if (reg.state === "debilitated") return isLight ? "#8f1414" : "#ff3b5c";
-  if (reg.state === "crippled") return isLight ? "#c0391c" : "#ff6b35";
-  if (reg.state === "injured") return isLight ? "#a66c00" : "#f5c542";
-  return isLight ? "#226b40" : "#2ecc71";
+  if (reg.state === "debilitated") return (useCustom && customPalette.debilitated) || (isLight ? "#8f1414" : "#ff3b5c");
+  if (reg.state === "crippled") return (useCustom && customPalette.crippled) || (isLight ? "#c0391c" : "#ff6b35");
+  if (reg.state === "injured") return (useCustom && customPalette.injured) || (isLight ? "#a66c00" : "#f5c542");
+  return (useCustom && customPalette.healthy) || (isLight ? "#226b40" : "#2ecc71");
 }
 
 function extractActorSummaryStats(actor) {
@@ -333,18 +334,33 @@ function buildExpandedSlotTile(slotKey, slotLabel, item, canEdit, tv) {
  * Builds the complete themed HTML for the Full-Screen Expanded Vital Summary dashboard.
  */
 function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorMode = "dark", selectedRegionId, gmCfg }) {
-  const tv = getThemeVars(activeTheme, colorMode);
+  const baseTv = getThemeVars(activeTheme, colorMode);
+  const customPalette = gmCfg?.customPalette?.enabled ? gmCfg.customPalette : null;
+  const tv = customPalette ? {
+    ...baseTv,
+    bg: customPalette.bg || baseTv.bg,
+    cardBg: customPalette.cardBg || baseTv.cardBg,
+    cardBgAlt: customPalette.bg || baseTv.cardBgAlt,
+    border: customPalette.border || baseTv.border,
+    borderStrong: customPalette.accent || baseTv.borderStrong,
+    text: customPalette.text || baseTv.text,
+    accent: customPalette.accent || baseTv.accent,
+    chipBg: customPalette.cardBg || baseTv.chipBg,
+    tileBg: customPalette.cardBg || baseTv.tileBg
+  } : baseTv;
+
   const themeMeta = BODY_VISUAL_THEMES[activeTheme] || BODY_VISUAL_THEMES.basic;
   const canEdit = Boolean(actor.isOwner || game.user?.isGM);
   const isGM = Boolean(game.user?.isGM);
   const stats = extractActorSummaryStats(actor);
   const selectedReg = (selectedRegionId && state.regionMap[selectedRegionId]) || state.regions[0] || null;
+  const customFullPlateUrl = String(actor.flags?.[MODULE_ID]?.customFullPlateUrl || gmCfg?.customFullPlateUrl || "").trim();
 
   const genPct = Math.max(0, Math.min(100, Math.round((state.genHp.value / Math.max(1, state.genHp.max)) * 100)));
-  const genColor = state.genHp.value <= 0 ? (tv.isLight ? "#a61c1c" : "#ff4757")
-    : genPct <= 35 ? (tv.isLight ? "#b84a14" : "#e67e22")
-    : genPct <= 70 ? (tv.isLight ? "#a67000" : "#f1c40f")
-    : (tv.isLight ? "#226b40" : "#2ecc71");
+  const genColor = state.genHp.value <= 0 ? ((customPalette && customPalette.debilitated) || (tv.isLight ? "#a61c1c" : "#ff4757"))
+    : genPct <= 35 ? ((customPalette && customPalette.crippled) || (tv.isLight ? "#b84a14" : "#e67e22"))
+    : genPct <= 70 ? ((customPalette && customPalette.injured) || (tv.isLight ? "#a67000" : "#f1c40f"))
+    : ((customPalette && customPalette.healthy) || (tv.isLight ? "#226b40" : "#2ecc71"));
 
   const xpPct = stats.xpMax > 0 ? Math.max(0, Math.min(100, Math.round((stats.xpValue / stats.xpMax) * 100))) : 0;
   const ts = state.traumaSave || { conMod: 0, deathSaveBonus: 0, traumaSaveBonus: 0, totalBonus: 0, baseDc: 100, failDamageFormula: "1d20" };
@@ -353,18 +369,21 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
 
   const slot = (k, lbl) => buildExpandedSlotTile(k, lbl, equipData.slots[k], canEdit, tv);
 
-  // Render hero-sized illustrated plate (`224×336px`) or large Basic SVG
+  // Render hero-sized illustrated/custom plate (`224×336px`) or large Basic SVG
   const heroPlateHtml = (() => {
-    const raw = renderBodySilhouetteByTheme(activeTheme, state, selectedReg?.id || null, gmCfg.customRegionImages, colorMode);
-    if (activeTheme === "basic") {
+    const raw = renderBodySilhouetteByTheme(activeTheme, state, selectedReg?.id || null, gmCfg.customRegionImages, colorMode, {
+      customFullPlateUrl,
+      customPalette,
+      plateLighting: gmCfg.plateLighting
+    });
+    if (activeTheme === "basic" && !customFullPlateUrl) {
       return `<div class="va-exp-basic-frame" style="width:210px; height:310px; display:flex; align-items:center; justify-content:center; border-radius:8px; padding:10px; margin:0 auto; ${tv.plateFrame}">${raw}</div>`;
     }
-    // Scale the illustrated plate smoothly to 224×336 hero centerpiece!
     return raw.replace(/width:196px;\s*height:294px;/, "width:224px; height:336px;");
   })();
 
   const regionCardsHtml = state.regions.map(r => {
-    const col = getRegionStatusColor(r, tv.isLight);
+    const col = getRegionStatusColor(r, tv.isLight, customPalette);
     const barPct = r.hp <= 0
       ? Math.min(100, Math.round((Math.abs(r.hp) / Math.max(1, Math.abs(r.negFloor))) * 100))
       : Math.min(100, Math.round((r.hp / Math.max(1, r.effectiveMax)) * 100));
@@ -374,7 +393,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
       <div class="va-exp-reg-card ${isSel ? "is-selected" : ""} ${r.needsTraumaSave ? "is-bleeding" : ""}" data-region="${r.id}"
            style="background:${tv.chipBg}; border:1.5px solid ${isSel ? tv.borderStrong : r.needsTraumaSave ? "#e74c3c" : tv.border}; color:${tv.text}; border-radius:6px; padding:5px 7px; cursor:pointer; box-shadow:${isSel ? tv.shadow : "none"};">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; font-size:0.82em;">
-          <strong style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(r.label)}${r.needsTraumaSave ? " 🩸" : r.stabilized ? " 🩹" : ""}</strong>
+          <strong style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escHtml(r.label)}</strong>
           <span style="font-family:${tv.monoFont}; font-weight:800; color:${col}; white-space:nowrap;">
             ${canEdit ? `<span class="va-editable-val va-exp-edit-limb-hp" data-region="${r.id}" title="Click to set ${escHtml(r.label)} HP directly (${r.negFloor} to ${r.effectiveMax})">${r.hp}</span>` : `${r.hp}`}<span style="opacity:0.7; font-weight:600;">/${r.effectiveMax}</span>
           </span>
@@ -388,7 +407,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
             ${r.needsTraumaSave ? `Save DC ${r.traumaSaveDc}` : escHtml(r.statusLabel)}
           </span>
         </div>
-        ${arm ? `<div style="font-size:0.69em; margin-top:2px; color:${arm.broken ? "#e74c3c" : tv.accent2}; font-weight:700;">🛡️ Armor: ${arm.hp}/${arm.max} (Hard ${arm.hardness})${arm.broken ? " · 💔 BROKEN" : ""}</div>` : ""}
+        ${arm ? `<div style="font-size:0.69em; margin-top:2px; color:${arm.broken ? "#e74c3c" : tv.accent2}; font-weight:700;">Armor: ${arm.hp}/${arm.max} (Hard ${arm.hardness})${arm.broken ? " · BROKEN" : ""}</div>` : ""}
       </div>
     `;
   }).join("");
@@ -400,8 +419,8 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
   const statBox = (label, val, rollAction = "", title = "") => `
     <div ${rollAction ? `class="va-exp-stat-box is-rollable" data-roll-action="${rollAction}"` : `class="va-exp-stat-box"`}
          title="${escHtml(title || label)}"
-         style="background:${tv.cardBgAlt}; border:1px solid ${tv.border}; border-radius:5px; padding:4px 5px; text-align:center; ${rollAction ? "cursor:pointer;" : ""}">
-      <div style="font-size:0.67em; text-transform:uppercase; letter-spacing:0.05em; color:${tv.textMuted};">${rollAction ? "🎲 " : ""}${escHtml(label)}</div>
+         style="background:${tv.cardBgAlt}; border:1px solid ${rollAction ? tv.borderStrong : tv.border}; border-radius:5px; padding:4px 5px; text-align:center; ${rollAction ? "cursor:pointer;" : ""}">
+      <div style="font-size:0.67em; text-transform:uppercase; letter-spacing:0.05em; color:${rollAction ? tv.accent : tv.textMuted};">${escHtml(label)}</div>
       <div style="font-size:1.05em; font-weight:800; font-family:${tv.monoFont}; color:${tv.text};">${escHtml(val)}</div>
     </div>
   `;
@@ -442,20 +461,21 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
 
         <div style="display:flex; flex-direction:column; gap:5px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-            <span style="font-size:0.74em; font-weight:800; color:${tv.textMuted};">${themeMeta.icon} ${escHtml(themeMeta.shortLabel)} View</span>
-            <div style="display:flex; gap:3px; flex-wrap:wrap; justify-content:flex-end;">
-              <button type="button" class="va-exp-icon-btn va-exp-theme-btn" title="Switch Visual Theme (${escHtml(themeMeta.label)})" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">${themeMeta.icon} Theme</button>
-              <button type="button" class="va-exp-icon-btn va-exp-color-mode-btn" title="Switch Dark / Light Mode (Currently ${colorMode === "dark" ? "Dark" : "Light"})" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">${colorMode === "dark" ? "☀️" : "🌙"}</button>
-              ${canEdit && !state.immune ? `<button type="button" class="va-exp-icon-btn va-exp-fast-heal-btn" title="Fast Healing / Regeneration / Rest" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">💤</button>` : ""}
-              ${(isGM || canEdit) ? `<button type="button" class="va-exp-icon-btn va-exp-preset-btn" title="Anatomy Preset / Immunity" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">🧬</button>` : ""}
-              ${isGM ? `<button type="button" class="va-exp-icon-btn va-exp-gm-btn" title="GM Vital Anatomy Control Center" style="padding:2px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em;">⚙️</button>` : ""}
-              <button type="button" class="va-exp-icon-btn va-exp-dock-toggle-btn" title="Switch back to Docked Left Sidebar Mode" style="padding:2px 7px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:0.78em; font-weight:700;">◧ Dock</button>
+            <span style="font-size:0.74em; font-weight:800; color:${tv.textMuted};">${escHtml(themeMeta.shortLabel)} · ${colorMode === "dark" ? "Dark" : "Light"}</span>
+            <div style="display:flex; gap:3px; flex-wrap:nowrap; justify-content:flex-end;">
+              <button type="button" class="va-exp-icon-btn va-exp-theme-btn" title="Switch Visual Style (${escHtml(themeMeta.label)})" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">${themeMeta.icon}</button>
+              <button type="button" class="va-exp-icon-btn va-exp-color-mode-btn" title="Toggle Dark / Light Mode" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">${colorMode === "dark" ? "☀️" : "🌙"}</button>
+              ${canEdit ? `<button type="button" class="va-exp-icon-btn va-exp-triggers-btn" title="Vitals Event Triggers" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">⚡</button>` : ""}
+              ${canEdit && !state.immune ? `<button type="button" class="va-exp-icon-btn va-exp-fast-heal-btn" title="Fast Healing / Regeneration / Rest" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">💤</button>` : ""}
+              ${(isGM || canEdit) ? `<button type="button" class="va-exp-icon-btn va-exp-preset-btn" title="Anatomy Preset & Custom Art" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">🧬</button>` : ""}
+              ${isGM ? `<button type="button" class="va-exp-icon-btn va-exp-gm-btn" title="Vitals GM Control Center" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:13px;">⚙️</button>` : ""}
+              <button type="button" class="va-exp-icon-btn va-exp-dock-toggle-btn" title="Switch to Docked Sidebar Mode" style="width:26px; height:24px; padding:0; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:13px; font-weight:700;">◧</button>
             </div>
           </div>
 
           <div style="background:${tv.cardBgAlt}; border:1px solid ${tv.border}; border-radius:6px; padding:5px 8px;">
             <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.88em;">
-              <strong style="color:${tv.accent};">❤️ General HP</strong>
+              <strong style="color:${tv.accent};">General HP</strong>
               <span style="font-family:${tv.monoFont}; font-weight:800;">
                 ${canEdit ? `<span class="va-editable-val va-exp-edit-gen-hp" title="Click to set current General HP directly (Max HP is stat-determined)" style="color:${genColor};">${state.genHp.value}</span>` : `<span style="color:${genColor};">${state.genHp.value}</span>`}
                 <span style="color:${tv.textMuted};">/ ${state.genHp.max}</span>
@@ -473,12 +493,12 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
       ${bleedingRegions.length > 0 ? `
         <div style="background:rgba(192,57,43,0.22); border:1.5px solid #e74c3c; border-radius:7px; padding:6px 10px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
           <div style="font-size:0.84em; color:${tv.isLight ? "#6e1111" : "#ffd5d5"};">
-            <strong>🎲 Trauma Saving Throw Required!</strong> Bonus: <strong>${tsSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Anat +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong> limb dmg
+            <strong>Trauma Saving Throw Required</strong> · Bonus: <strong>${tsSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Vitals +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong> limb dmg
           </div>
           <div style="display:flex; gap:5px; flex-wrap:wrap;">
             ${bleedingRegions.map(br => `
               <button type="button" class="va-exp-trauma-btn" data-region="${br.id}" style="padding:3px 9px; border-radius:4px; background:#8b1e16; color:#fff; border:1px solid #ff7675; font-weight:700; cursor:pointer; font-size:0.8em;">
-                🎲 Roll ${escHtml(br.label)} (DC ${br.traumaSaveDc})
+                Roll ${escHtml(br.label)} (DC ${br.traumaSaveDc})
               </button>
             `).join("")}
           </div>
@@ -491,7 +511,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
         <!-- LEFT COLUMN: DEFENSES, SAVES, OFFENSE, SPEED & UPPER WORN GEAR -->
         <div style="display:flex; flex-direction:column; gap:8px; min-width:0;">
           <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">
-            <div style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent}; margin-bottom:6px;">🛡️ Defenses &amp; Combat</div>
+            <div style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent}; margin-bottom:6px;">Defenses &amp; Combat</div>
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:5px;">
               ${statBox("AC", stats.acNormal)}
               ${statBox("Touch", stats.acTouch)}
@@ -508,7 +528,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
           </section>
 
           <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">
-            <div style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent}; margin-bottom:6px;">🎲 Saving Throws &amp; Speed</div>
+            <div style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent}; margin-bottom:6px;">Saving Throws &amp; Speed</div>
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:5px;">
               ${statBox("Fort", fmtSigned(stats.fort), "fort", "Click to roll Fortitude Save")}
               ${statBox("Ref", fmtSigned(stats.ref), "ref", "Click to roll Reflex Save")}
@@ -526,7 +546,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
 
           <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-              <span style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent};">🎽 Worn Gear (Body)</span>
+              <span style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent};">Worn Gear</span>
               <span style="font-size:0.7em; color:${tv.textMuted};">Drop to equip</span>
             </div>
             <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:4px;">
@@ -542,12 +562,11 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
           </section>
         </div>
 
-        <!-- CENTER COLUMN: HERO ILLUSTRATED ANATOMY PLATE & SELECTED REGION INSPECTOR -->
+        <!-- CENTER COLUMN: HERO ILLUSTRATED PLATE & SELECTED REGION INSPECTOR -->
         <div style="display:flex; flex-direction:column; gap:8px; min-width:0; align-items:center;">
           ${state.immune ? `
             <div style="width:100%; background:${tv.cardBg}; border:1.5px solid ${tv.borderStrong}; border-radius:8px; padding:18px 12px; text-align:center;">
-              <div style="font-size:2em;">🛡️</div>
-              <strong style="font-family:${tv.headingFont}; font-size:1.05em;">Vital Anatomy Immune</strong>
+              <strong style="font-family:${tv.headingFont}; font-size:1.05em;">Vitals Immune</strong>
               <div style="font-size:0.82em; color:${tv.textMuted}; margin-top:4px;">No targetable vital regions (${escHtml(state.presetId)}).</div>
             </div>
           ` : `
@@ -555,8 +574,8 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
               ${heroPlateHtml}
               ${state.armorSummary?.mode !== "off" && state.armorSummary?.itemName ? `
                 <div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:4px; padding:4px 7px; border-radius:5px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; font-size:0.74em;">
-                  <span>🛡️ <strong>${escHtml(state.armorSummary.itemName)}</strong> ${state.armorSummary.mode === "hardness_dr" ? `(Limb DR -${state.armorSummary.hardnessDrFlat})` : `(Hard ${state.armorSummary.hardness})`}</span>
-                  ${canEdit && state.armorSummary.mode === "sectional_hp" ? `<button type="button" class="va-exp-repair-armor-btn" style="padding:1px 6px; border-radius:4px; background:${tv.cardBg}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:0.9em; font-weight:700;">🔧 Repair</button>` : ""}
+                  <span><strong>${escHtml(state.armorSummary.itemName)}</strong> ${state.armorSummary.mode === "hardness_dr" ? `(Limb DR -${state.armorSummary.hardnessDrFlat})` : `(Hard ${state.armorSummary.hardness})`}</span>
+                  ${canEdit && state.armorSummary.mode === "sectional_hp" ? `<button type="button" class="va-exp-repair-armor-btn" style="padding:1px 6px; border-radius:4px; background:${tv.cardBg}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:0.9em; font-weight:700;">Repair</button>` : ""}
                 </div>
               ` : ""}
               ${activeDebuffPills ? `
@@ -570,7 +589,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
               <div style="width:100%; background:${tv.cardBg}; border:1.5px solid ${tv.borderStrong}; border-radius:8px; padding:8px 9px; box-shadow:${tv.shadow}; display:flex; flex-direction:column; gap:5px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
                   <strong style="font-family:${tv.headingFont}; font-size:0.98em;">${escHtml(selectedReg.label)}</strong>
-                  <span style="font-family:${tv.monoFont}; font-weight:800; color:${getRegionStatusColor(selectedReg, tv.isLight)};">
+                  <span style="font-family:${tv.monoFont}; font-weight:800; color:${getRegionStatusColor(selectedReg, tv.isLight, customPalette)};">
                     ${canEdit ? `<span class="va-editable-val va-exp-edit-limb-hp" data-region="${selectedReg.id}" title="Click to set ${escHtml(selectedReg.label)} HP directly">${selectedReg.hp}</span>` : `${selectedReg.hp}`} / ${selectedReg.effectiveMax} HP
                   </span>
                 </div>
@@ -579,8 +598,8 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
                 </div>
                 <div style="font-size:0.75em; padding:4px 6px; border-radius:4px; background:${selectedReg.needsTraumaSave ? "rgba(192,57,43,0.2)" : tv.cardBgAlt}; border:1px solid ${selectedReg.needsTraumaSave ? "#e74c3c" : tv.border};">
                   ${selectedReg.needsTraumaSave
-                    ? `🎲 <strong>Save DC ${selectedReg.traumaSaveDc}</strong> vs <strong>${tsSign}${ts.totalBonus}</strong> · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong>`
-                    : `🎲 Trauma Save Bonus <strong>${tsSign}${ts.totalBonus}</strong> · Base DC ${ts.baseDc} + |Neg HP|`
+                    ? `<strong>Save DC ${selectedReg.traumaSaveDc}</strong> vs <strong>${tsSign}${ts.totalBonus}</strong> · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong>`
+                    : `Trauma Save Bonus <strong>${tsSign}${ts.totalBonus}</strong> · Base DC ${ts.baseDc} + |Neg HP|`
                   }
                 </div>
                 ${Object.keys(selectedReg.activePenalties).length ? `
@@ -590,11 +609,11 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
                 ` : ""}
                 ${canEdit ? `
                   <div style="display:flex; gap:4px; flex-wrap:wrap; margin-top:2px;">
-                    <button type="button" class="va-exp-dmg-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:rgba(192,57,43,0.2); border:1px solid #c0392b; color:${tv.text}; font-weight:700; font-size:0.78em; cursor:pointer;">🩸 Damage</button>
-                    <button type="button" class="va-exp-heal-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:rgba(39,174,96,0.2); border:1px solid #27ae60; color:${tv.text}; font-weight:700; font-size:0.78em; cursor:pointer;">💚 Heal</button>
+                    <button type="button" class="va-exp-dmg-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:rgba(192,57,43,0.2); border:1px solid #c0392b; color:${tv.text}; font-weight:700; font-size:0.78em; cursor:pointer;">Damage</button>
+                    <button type="button" class="va-exp-heal-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:rgba(39,174,96,0.2); border:1px solid #27ae60; color:${tv.text}; font-weight:700; font-size:0.78em; cursor:pointer;">Heal</button>
                     ${selectedReg.hp < 0 && selectedReg.hp > selectedReg.negFloor ? `
-                      <button type="button" class="va-exp-stab-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:rgba(26,188,156,0.2); border:1px solid #1abc9c; color:${tv.text}; font-weight:700; font-size:0.78em; cursor:pointer;">🩹 Stabilize</button>
-                      <button type="button" class="va-exp-trauma-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:#8b1e16; border:1px solid #ff7675; color:#fff; font-weight:700; font-size:0.78em; cursor:pointer;">🎲 Save</button>
+                      <button type="button" class="va-exp-stab-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:rgba(26,188,156,0.2); border:1px solid #1abc9c; color:${tv.text}; font-weight:700; font-size:0.78em; cursor:pointer;">Stabilize</button>
+                      <button type="button" class="va-exp-trauma-btn" data-region="${selectedReg.id}" style="flex:1; padding:4px 6px; border-radius:4px; background:#8b1e16; border:1px solid #ff7675; color:#fff; font-weight:700; font-size:0.78em; cursor:pointer;">Save</button>
                     ` : ""}
                   </div>
                 ` : ""}
@@ -608,7 +627,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
           ${!state.immune ? `
             <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-                <span style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent};">🦴 Vital Regions (${state.regions.length})</span>
+                <span style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent};">Vital Regions (${state.regions.length})</span>
                 <span style="font-size:0.69em; color:${tv.textMuted};">Click HP to edit</span>
               </div>
               <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:5px;">
@@ -619,7 +638,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
 
           <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-              <span style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent};">⚔️ Weapons &amp; Limbs (${equipData.allEquippedIds.size} Total)</span>
+              <span style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent};">Weapons &amp; Limbs (${equipData.allEquippedIds.size})</span>
             </div>
             <div style="display:grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap:4px;">
               ${slot("wrists", "Wrists")}
@@ -643,14 +662,13 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
           </section>
 
           <section style="background:${tv.cardBg}; border:1px solid ${tv.border}; border-radius:7px; padding:8px; box-shadow:${tv.shadow};">
-            <div style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent}; margin-bottom:6px;">⚡ Quick Actions &amp; Classes</div>
+            <div style="font-family:${tv.headingFont}; font-size:0.8em; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:${tv.accent}; margin-bottom:6px;">Quick Actions &amp; Classes</div>
             ${stats.quickActions.length ? `
               <div style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px;">
                 ${stats.quickActions.map(qa => `
                   <button type="button" class="va-exp-qa-btn" data-item-id="${qa.id}" title="Use ${escHtml(qa.name)}"
-                          style="display:flex; align-items:center; gap:5px; padding:3px 7px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em; font-weight:700;">
-                    <img src="${escHtml(qa.img || "icons/svg/sword.svg")}" width="16" height="16" style="border-radius:2px;" />
-                    <span>${escHtml(qa.name)}</span>
+                          style="padding:3px 8px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; color:${tv.text}; cursor:pointer; font-size:0.78em; font-weight:700;">
+                    ${escHtml(qa.name)}
                   </button>
                 `).join("")}
               </div>
@@ -660,10 +678,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
                 ${stats.classes.map(cls => `
                   <div class="va-exp-class-row" data-item-id="${cls.id}" title="Click to open class sheet"
                        style="display:flex; justify-content:space-between; align-items:center; padding:3px 6px; border-radius:4px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; font-size:0.78em; cursor:pointer;">
-                    <span style="display:flex; align-items:center; gap:5px;">
-                      <img src="${escHtml(cls.img)}" width="16" height="16" style="border-radius:2px;" />
-                      <strong>${escHtml(cls.name)}</strong>
-                    </span>
+                    <strong>${escHtml(cls.name)}</strong>
                     <span style="font-family:${tv.monoFont}; font-weight:800; color:${tv.accent};">Lv ${cls.level}</span>
                   </div>
                 `).join("")}
@@ -690,6 +705,7 @@ export function renderExpandedSummaryTakeover(app, root, actor, state, equipData
   onCycleTheme,
   onToggleColorMode,
   onToggleExpanded,
+  onOpenTriggers,
   onOpenPreset,
   onPromptNumber,
   onStartInlineEdit,
@@ -740,6 +756,12 @@ export function renderExpandedSummaryTakeover(app, root, actor, state, equipData
     ev.preventDefault();
     ev.stopPropagation();
     onToggleColorMode?.();
+  });
+
+  container.querySelector(".va-exp-triggers-btn")?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    onOpenTriggers?.();
   });
 
   container.querySelector(".va-exp-dock-toggle-btn")?.addEventListener("click", (ev) => {

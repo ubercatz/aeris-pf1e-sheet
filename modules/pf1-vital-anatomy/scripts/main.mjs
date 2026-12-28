@@ -35,10 +35,17 @@ import {
   handleCombatTurnTraumaSaves
 } from "./combat-hooks.mjs";
 import { VitalAnatomyGmControlApp, openVitalAnatomyGmSettings } from "./gm-control-center.mjs";
+import {
+  evaluateVitalsTriggers,
+  openVitalsTriggersDialog,
+  downloadCustomBodyTemplate,
+  buildCustomBodyTemplateSvg,
+  VitalsTriggersApp
+} from "./vitals-triggers.mjs";
 
 Hooks.once("init", () => {
   game.settings.register(MODULE_ID, "vitalAnatomyConfig", {
-    name: "Vital Anatomy & Paper Doll Configuration",
+    name: "Vitals Configuration",
     scope: "world",
     config: false,
     type: Object,
@@ -46,7 +53,7 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "paperDollCollapsed", {
-    name: "Collapse Paper-Doll Dock",
+    name: "Collapse Vitals Panel",
     scope: "client",
     config: false,
     type: Boolean,
@@ -54,7 +61,7 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "paperDollTheme", {
-    name: "Paper-Doll Visual Theme",
+    name: "Vitals Visual Theme",
     scope: "client",
     config: false,
     type: String,
@@ -62,7 +69,7 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "paperDollLayoutMode", {
-    name: "Paper-Doll Layout Mode (Docked vs Expanded Summary)",
+    name: "Vitals Layout Mode",
     scope: "client",
     config: false,
     type: String,
@@ -70,7 +77,7 @@ Hooks.once("init", () => {
   });
 
   game.settings.register(MODULE_ID, "paperDollColorMode", {
-    name: "Paper-Doll Color Mode (Theme Default / Dark / Light)",
+    name: "Vitals Color Mode",
     scope: "client",
     config: false,
     type: String,
@@ -78,15 +85,14 @@ Hooks.once("init", () => {
   });
 
   game.settings.registerMenu(MODULE_ID, "vitalAnatomyControlMenu", {
-    name: "Vital Anatomy & Paper Doll: GM Control Center",
+    name: "Vitals GM Control Center",
     label: "Open GM Control Center",
-    hint: "Configure overlapping region HP %, negative floor scaling, gradual debuff tables, trauma save fail damage, called shot rules, and creature immunities.",
+    hint: "Configure region HP %, negative floor scaling, debuff tables, visual themes, colors/lighting, armor trauma, event triggers, and immunities.",
     icon: "fas fa-heart-pulse",
     type: VitalAnatomyGmControlApp,
     restricted: true
   });
 
-  // Register custom Vital Anatomy targets into PF1e v12's native Changes dropdown!
   registerVitalAnatomyPf1Targets();
 });
 
@@ -94,8 +100,7 @@ Hooks.once("ready", () => {
   if (game.system?.id !== "pf1") return;
   registerVitalAnatomyPf1Targets();
 
-  // Expose public API for macros, GMs, and cross-module synergy (e.g. PF1e D200 Master)
-  game.vitalAnatomy = {
+  const api = {
     MODULE_ID,
     VITAL_ANATOMY_CHANGE_TARGETS,
     ANATOMY_PRESETS,
@@ -113,11 +118,18 @@ Hooks.once("ready", () => {
     setLimbHpDirect,
     setActorGeneralHpDirect,
     repairArmorSections,
+    evaluateVitalsTriggers,
+    openTriggers: openVitalsTriggersDialog,
+    downloadTemplate: downloadCustomBodyTemplate,
+    buildCustomBodyTemplateSvg,
     openSettings: openVitalAnatomyGmSettings,
-    VitalAnatomyGmControlApp
+    VitalAnatomyGmControlApp,
+    VitalsTriggersApp
   };
+  game.vitalAnatomy = api;
+  game.vitals = api;
 
-  console.log(`[${MODULE_ID}] PF1e Vital Anatomy & Paper Doll ready (D200 Auto-Bridge: ${isD200ModeForActor() ? "ACTIVE 10x" : "Classic 1x"})`);
+  console.log(`[${MODULE_ID}] Vitals ready (D200 Auto-Bridge: ${isD200ModeForActor() ? "ACTIVE 10x" : "Classic 1x"})`);
 });
 
 // ── Actor Sheet Left-Hand Paper-Doll Dock & Inventory Filter ──

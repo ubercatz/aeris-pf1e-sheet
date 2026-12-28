@@ -25,6 +25,7 @@ import {
 } from "./anatomy-engine.mjs";
 import { renderBodySilhouetteByTheme } from "./silhouette-themes.mjs";
 import { renderExpandedSummaryTakeover } from "./expanded-summary.mjs";
+import { openVitalsTriggersDialog, downloadCustomBodyTemplate } from "./vitals-triggers.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -130,14 +131,16 @@ export function partitionEquippedItemsForPaperDoll(actor) {
   return { slots, slotless, allEquippedIds };
 }
 
-function getRegionColor(reg) {
+function getRegionColor(reg, customPalette = null) {
+  const useCustom = Boolean(customPalette?.enabled);
   if (!reg) return "#3d4a5e";
-  if (reg.state === "debilitated") return "#8e1c1c";
-  if (reg.state === "crippled") return "#d94336";
+  if (reg.state === "debilitated") return (useCustom && customPalette.debilitated) || "#8e1c1c";
+  if (reg.state === "crippled") return (useCustom && customPalette.crippled) || "#d94336";
   if (reg.state === "injured") {
+    if (useCustom && customPalette.injured) return customPalette.injured;
     return reg.severity >= 0.6 ? "#e67e22" : "#f1c40f";
   }
-  return "#2ecc71";
+  return (useCustom && customPalette.healthy) || "#2ecc71";
 }
 
 function buildSlotTileHtml(slotKey, slotLabel, item, canEdit) {
@@ -207,24 +210,30 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
     const bleedingCount = state.regions.filter(r => r.needsTraumaSave).length;
     return `
       <div class="va-collapsed-rail">
-        <button type="button" class="va-toggle-collapse-btn" title="Expand Vital Anatomy & Paper Doll Panel">»</button>
-        <div class="va-rail-label" title="Vital Anatomy & Paper Doll">ANATOMY</div>
-        ${bleedingCount > 0 ? `<span class="va-rail-dot is-bleeding" title="${bleedingCount} Bleeding Limb(s)!">🩸${bleedingCount}</span>` : injuredCount > 0 ? `<span class="va-rail-dot is-injured" title="${injuredCount} Injured Region(s)">⚠️${injuredCount}</span>` : `<span class="va-rail-dot is-ok" title="All Regions Intact">✓</span>`}
-        <span class="va-rail-eq" title="${equipData.allEquippedIds.size} Equipped Items">🛡️${equipData.allEquippedIds.size}</span>
+        <button type="button" class="va-toggle-collapse-btn" title="Expand Vitals Panel">»</button>
+        <div class="va-rail-label" title="Vitals">VITALS</div>
+        ${bleedingCount > 0 ? `<span class="va-rail-dot is-bleeding" title="${bleedingCount} Bleeding Region(s)">${bleedingCount}</span>` : injuredCount > 0 ? `<span class="va-rail-dot is-injured" title="${injuredCount} Injured Region(s)">${injuredCount}</span>` : `<span class="va-rail-dot is-ok" title="All Regions Intact">✓</span>`}
+        <span class="va-rail-eq" title="${equipData.allEquippedIds.size} Equipped Items">${equipData.allEquippedIds.size}</span>
       </div>
     `;
   }
 
   const slot = (k, lbl) => buildSlotTileHtml(k, lbl, equipData.slots[k], canEdit);
+  const customPalette = cfg.customPalette?.enabled ? cfg.customPalette : null;
+  const customFullPlateUrl = String(actor.flags?.[MODULE_ID]?.customFullPlateUrl || cfg.customFullPlateUrl || "").trim();
+  const isPlateView = activeTheme !== "basic" || Boolean(customFullPlateUrl);
   const genPct = Math.max(0, Math.min(100, Math.round((state.genHp.value / Math.max(1, state.genHp.max)) * 100)));
-  const genColor = state.genHp.value <= 0 ? "#e74c3c" : genPct <= 35 ? "#e67e22" : genPct <= 70 ? "#f1c40f" : "#2ecc71";
+  const genColor = state.genHp.value <= 0 ? ((customPalette && customPalette.debilitated) || "#e74c3c")
+    : genPct <= 35 ? ((customPalette && customPalette.crippled) || "#e67e22")
+    : genPct <= 70 ? ((customPalette && customPalette.injured) || "#f1c40f")
+    : ((customPalette && customPalette.healthy) || "#2ecc71");
 
   const ts = state.traumaSave || { conMod: 0, deathSaveBonus: 0, traumaSaveBonus: 0, totalBonus: 0, baseDc: 100, failDamageFormula: "1d20" };
   const tsSign = ts.totalBonus >= 0 ? "+" : "";
   const bleedingRegions = state.regions.filter(r => r.needsTraumaSave);
 
   const regionChipsHtml = state.regions.map(r => {
-    const col = getRegionColor(r);
+    const col = getRegionColor(r, customPalette);
     const barPct = r.hp <= 0
       ? Math.min(100, Math.round((Math.abs(r.hp) / Math.max(1, Math.abs(r.negFloor))) * 100))
       : Math.min(100, Math.round((r.hp / Math.max(1, r.effectiveMax)) * 100));
@@ -234,7 +243,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
     return `
       <div class="va-region-chip ${isSel ? "is-selected" : ""} ${r.needsTraumaSave ? "is-bleeding" : ""}" data-region="${r.id}" title="${escHtml(r.label)}: ${r.hp}/${r.effectiveMax} HP (Base ${r.baseMax}, -Max ${r.negFloor}) — ${escHtml(r.statusLabel)}${r.needsTraumaSave ? ` · Save DC ${r.traumaSaveDc}` : ""}">
         <div class="va-region-chip-top">
-          <strong>${escHtml(r.shortLabel)}${r.needsTraumaSave ? " 🩸" : r.stabilized ? " 🩹" : ""}</strong>
+          <strong>${escHtml(r.shortLabel)}</strong>
           <span class="va-chip-hp-wrap" style="color:${col}; font-weight:700;">
             ${canEdit ? `<span class="va-editable-val va-edit-limb-hp" data-region="${r.id}" title="Click to set ${escHtml(r.label)} HP directly (${r.negFloor} to ${r.effectiveMax})">${r.hp}</span>` : `<span>${r.hp}</span>`}<span class="va-hp-cap">/${r.effectiveMax}</span>
           </span>
@@ -244,7 +253,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         </div>
         <div class="va-region-chip-sub">
           <span>B:${r.baseMax} · ${r.negFloor}</span>
-          ${r.needsTraumaSave ? `<span class="va-chip-dc">DC ${r.traumaSaveDc}</span>` : armSec ? `<span class="va-chip-arm ${armSec.broken ? "is-broken" : ""}">${armSec.broken ? "💔0" : `🛡️${armSec.hp}`}</span>` : ""}
+          ${r.needsTraumaSave ? `<span class="va-chip-dc">DC ${r.traumaSaveDc}</span>` : armSec ? `<span class="va-chip-arm ${armSec.broken ? "is-broken" : ""}">${armSec.broken ? "Broken" : `Arm ${armSec.hp}`}</span>` : ""}
         </div>
         ${armSec ? `<div class="va-arm-mini-bar"><div style="width:${armBarPct}%;"></div></div>` : ""}
       </div>
@@ -261,15 +270,15 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
     if (as.mode === "sectional_hp") {
       return `
         <div class="va-armor-mode-strip ${as.brokenCount > 0 ? "has-broken" : ""}">
-          <span>🛡️ <strong>${escHtml(as.itemName)}</strong> (Hard ${as.hardness}${as.brokenCount > 0 ? ` · <b style="color:#ff8a8a;">${as.brokenCount} Broken</b>` : ""})</span>
-          ${canEdit ? `<button type="button" class="va-mini-text-btn va-repair-armor-btn" title="Repair all localized armor sections">🔧 Repair</button>` : ""}
+          <span><strong>${escHtml(as.itemName)}</strong> (Hard ${as.hardness}${as.brokenCount > 0 ? ` · <b style="color:#ff8a8a;">${as.brokenCount} Broken</b>` : ""})</span>
+          ${canEdit ? `<button type="button" class="va-mini-text-btn va-repair-armor-btn" title="Repair all localized armor sections">Repair</button>` : ""}
         </div>
       `;
     }
     if (as.mode === "hardness_dr" && as.hardnessDrFlat > 0) {
       return `
         <div class="va-armor-mode-strip">
-          <span>🛡️ <strong>${escHtml(as.itemName)}</strong>: Limb Hardness DR <strong>-${as.hardnessDrFlat}</strong> (${as.hardnessDrPct}% of ${as.hardness})</span>
+          <span><strong>${escHtml(as.itemName)}</strong>: Limb DR <strong>-${as.hardnessDrFlat}</strong> (${as.hardnessDrPct}% of ${as.hardness})</span>
         </div>
       `;
     }
@@ -279,26 +288,26 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
   return `
     <div class="va-pd-header">
       <div class="va-pd-title">
-        <span>🦴 Vital Anatomy</span>
+        <span>Vitals</span>
         <span class="va-pd-mode-pill">${state.isD200 ? "D200" : "PF1e"}</span>
       </div>
       <div class="va-pd-header-btns">
-        <button type="button" class="va-mini-icon-btn va-expand-mode-btn" title="Switch to Full-Screen Expanded Vital Summary Mode">⛶</button>
-        <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)} (Click to switch theme)">${themeMeta.icon}</button>
-        <button type="button" class="va-mini-icon-btn va-color-mode-btn" title="Toggle Dark / Light Mode (Currently ${colorMode === "dark" ? "Dark" : "Light"})">${colorMode === "dark" ? "☀️" : "🌙"}</button>
-        ${canEdit && !state.immune ? `<button type="button" class="va-mini-icon-btn va-fast-heal-btn" title="Apply Fast Healing / Regeneration / Rest to General HP + All Damaged Limbs">💤</button>` : ""}
-        ${(isGM || canEdit) ? `<button type="button" class="va-mini-icon-btn va-preset-btn" title="Configure Creature Anatomy Preset / Immunity">🧬</button>` : ""}
-        ${isGM ? `<button type="button" class="va-mini-icon-btn va-gm-cfg-btn" title="Open GM Vital Anatomy Control Center">⚙️</button>` : ""}
-        <button type="button" class="va-mini-icon-btn va-toggle-collapse-btn" title="Collapse Paper-Doll Panel">«</button>
+        <button type="button" class="va-mini-icon-btn va-expand-mode-btn" title="Expand Over Summary Tab">⛶</button>
+        <button type="button" class="va-mini-icon-btn va-theme-cycle-btn" title="Visual Style: ${escHtml(themeMeta.label)}">${themeMeta.icon}</button>
+        <button type="button" class="va-mini-icon-btn va-color-mode-btn" title="Color Mode: ${colorMode === "dark" ? "Dark" : "Light"}">${colorMode === "dark" ? "☀️" : "🌙"}</button>
+        ${canEdit ? `<button type="button" class="va-mini-icon-btn va-triggers-btn" title="Vitals Event Triggers">⚡</button>` : ""}
+        ${canEdit && !state.immune ? `<button type="button" class="va-mini-icon-btn va-fast-heal-btn" title="Fast Healing / Regeneration / Rest">💤</button>` : ""}
+        ${(isGM || canEdit) ? `<button type="button" class="va-mini-icon-btn va-preset-btn" title="Anatomy Preset & Custom Art">🧬</button>` : ""}
+        ${isGM ? `<button type="button" class="va-mini-icon-btn va-gm-cfg-btn" title="Vitals GM Control Center">⚙️</button>` : ""}
+        <button type="button" class="va-mini-icon-btn va-toggle-collapse-btn" title="Collapse Vitals Panel">«</button>
       </div>
     </div>
 
-    <!-- General HP Header Bar (Current HP is click-to-edit; Max HP is stat-determined read-only!) -->
     <div class="va-gen-hp-card">
       <div class="va-gen-hp-top">
-        <span class="va-gen-hp-label">❤️ General HP</span>
+        <span class="va-gen-hp-label">General HP</span>
         <span class="va-gen-hp-nums">
-          ${canEdit ? `<span class="va-editable-val va-edit-gen-hp" title="Click to set current General HP directly (Max HP is stat-determined)" style="color:${genColor};">${state.genHp.value}</span>` : `<span style="color:${genColor};">${state.genHp.value}</span>`}
+          ${canEdit ? `<span class="va-editable-val va-edit-gen-hp" title="Click to set current General HP directly" style="color:${genColor};">${state.genHp.value}</span>` : `<span style="color:${genColor};">${state.genHp.value}</span>`}
           <span class="va-gen-hp-max">/ ${state.genHp.max}</span>
         </span>
       </div>
@@ -309,31 +318,31 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
 
     ${state.immune ? `
       <div class="va-immune-banner">
-        🛡️ <strong>Vital Anatomy Immune</strong><br/>
+        <strong>Vitals Immune</strong><br/>
         <span>This creature has no targetable vital regions (${escHtml(state.presetId)}).</span>
       </div>
     ` : `
       ${bleedingRegions.length > 0 ? `
         <div class="va-trauma-alert-bar">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:4px;">
-            <strong>🎲 Trauma Save Needed (${bleedingRegions.length})</strong>
+            <strong>Trauma Save Needed (${bleedingRegions.length})</strong>
             <span style="font-size:0.86em;">Bonus <b>${tsSign}${ts.totalBonus}</b></span>
           </div>
           <div style="display:flex; flex-wrap:wrap; gap:4px; margin-top:3px;">
             ${bleedingRegions.map(br => `
               <button type="button" class="va-alert-save-btn va-trauma-region-btn" data-region="${br.id}" title="Roll Trauma Save for ${escHtml(br.label)} (DC ${br.traumaSaveDc}, Fail: ${escHtml(ts.failDamageFormula)})">
-                🎲 ${escHtml(br.shortLabel)} DC ${br.traumaSaveDc}
+                ${escHtml(br.shortLabel)} DC ${br.traumaSaveDc}
               </button>
             `).join("")}
           </div>
         </div>
       ` : ""}
 
-      <div class="va-anatomy-stage va-stage-theme-${activeTheme} ${activeTheme === "basic" ? "is-compact-stage" : "is-plate-stage"}" ${activeTheme === "basic" ? "" : `style="display:flex; flex-direction:column; align-items:stretch; gap:7px; padding:6px;"`}>
-        <div class="va-silhouette-wrap" ${activeTheme === "basic" ? "" : `style="width:100%; display:flex; justify-content:center; align-items:center; padding:0;"`}>
-          ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages, colorMode)}
+      <div class="va-anatomy-stage va-stage-theme-${activeTheme} ${isPlateView ? "is-plate-stage" : "is-compact-stage"}" ${isPlateView ? `style="display:flex; flex-direction:column; align-items:stretch; gap:7px; padding:6px;"` : ""}>
+        <div class="va-silhouette-wrap" ${isPlateView ? `style="width:100%; display:flex; justify-content:center; align-items:center; padding:0;"` : ""}>
+          ${renderBodySilhouetteByTheme(activeTheme, state, selectedRegionId, cfg.customRegionImages, colorMode, { customFullPlateUrl, customPalette, plateLighting: cfg.plateLighting })}
         </div>
-        <div class="va-region-grid" ${activeTheme === "basic" ? "" : `style="width:100%; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px;"`}>
+        <div class="va-region-grid" ${isPlateView ? `style="width:100%; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px;"` : ""}>
           ${regionChipsHtml}
         </div>
       </div>
@@ -351,22 +360,22 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         <div class="va-region-inspector">
           <div class="va-ri-head">
             <strong>${escHtml(selectedReg.label)}</strong>
-            <span style="color:${getRegionColor(selectedReg)}; font-weight:700;">
+            <span style="color:${getRegionColor(selectedReg, customPalette)}; font-weight:700;">
               ${canEdit ? `<span class="va-editable-val va-edit-limb-hp" data-region="${selectedReg.id}" title="Click to set ${escHtml(selectedReg.label)} HP directly (${selectedReg.negFloor} to ${selectedReg.effectiveMax})">${selectedReg.hp}</span>` : `<span>${selectedReg.hp}</span>`} / ${selectedReg.effectiveMax} HP
             </span>
           </div>
           <div class="va-ri-sub">
-            ${escHtml(selectedReg.statusLabel)} · Base Max: <strong>${selectedReg.baseMax}</strong> · -Max: <strong>${selectedReg.negFloor}</strong> · CS: <strong>${selectedReg.calledShotPenalty}</strong>
+            ${escHtml(selectedReg.statusLabel)} · Base: <strong>${selectedReg.baseMax}</strong> · -Max: <strong>${selectedReg.negFloor}</strong> · CS: <strong>${selectedReg.calledShotPenalty}</strong>
           </div>
           <div class="va-ri-save-row ${selectedReg.needsTraumaSave ? "is-urgent" : ""}">
             ${selectedReg.needsTraumaSave
-              ? `🎲 <strong>Save Required: DC ${selectedReg.traumaSaveDc}</strong> vs <strong>${tsSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Anat +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong>`
-              : `🎲 Trauma Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong> · Base DC ${ts.baseDc} + |Neg HP| · Fail: ${escHtml(ts.failDamageFormula)}`
+              ? `<strong>Save Required: DC ${selectedReg.traumaSaveDc}</strong> vs <strong>${tsSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Vitals +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${escHtml(ts.failDamageFormula)}</strong>`
+              : `Trauma Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong> · Base DC ${ts.baseDc} + |Neg HP| · Fail: ${escHtml(ts.failDamageFormula)}`
             }
           </div>
           ${selectedReg.armorSection ? `
             <div class="va-ri-armor-row ${selectedReg.armorSection.broken ? "is-broken" : ""}">
-              🛡️ ${escHtml(selectedReg.armorSection.armorName)}: <strong>${selectedReg.armorSection.hp}/${selectedReg.armorSection.max} HP</strong> (Hard ${selectedReg.armorSection.hardness})${selectedReg.armorSection.broken ? ` — <strong>💔 BROKEN (-${selectedReg.armorSection.acBonus} AC here)</strong>` : ""}
+              ${escHtml(selectedReg.armorSection.armorName)}: <strong>${selectedReg.armorSection.hp}/${selectedReg.armorSection.max} HP</strong> (Hard ${selectedReg.armorSection.hardness})${selectedReg.armorSection.broken ? ` — <strong>BROKEN (-${selectedReg.armorSection.acBonus} AC here)</strong>` : ""}
             </div>
           ` : ""}
           ${Object.keys(selectedReg.activePenalties).length ? `
@@ -374,21 +383,21 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
           ` : ""}
           ${canEdit ? `
             <div class="va-ri-actions">
-              <button type="button" class="va-ri-btn va-dmg-region-btn" data-region="${selectedReg.id}">🩸 Damage</button>
-              <button type="button" class="va-ri-btn va-heal-region-btn" data-region="${selectedReg.id}">💚 Heal</button>
+              <button type="button" class="va-ri-btn va-dmg-region-btn" data-region="${selectedReg.id}">Damage</button>
+              <button type="button" class="va-ri-btn va-heal-region-btn" data-region="${selectedReg.id}">Heal</button>
               ${selectedReg.hp < 0 && selectedReg.hp > selectedReg.negFloor ? `
-                <button type="button" class="va-ri-btn va-stab-region-btn" data-region="${selectedReg.id}">🩹 Stabilize</button>
-                <button type="button" class="va-ri-btn va-trauma-region-btn" data-region="${selectedReg.id}">🎲 Save</button>
+                <button type="button" class="va-ri-btn va-stab-region-btn" data-region="${selectedReg.id}">Stabilize</button>
+                <button type="button" class="va-ri-btn va-trauma-region-btn" data-region="${selectedReg.id}">Save</button>
               ` : ""}
             </div>
           ` : ""}
         </div>
-      ` : `<div class="va-ri-hint">Click any region to inspect · Click any HP number to edit directly · Trauma Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong></div>`}
+      ` : `<div class="va-ri-hint">Click any region to inspect · Click any HP number to edit directly · Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong></div>`}
     `}
 
     <div class="va-gear-section">
       <div class="va-gear-heading">
-        <span>🛡️ Worn Gear &amp; Weapons (${equipData.allEquippedIds.size})</span>
+        <span>Worn Gear &amp; Weapons (${equipData.allEquippedIds.size})</span>
         <span style="font-size:0.82em; opacity:0.7;">Drop to equip</span>
       </div>
       <div class="va-slots-grid">
@@ -453,9 +462,10 @@ async function openActorAnatomyPresetDialog(actor) {
   const curFlag = actor.flags?.[MODULE_ID] || {};
   const curPreset = curFlag.preset || "auto";
   const curImmune = curFlag.immune === true ? "true" : curFlag.immune === false ? "false" : "auto";
+  const curPlate = curFlag.customFullPlateUrl || "";
 
-  new DialogV2({
-    window: { title: `🧬 Anatomy Preset — ${actor.name}`, icon: "fas fa-dna" },
+  const dlg = new DialogV2({
+    window: { title: `Vitals Anatomy & Custom Art — ${actor.name}` },
     content: `
       <div style="display:flex; flex-direction:column; gap:10px; font-size:0.9em;">
         <div>
@@ -466,12 +476,20 @@ async function openActorAnatomyPresetDialog(actor) {
           </select>
         </div>
         <div>
-          <label style="font-weight:700; display:block; margin-bottom:3px;">Vital Anatomy Immunity Override</label>
+          <label style="font-weight:700; display:block; margin-bottom:3px;">Vitals Immunity Override</label>
           <select name="immune" style="width:100%;">
             <option value="auto" ${curImmune === "auto" ? "selected" : ""}>Use Global GM Immunity Rules</option>
             <option value="false" ${curImmune === "false" ? "selected" : ""}>Force Vulnerable (Has Vital Regions)</option>
             <option value="true" ${curImmune === "true" ? "selected" : ""}>Force Immune (No Vital Regions)</option>
           </select>
+        </div>
+        <div>
+          <label style="font-weight:700; display:block; margin-bottom:3px;">Custom Full-Body Plate Image URL (2:3 Ratio — Aligns with Template)</label>
+          <input type="text" name="customFullPlateUrl" value="${escHtml(curPlate)}" placeholder="Leave blank to use active theme plate" style="width:100%;" />
+          <div style="display:flex; gap:6px; margin-top:5px;">
+            <button type="button" class="va-dl-tpl-png" style="flex:1; padding:3px 6px; font-size:0.84em; cursor:pointer;">Download PNG Template (600x900)</button>
+            <button type="button" class="va-dl-tpl-svg" style="flex:1; padding:3px 6px; font-size:0.84em; cursor:pointer;">Download SVG Template</button>
+          </div>
         </div>
         <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
           <input type="checkbox" name="resetHp" />
@@ -482,18 +500,22 @@ async function openActorAnatomyPresetDialog(actor) {
     buttons: [
       {
         action: "save",
-        label: "Save Anatomy",
+        label: "Save",
         default: true,
-        callback: async (_ev, _btn, dlg) => {
-          const preset = dlg.element.querySelector('select[name="preset"]')?.value || "auto";
-          const imm = dlg.element.querySelector('select[name="immune"]')?.value || "auto";
-          const resetHp = Boolean(dlg.element.querySelector('input[name="resetHp"]')?.checked);
+        callback: async (_ev, _btn, dialog) => {
+          const preset = dialog.element.querySelector('select[name="preset"]')?.value || "auto";
+          const imm = dialog.element.querySelector('select[name="immune"]')?.value || "auto";
+          const plateUrl = String(dialog.element.querySelector('input[name="customFullPlateUrl"]')?.value || "").trim();
+          const resetHp = Boolean(dialog.element.querySelector('input[name="resetHp"]')?.checked);
 
           if (preset === "auto") await actor.unsetFlag(MODULE_ID, "preset");
           else await actor.setFlag(MODULE_ID, "preset", preset);
 
           if (imm === "auto") await actor.unsetFlag(MODULE_ID, "immune");
           else await actor.setFlag(MODULE_ID, "immune", imm === "true");
+
+          if (!plateUrl) await actor.unsetFlag(MODULE_ID, "customFullPlateUrl");
+          else await actor.setFlag(MODULE_ID, "customFullPlateUrl", plateUrl);
 
           if (resetHp) {
             await saveActorAnatomyRegions(actor, {});
@@ -503,7 +525,10 @@ async function openActorAnatomyPresetDialog(actor) {
       },
       { action: "cancel", label: "Cancel" }
     ]
-  }).render({ force: true });
+  });
+  await dlg.render({ force: true });
+  dlg.element?.querySelector(".va-dl-tpl-png")?.addEventListener("click", () => downloadCustomBodyTemplate("png"));
+  dlg.element?.querySelector(".va-dl-tpl-svg")?.addEventListener("click", () => downloadCustomBodyTemplate("svg"));
 }
 
 /**
@@ -542,8 +567,8 @@ function filterEquippedInventoryRows(root, actor, equipData, gmCfg) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = `va-quick-equip-btn ${isEquipped ? "is-equipped" : ""}`;
-    btn.title = isEquipped ? `Unequip ${item.name} back to Inventory` : `Quick Equip ${item.name} onto Paper-Doll`;
-    btn.textContent = isEquipped ? "× Unequip" : "🛡️ Equip";
+    btn.title = isEquipped ? `Unequip ${item.name} back to Inventory` : `Equip ${item.name} onto Vitals Panel`;
+    btn.textContent = isEquipped ? "Unequip" : "Equip";
     btn.style.cssText = isEquipped
       ? "margin-left:5px; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; line-height:1.4; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(192,57,43,0.22); color:#ffb8b8; border:1px solid rgba(231,76,60,0.65); white-space:nowrap;"
       : "margin-left:5px; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:700; line-height:1.4; height:auto; width:auto; flex:0 0 auto; cursor:pointer; background:rgba(46,204,113,0.18); color:#82f2b0; border:1px solid rgba(46,204,113,0.6); white-space:nowrap;";
@@ -573,7 +598,7 @@ function filterEquippedInventoryRows(root, actor, equipData, gmCfg) {
     const banner = document.createElement("div");
     banner.className = "va-inv-moved-banner";
     banner.innerHTML = `
-      <span>🛡️ <strong>${equipData.allEquippedIds.size}</strong> equipped item${equipData.allEquippedIds.size === 1 ? "" : "s"} ${showInList ? "shown in both Paper Doll & Inventory" : "moved to the left Paper-Doll Panel"}</span>
+      <span><strong>${equipData.allEquippedIds.size}</strong> equipped item${equipData.allEquippedIds.size === 1 ? "" : "s"} ${showInList ? "shown in both Vitals & Inventory" : "moved to Vitals Worn Gear"}</span>
       <button type="button" class="va-toggle-inv-list-btn">${showInList ? "Hide Equipped Here" : "Show in List"}</button>
     `;
     banner.querySelector(".va-toggle-inv-list-btn")?.addEventListener("click", (ev) => {
@@ -810,7 +835,13 @@ export function injectPaperDollPanel(app, html) {
     await toggleColorMode();
   });
 
-  // Mount or unmount the Full-Screen Expanded Vital Summary Takeover inside `.tab.summary`!
+  dock.querySelector(".va-triggers-btn")?.addEventListener("click", (ev) => {
+    ev.preventDefault();
+    ev.stopPropagation();
+    openVitalsTriggersDialog(actor);
+  });
+
+  // Mount or unmount the Full-Screen Expanded Vitals Summary Takeover inside `.tab.summary`!
   renderExpandedSummaryTakeover(app, root, actor, state, equipData, {
     expandedActive,
     activeTheme,
@@ -824,6 +855,7 @@ export function injectPaperDollPanel(app, html) {
     onCycleTheme: cycleVisualTheme,
     onToggleColorMode: toggleColorMode,
     onToggleExpanded: toggleExpandedLayout,
+    onOpenTriggers: () => openVitalsTriggersDialog(actor),
     onOpenPreset: () => openActorAnatomyPresetDialog(actor),
     onPromptNumber: promptNumberDialog,
     onStartInlineEdit: startInlineNumberEdit,

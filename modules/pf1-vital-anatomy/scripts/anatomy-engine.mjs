@@ -18,6 +18,7 @@ import {
   getAnatomyGmConfig,
   getEffectiveRegionDef
 } from "./anatomy-config.mjs";
+import { evaluateVitalsTriggers } from "./vitals-triggers.mjs";
 
 export function isD200ModeForActor(actor = null) {
   try {
@@ -663,10 +664,10 @@ export async function syncActorTraumaBuff(actor, anatomyState = null) {
     return;
   }
 
-  const descHtml = `<p>Automatically managed by <strong>PF1e Vital Anatomy</strong>. Penalties scale continuously as limb HP drops from 100% to 25% of current max HP, escalating at 0 HP (Crippled) and Negative Floor (Debilitated).</p><ul>${affectedLines}</ul>`;
+  const descHtml = `<p>Automatically managed by <strong>Vitals</strong>. Penalties scale continuously as limb HP drops from 100% to 25% of current max HP, escalating at 0 HP (Crippled) and Negative Floor (Debilitated).</p><ul>${affectedLines}</ul>`;
 
   const buildNewBuffDoc = () => ({
-    name: "Vital Anatomy: Trauma Penalties",
+    name: "Vitals: Trauma Penalties",
     type: "buff",
     img: "icons/svg/blood.svg",
     system: {
@@ -815,7 +816,20 @@ export async function setLimbHpDirect(actor, regionId, exactHp) {
       };
     }
   }
-  return await saveActorAnatomyRegions(actor, nextMap);
+  const updatedState = await saveActorAnatomyRegions(actor, nextMap);
+  const updatedReg = updatedState?.regionMap?.[regionId];
+  if (updatedReg) {
+    await evaluateVitalsTriggers({
+      actor,
+      regionId,
+      beforeRegion: reg,
+      afterRegion: updatedReg,
+      afterState: updatedState,
+      eventType: "direct",
+      helpers: { adjustHp: adjustActorGeneralHp, applyLimbDamage: applyTargetedLimbDamage, applyLimbHeal: applyTargetedLimbHealing }
+    });
+  }
+  return updatedState;
 }
 
 /**
@@ -970,6 +984,32 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
   const finalState = await saveActorAnatomyRegions(actor, nextMap);
   const updatedReg = finalState.regionMap[regionId];
 
+  // Evaluate Per-Actor + Global Vitals Triggers (thresholds, on_damage, and on_armor_break!)
+  const trigHelpers = { adjustHp: adjustActorGeneralHp, applyLimbDamage: applyTargetedLimbDamage, applyLimbHeal: applyTargetedLimbHealing, rollFn };
+  const firedTriggers = await evaluateVitalsTriggers({
+    actor,
+    regionId,
+    beforeRegion: targetRegion,
+    afterRegion: updatedReg,
+    afterState: finalState,
+    eventType: "damage",
+    amount: limbDmg,
+    helpers: trigHelpers
+  });
+  if (armorResult?.brokenNow) {
+    const breakTrigs = await evaluateVitalsTriggers({
+      actor,
+      regionId,
+      beforeRegion: targetRegion,
+      afterRegion: updatedReg,
+      afterState: finalState,
+      eventType: "armor_break",
+      amount: armorResult.armorDmgTaken,
+      helpers: trigHelpers
+    });
+    firedTriggers.push(...breakTrigs);
+  }
+
   if (postChat && typeof ChatMessage !== "undefined") {
     const stateColor = updatedReg.state === "debilitated" ? "#c0392b"
       : updatedReg.state === "crippled" ? "#e67e22"
@@ -979,17 +1019,20 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
     const traumaSaveBanner = updatedReg.needsTraumaSave
       ? `
         <div style="margin-top:5px; padding:5px 7px; border-radius:4px; background:rgba(192,57,43,0.16); border:1px solid rgba(231,76,60,0.6); font-size:0.83em;">
-          <strong style="color:#ff8a8a;">🎲 Trauma Save Required: DC ${updatedReg.traumaSaveDc}</strong>
-          <div style="margin-top:2px;">Save Bonus: <strong>${bonusSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Anatomy +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${ts.failDamageFormula}</strong> limb trauma dmg</div>
-          <button type="button" class="va-chat-trauma-btn" data-actor-uuid="${actor.uuid}" data-region-id="${regionId}" style="margin-top:5px; width:100%; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700;">🎲 Roll Trauma Save (${updatedReg.label} · DC ${updatedReg.traumaSaveDc})</button>
+          <strong style="color:#ff8a8a;">Trauma Save Required: DC ${updatedReg.traumaSaveDc}</strong>
+          <div style="margin-top:2px;">Save Bonus: <strong>${bonusSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Vitals +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${ts.failDamageFormula}</strong> limb trauma dmg</div>
+          <button type="button" class="va-chat-trauma-btn" data-actor-uuid="${actor.uuid}" data-region-id="${regionId}" style="margin-top:5px; width:100%; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700;">Roll Trauma Save (${updatedReg.label} · DC ${updatedReg.traumaSaveDc})</button>
         </div>
       `
+      : "";
+    const trigNote = firedTriggers.length
+      ? `<div style="font-size:0.8em; margin-top:3px; color:#d6b8ff;">Triggers: ${firedTriggers.map(f => `${f.name} (${f.resultSummary || f.actionMode})`).join(" · ")}</div>`
       : "";
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       content: `
         <div class="pf1 chat-card va-chat-card" style="padding:8px 10px; border-left:4px solid ${stateColor};">
-          <strong>🩸 ${actor.name} — ${updatedReg.label} Struck (${sourceLabel})</strong>
+          <strong>${actor.name} — ${updatedReg.label} Struck (${sourceLabel})</strong>
           <div style="font-size:0.86em; margin-top:3px;">
             Took <strong>${generalDmg}</strong> General HP (${afterGen.value}/${afterGen.max}) &amp; <strong>${limbDmg}</strong> <strong>${updatedReg.label}</strong> (${updatedReg.hp} / ${updatedReg.effectiveMax} HP · Base ${updatedReg.baseMax} · Floor ${updatedReg.negFloor}).
           </div>
@@ -997,13 +1040,14 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
           <div style="font-size:0.84em; margin-top:3px; color:${stateColor}; font-weight:700;">
             Condition: ${updatedReg.statusLabel}${updatedReg.state === "injured" ? ` (${Math.round(updatedReg.severity * 100)}% Minor Ramp)` : ""}
           </div>
+          ${trigNote}
           ${traumaSaveBanner}
         </div>
       `
     });
   }
 
-  return { state: finalState, region: updatedReg, dmg: limbDmg, generalDmg, armorResult, itemResult };
+  return { state: finalState, region: updatedReg, dmg: limbDmg, generalDmg, armorResult, itemResult, firedTriggers };
 }
 
 /**
@@ -1062,22 +1106,33 @@ export async function applyTargetedLimbHealing(actor, regionId, healAmount, { so
   const finalState = await saveActorAnatomyRegions(actor, nextMap);
   const updatedReg = finalState.regionMap[regionId];
 
+  const firedTriggers = await evaluateVitalsTriggers({
+    actor,
+    regionId,
+    beforeRegion: targetReg,
+    afterRegion: updatedReg,
+    afterState: finalState,
+    eventType: "heal",
+    amount: appliedToLimb,
+    helpers: { adjustHp: adjustActorGeneralHp, applyLimbDamage: applyTargetedLimbDamage, applyLimbHeal: applyTargetedLimbHealing }
+  });
+
   if (postChat && typeof ChatMessage !== "undefined") {
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       content: `
         <div class="pf1 chat-card va-chat-card" style="padding:8px 10px; border-left:4px solid #2ecc71;">
-          <strong>💚 ${actor.name} — ${updatedReg.label} Healed (${sourceLabel})</strong>
+          <strong>${actor.name} — ${updatedReg.label} Healed (${sourceLabel})</strong>
           <div style="font-size:0.86em; margin-top:3px;">
             Restored <strong>+${appliedToLimb} HP</strong> to <strong>${updatedReg.label}</strong> (${updatedReg.hp}/${updatedReg.effectiveMax} HP · Base ${updatedReg.baseMax})${overflow > 0 ? ` · Overflow <strong>+${overflow} HP</strong> applied to General HP (${afterGen.value}/${afterGen.max})` : ""}.
-            ${gmCfg.autoPassTraumaOnHealOrStabilize !== false && targetReg.hp < 0 ? `<div style="color:#2ecc71; margin-top:2px;">✔️ Trauma save auto-passed / stabilized by healing!</div>` : ""}
+            ${gmCfg.autoPassTraumaOnHealOrStabilize !== false && targetReg.hp < 0 ? `<div style="color:#2ecc71; margin-top:2px;">Trauma save auto-passed / stabilized by healing.</div>` : ""}
           </div>
         </div>
       `
     });
   }
 
-  return { state: finalState, region: updatedReg, healedLimb: appliedToLimb, overflowGeneral: overflow };
+  return { state: finalState, region: updatedReg, healedLimb: appliedToLimb, overflowGeneral: overflow, firedTriggers };
 }
 
 /**
@@ -1234,20 +1289,31 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
   const updatedState = await saveActorAnatomyRegions(actor, nextMap);
   const updatedReg = updatedState.regionMap[regionId];
 
+  const firedTriggers = await evaluateVitalsTriggers({
+    actor,
+    regionId,
+    beforeRegion: reg,
+    afterRegion: updatedReg,
+    afterState: updatedState,
+    eventType: passed ? "trauma_pass" : "trauma_fail",
+    amount: traumaDmg,
+    helpers: { adjustHp: adjustActorGeneralHp, applyLimbDamage: applyTargetedLimbDamage, applyLimbHeal: applyTargetedLimbHealing, rollFn }
+  });
+
   if (postChat && typeof ChatMessage !== "undefined") {
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
       content: `
         <div class="pf1 chat-card va-chat-card" style="padding:8px 10px; border-left:4px solid ${passed ? "#2ecc71" : updatedReg.state === "debilitated" ? "#8e1c1c" : "#e74c3c"};">
-          <strong>🎲 Limb Trauma Save: ${actor.name} (${reg.label})</strong>
+          <strong>Limb Trauma Save: ${actor.name} (${reg.label})</strong>
           <div style="font-size:0.85em; margin-top:3px;">
             Rolled <code>${dieFormula}(${dieTotal}) + ${totalBonus} = ${total}</code> vs DC <strong>${dc}</strong>
-            ${state.mods.deathSaveBonus || state.mods.traumaSaveBonus ? `<span style="color:#636e72;"> (CON ${conMod >= 0 ? "+" : ""}${conMod}${state.mods.deathSaveBonus ? `, Death +${state.mods.deathSaveBonus}` : ""}${state.mods.traumaSaveBonus ? `, Anatomy +${state.mods.traumaSaveBonus}` : ""})</span>` : ""}
+            ${state.mods.deathSaveBonus || state.mods.traumaSaveBonus ? `<span style="color:#636e72;"> (CON ${conMod >= 0 ? "+" : ""}${conMod}${state.mods.deathSaveBonus ? `, Death +${state.mods.deathSaveBonus}` : ""}${state.mods.traumaSaveBonus ? `, Vitals +${state.mods.traumaSaveBonus}` : ""})</span>` : ""}
           </div>
           <div style="font-size:0.86em; margin-top:3px; font-weight:700; color:${passed ? "#27ae60" : "#c0392b"};">
             ${passed
-              ? (becameStabilized ? "✔️ Passed & Stabilized! No extra trauma damage." : "✔️ Passed! Resisted trauma deterioration this round.")
-              : `❌ Failed! Took ${traumaDmg} trauma damage (${updatedReg.hp} / Floor ${updatedReg.negFloor})${updatedReg.state === "debilitated" ? " — 💀 LIMB RUINED / DEBILITATED!" : ""}`
+              ? (becameStabilized ? "Passed & Stabilized — No extra trauma damage." : "Passed — Resisted trauma deterioration this round.")
+              : `Failed — Took ${traumaDmg} trauma damage (${updatedReg.hp} / Floor ${updatedReg.negFloor})${updatedReg.state === "debilitated" ? " — LIMB RUINED / DEBILITATED!" : ""}`
             }
           </div>
         </div>
@@ -1255,7 +1321,7 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
     });
   }
 
-  return { passed, dieTotal, total, dc, traumaDmg, region: updatedReg, state: updatedState };
+  return { passed, dieTotal, total, dc, traumaDmg, region: updatedReg, state: updatedState, firedTriggers };
 }
 
 /**

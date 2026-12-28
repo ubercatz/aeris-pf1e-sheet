@@ -149,7 +149,7 @@ export function injectCalledShotModifier(app, html) {
   if (targetState?.immune) {
     box.innerHTML = `
       <div style="font-size:0.84em; color:#f39c12;">
-        🛡️ <strong>Targeted Strike:</strong> ${escHtml(targetActor.name)} is immune to Vital Anatomy called shots.
+        <strong>Targeted Strike:</strong> ${escHtml(targetActor.name)} is immune to Vitals called shots.
       </div>
     `;
   } else {
@@ -157,7 +157,7 @@ export function injectCalledShotModifier(app, html) {
       <label class="checkbox" style="display:flex; align-items:center; justify-content:space-between; gap:6px; cursor:pointer; font-size:0.88em; width:100%;">
         <span style="display:flex; align-items:center; gap:6px;">
           <input type="checkbox" class="va-cs-cb" ${isActive ? "checked" : ""} ${penCalc.blockedByLimit ? "disabled" : ""} />
-          <strong>🎯 Targeted Strike (Called Shot)</strong>
+          <strong>Targeted Strike (Called Shot)</strong>
         </span>
         <span class="va-cs-pen-badge" style="font-size:0.84em; font-weight:700; color:${penCalc.blockedByLimit ? "#e74c3c" : "#f5c542"};">
           ${penCalc.blockedByLimit ? `Limit (${penCalc.used}/${penCalc.maxFreeCalls} this rd)` : `${penCalc.totalPen} Atk`}
@@ -168,7 +168,7 @@ export function injectCalledShotModifier(app, html) {
           ${regionOptions.map(r => {
             const p = computeCalledShotPenaltyForAttack(actor, targetActor, r.id, gmCfg);
             const hpNote = r.hp !== null ? ` · ${r.hp}/${r.effectiveMax} HP` : "";
-            const armorNote = r.armorSection?.broken ? ` · 💔 Armor Broken (-${r.armorSection.acBonus} AC)` : (r.armorSection ? ` · 🛡️${r.armorSection.hp}/${r.armorSection.max}` : "");
+            const armorNote = r.armorSection?.broken ? ` · Armor Broken (-${r.armorSection.acBonus} AC)` : (r.armorSection ? ` · Armor ${r.armorSection.hp}/${r.armorSection.max}` : "");
             return `<option value="${r.id}" ${r.id === chosenRegionId ? "selected" : ""}>${escHtml(r.label)} (${p.totalPen} Atk${hpNote}${armorNote})</option>`;
           }).join("")}
         </select>
@@ -319,13 +319,13 @@ export function handleRenderAnatomyChatMessage(message, html) {
   bar.className = "va-called-shot-card-bar";
   bar.innerHTML = `
     <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
-      <strong style="color:#f5b7b1;">🎯 Called Shot → ${escHtml(cs.regionLabel)}</strong>
+      <strong style="color:#f5b7b1;">Called Shot -> ${escHtml(cs.regionLabel)}</strong>
       <span style="font-size:0.8em; color:#cfd8e6;">${cs.penalty} Atk${cs.targetActorName ? ` · vs ${escHtml(cs.targetActorName)}` : ""}</span>
     </div>
     <div style="display:flex; align-items:center; gap:5px;">
       <input type="number" class="va-cs-dmg-input" value="${dmgVal > 0 ? dmgVal : ""}" placeholder="Dmg" min="1" style="width:66px; padding:2px 5px; background:#0d1017; color:#fff; border:1px solid #5c6a82; border-radius:4px; font-size:0.84em;" />
       <button type="button" class="va-cs-apply-btn" style="flex:1; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700; font-size:0.82em;">
-        🩸 Apply Damage to ${escHtml(cs.regionLabel)}
+        Apply Damage to ${escHtml(cs.regionLabel)}
       </button>
     </div>
   `;

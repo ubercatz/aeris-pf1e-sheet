@@ -14,67 +14,67 @@ export const D200_MODULE_ID = "pf1-altsheet-reworked";
  */
 export const VITAL_ANATOMY_CHANGE_TARGETS = {
   vitalAnatomyNegFloor: {
-    label: "Vital Anatomy: All Limbs Negative Floor",
+    label: "Vitals: All Limbs Negative Floor",
     category: "vitalAnatomy",
     statKey: "negFloorAll"
   },
   vitalAnatomyNegFloorHead: {
-    label: "Vital Anatomy: Head Negative Floor",
+    label: "Vitals: Head Negative Floor",
     category: "vitalAnatomy",
     statKey: "negFloor_head"
   },
   vitalAnatomyNegFloorTorso: {
-    label: "Vital Anatomy: Torso Negative Floor",
+    label: "Vitals: Torso Negative Floor",
     category: "vitalAnatomy",
     statKey: "negFloor_torso"
   },
   vitalAnatomyNegFloorArm: {
-    label: "Vital Anatomy: Arms Negative Floor",
+    label: "Vitals: Arms Negative Floor",
     category: "vitalAnatomy",
     statKey: "negFloor_arm"
   },
   vitalAnatomyNegFloorLeg: {
-    label: "Vital Anatomy: Legs Negative Floor",
+    label: "Vitals: Legs Negative Floor",
     category: "vitalAnatomy",
     statKey: "negFloor_leg"
   },
   vitalAnatomyNegFloorWing: {
-    label: "Vital Anatomy: Wings Negative Floor",
+    label: "Vitals: Wings Negative Floor",
     category: "vitalAnatomy",
     statKey: "negFloor_wing"
   },
   vitalAnatomyMaxPct: {
-    label: "Vital Anatomy: All Regions Max HP (%)",
+    label: "Vitals: All Regions Max HP (%)",
     category: "vitalAnatomy",
     statKey: "regionMaxPct"
   },
   vitalAnatomyMaxFlat: {
-    label: "Vital Anatomy: All Regions Flat Max HP",
+    label: "Vitals: All Regions Flat Max HP",
     category: "vitalAnatomy",
     statKey: "regionMaxFlat"
   },
   vitalAnatomyTraumaSave: {
-    label: "Vital Anatomy: Limb Trauma Save Bonus",
+    label: "Vitals: Limb Trauma Save Bonus",
     category: "vitalAnatomy",
     statKey: "traumaSaveBonus"
   },
   vitalAnatomyCalledShot: {
-    label: "Vital Anatomy: Called Shot Attack Bonus",
+    label: "Vitals: Called Shot Attack Bonus",
     category: "vitalAnatomy",
     statKey: "calledShotAttackBonus"
   },
   vitalAnatomyExtraCalls: {
-    label: "Vital Anatomy: Extra Called Shots / Round",
+    label: "Vitals: Extra Called Shots / Round",
     category: "vitalAnatomy",
     statKey: "extraCalledShotsPerRound"
   },
   vitalAnatomyArmorHardnessPct: {
-    label: "Vital Anatomy: Armor Hardness Limb DR (%)",
+    label: "Vitals: Armor Hardness Limb DR (%)",
     category: "vitalAnatomy",
     statKey: "armorHardnessLimbDrPctBonus"
   },
   vitalAnatomyItemWardPct: {
-    label: "Vital Anatomy: Worn Item Collateral Ward (%)",
+    label: "Vitals: Worn Item Collateral Ward (%)",
     category: "vitalAnatomy",
     statKey: "itemWardPct"
   }
@@ -470,7 +470,33 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   visualTheme: "basic",
   defaultLayoutMode: "docked",
   defaultColorMode: "theme",
+  customFullPlateUrl: "",
   customRegionImages: {},
+  // Optional Full Color & Plate Lighting Overrides (OFF by default so built-in style defaults stay untouched!)
+  customPalette: {
+    enabled: false,
+    bg: "#161b26",
+    cardBg: "#1a2130",
+    border: "#3c4b68",
+    text: "#e6ecf7",
+    accent: "#f2cf84",
+    healthy: "#2ecc71",
+    injured: "#f1c40f",
+    crippled: "#e67e22",
+    debilitated: "#c0392b"
+  },
+  plateLighting: {
+    enabled: false,
+    brightness: 100,
+    contrast: 100,
+    saturate: 100,
+    sepia: 0,
+    glowColor: "#00f5d4",
+    glowStrength: 10,
+    overlayOpacity: 100
+  },
+  // Global GM Event & Threshold Triggers (fire across all actors automatically)
+  globalTriggers: [],
   // Optional Worn Gear & Localized Armor Trauma Rules (ALL OFF BY DEFAULT — or feat-unlocked!)
   itemDamageEnabled: false,            // Style A: chance-based collateral damage to worn magic/slotted item in struck region
   itemDamageChancePct: 25,             // Base % chance per targeted strike to damage a worn item in that slot
@@ -502,7 +528,16 @@ export function getAnatomyGmConfig() {
         : {},
       customRegionImages: (saved.customRegionImages && typeof saved.customRegionImages === "object")
         ? saved.customRegionImages
-        : {}
+        : {},
+      customPalette: {
+        ...DEFAULT_ANATOMY_GM_CONFIG.customPalette,
+        ...(saved.customPalette && typeof saved.customPalette === "object" ? saved.customPalette : {})
+      },
+      plateLighting: {
+        ...DEFAULT_ANATOMY_GM_CONFIG.plateLighting,
+        ...(saved.plateLighting && typeof saved.plateLighting === "object" ? saved.plateLighting : {})
+      },
+      globalTriggers: Array.isArray(saved.globalTriggers) ? saved.globalTriggers : []
     };
   } catch (e) {
     return foundry.utils.deepClone(DEFAULT_ANATOMY_GM_CONFIG);
@@ -537,7 +572,7 @@ export function registerVitalAnatomyPf1Targets() {
 
   if (pf1Cfg.buffTargetCategories && typeof pf1Cfg.buffTargetCategories === "object") {
     pf1Cfg.buffTargetCategories.vitalAnatomy = {
-      label: "Vital Anatomy"
+      label: "Vitals"
     };
   }
 
