@@ -4,7 +4,7 @@
  * Exotic Wondrous Material Rules, and Read-Only Player Recipe Book (ApplicationV2).
  */
 
-import { CompendiumCache, getItemPrice, formatGp } from "./compendium-cache.mjs";
+import { CompendiumCache, getItemPrice, formatGp } from "./core-bridge.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

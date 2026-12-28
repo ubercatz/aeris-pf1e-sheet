@@ -1,9 +1,45 @@
-# Vitals (Pathfinder 1e — Classic 1x & D200 10x)
+# Vitals
 
-Standalone Foundry VTT (`v14.371` + PF1e `v12.1`) module adding localized overlapping body-region health, an integrated Worn Gear panel & Full-Screen Expanded Summary takeover, 4 visual themes (with Dark & Light modes plus full custom color/lighting controls), custom art alignment templates, universal threshold & combat event triggers, optional armor/magic-item trauma styles, and Called Shots.
+Standalone Foundry VTT (`v14.371` + PF1e `v12.1`) module for localized body-region health, an integrated worn gear panel, called shots, optional armor/item trauma rules, and threshold event triggers. Works in classic 1x PF1e and automatically bridges 10x scaling when **D200 Core** is active.
 
 ## Install Manifest URL
 ```
 https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-vital-anatomy/module.json
 ```
-*(Internal module ID remains `pf1-vital-anatomy` to preserve existing world settings and actor flags.)*
+
+## Requirements
+- System: `pf1` (`>= 11.11`, verified `12.1`)
+- Standalone — no required module dependencies. *(Internal ID: `pf1-vital-anatomy`.)*
+
+## Basic Rules
+- **Overlapping Region Health Pools:** Each region gets a fixed percentage of base max HP instead of splitting total HP into slices:
+  - Torso: `60%`
+  - Each Leg: `35%`
+  - Each Arm: `30%`
+  - Head: `25%`
+  - Optional anatomy regions (Wings, extra Arms/Legs/Heads) follow the same percentages.
+- **Untargeted Damage:** Reduces general HP and proportionally lowers each intact region's current max HP cap without directly crippling limbs.
+- **Targeted Called Shots:** Selected during an attack roll. A hit applies damage to both general HP and the targeted region. Critical hits apply normal multiplied damage (no extra automatic debuff).
+- **Scaled Debuffs & Trauma Saves:**
+  - Minor penalties scale down as a region drops from `100%` toward `25%` of its current max HP.
+  - At `0 HP`, the region is crippled (severe penalty).
+  - Below `0 HP`, the character rolls a Trauma Saving Throw each round (using death-save/Fortitude bonuses). Passing avoids extra damage that round; failing deals limb trauma damage (default `1d20`, tunable by GM) toward the region's negative floor (default `-100%` of base region max HP, anchored to base max HP so unrelated general damage does not worsen an already broken limb). Reaching the negative floor triggers the final debilitating injury.
+- **Healing & Recovery:**
+  - Standard healing restores general HP only.
+  - Targeted limb healing restores the limb first, with overflow rolling into general HP.
+  - Fast healing, regeneration, and rest apply their normal amount to general HP and to each damaged limb (capped at each limb's current max HP).
+- **Optional Equipment Trauma (GM Toggleable):**
+  - Magic item slot damage chance on limb hits.
+  - Sectioned armor HP + hardness per region (broken armor sections stop granting AC to that region until repaired).
+  - Hardness-only limb damage reduction.
+
+## Operation
+1. **Sheet Panel & Expanded Mode:** Open any actor sheet to use the left-hand Vitals and Worn Gear panel. Click the expand button in the panel header to switch to the full-screen Summary takeover layout.
+2. **Equipping Gear:** Drag items onto worn gear slots or click the quick **Equip** button on inventory rows. Equipped items move from the inventory list into the Vitals gear slots while keeping all PF1e bonuses active.
+3. **Editing HP & Damage:** Click any region's current HP value (or General HP) to edit directly without forcing a damage/heal card, or use the region Damage / Heal buttons.
+4. **Called Shots:** Select a target body region in the attack dialog before rolling; use the resulting chat card button to apply damage to that region on hit.
+5. **Themes, Custom Art & Triggers:** Open the settings button in the Vitals panel to:
+   - Choose `Basic`, `Anatomical`, `Cyberpunk`, or `Apothecary`, toggle Dark/Light mode, and customize colors/lighting.
+   - Download the overlay alignment template to plug in custom body art.
+   - Add Triggers that activate buffs, items, macros, healing, or damage whenever a region crosses a threshold or a combat event fires.
+   - Toggle limb immunity or custom anatomy regions per creature.

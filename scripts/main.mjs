@@ -1,74 +1,58 @@
 import { apply10xConditionRegistry } from "./conditions.mjs";
-import { CompendiumCache } from "./compendium-cache.mjs";
-import { GranularForgeApp } from "./gear-forge.mjs";
-import { MonsterKnowledgeEngine } from "./monster-knowledge.mjs";
+import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
 import { AerisFloatingHud } from "./hud.mjs";
-import { injectActorSheetCraftButtons } from "./sheet-craft-buttons.mjs";
 import {
-  DEFAULT_CREATOR_GM_CONFIG,
-  getCreatorGmConfig,
-  CharacterCreatorApp,
-  CharacterCreatorGmRulesApp,
-  WorldWelcomeApp,
-  openCharacterCreatorGmSettings,
-  initCharacterCreatorSocket
-} from "./character-creator.mjs";
-import {
-  MonsterCreatorApp,
-  openMonsterCreator,
-  injectMonsterCreatorEditButton
-} from "./monster-creator.mjs";
-import {
-  EncounterEstimatorApp,
-  openEncounterEstimator,
-  evaluateEncounter
-} from "./encounter-estimator.mjs";
-import {
-  LevelUpWizardApp,
-  openLevelUpWizard,
-  injectLevelUpButton
-} from "./level-up-wizard.mjs";
-import {
-  MerchantShopApp,
-  openMerchantShops,
-  registerMerchantShopSettings,
-  initMerchantShopSocket
-} from "./merchant-shop.mjs";
-import {
-  ensureArtisanToolsCompendium,
-  checkCraftingStationProximity,
-  tagSelectedPlaceableAsStation,
-  matchCraftingAbilityRulesForItem,
-  getWorkshopGmConfig,
-  CRAFT_EFFECT_SCOPE_CHOICES,
-  formatCraftEffectPills
-} from "./artisan-tools-registry.mjs";
-import {
-  GmHomebrewImporterApp,
-  openGmHomebrewImporter
-} from "./homebrew-importer.mjs";
-import {
+  applyGranularRollVarianceToItem,
+  getVarianceVisualMeta,
+  buildVarianceProfile,
   injectInventoryVarianceBadges,
   injectItemSheetVariancePanel
 } from "./item-variance-inspector.mjs";
+import * as DataStorage from "./data-storage.mjs";
+import * as EnchantmentRegistry from "./enchantment-registry.mjs";
 import {
-  DEFAULT_HARVEST_GM_CONFIG,
-  MonsterHarvestApp,
-  openMonsterHarvestDialog,
-  openHarvestGmConfigDialog,
-  detectCreatureHarvestTable,
-  evaluateItemSalvagePreview,
-  executeItemSalvageOrDisenchant,
-  injectCombatQuickHarvestModifier,
-  handleCombatQuickHarvestChatMessage
-} from "./harvest-salvage.mjs";
-import {
-  ensureArchetypeAbilitiesCompendium,
-  resolveArchetypeFeaturesForLevel,
-  AerisDataVault
-} from "./data-storage.mjs";
+  WEAPON_ENCHANT_QUALITIES,
+  MAGIC_GEAR_PRESETS,
+  computeGearItemPriceGp
+} from "./shared-gear-presets.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
+
+// Shared service registry so companion D200 modules (Player Tools, Skills, GM Tools) can invoke
+// optional sibling tools (e.g. Homebrew Importer) cleanly without hard cross-dependencies!
+const _d200Services = new Map();
+
+export const D200Core = {
+  MODULE_ID,
+  CompendiumCache,
+  getItemPrice,
+  formatGp,
+  mountWindowedList,
+  AerisFloatingHud,
+  DataStorage,
+  ...DataStorage,
+  applyGranularRollVarianceToItem,
+  getVarianceVisualMeta,
+  buildVarianceProfile,
+  EnchantmentRegistry,
+  ...EnchantmentRegistry,
+  WEAPON_ENCHANT_QUALITIES,
+  MAGIC_GEAR_PRESETS,
+  computeGearItemPriceGp,
+  registerHudButton: (cfg) => AerisFloatingHud.registerButton(cfg),
+  registerGmSuiteItem: (cfg) => AerisFloatingHud.registerGmItem(cfg),
+  ensureHudVisibilitySetting: (key, opts) => AerisFloatingHud.ensureVisibilitySetting(key, opts),
+  registerService: (name, fn) => { _d200Services.set(name, fn); },
+  getService: (name) => _d200Services.get(name) || null,
+  callService: (name, ...args) => {
+    const fn = _d200Services.get(name);
+    if (typeof fn === "function") return fn(...args);
+    return undefined;
+  }
+};
+
+// Expose synchronously at module evaluation so dependent modules can bind cleanly regardless of load order
+globalThis.D200Core = D200Core;
 
 /**
  * Safely assigns a property without throwing if a PF1e v12 DataModel
@@ -250,77 +234,6 @@ function apply10xConfig({ resetActors = false } = {}) {
 Hooks.once("init", () => {
   if (game.system?.id !== "pf1") return;
 
-  registerMerchantShopSettings();
-
-  game.settings.register(MODULE_ID, "workshopGmConfig", {
-    name: "Workshop GM Configuration",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: {
-      failMode: "strikes",
-      strikeThresholdType: "fixed",
-      fixedStrikes: 3,
-      flawBoonEnabled: true,
-      limitBreakMinRank: 100,
-      limitBreakMaxDaily: 1,
-      simpleMundaneDc: 120,
-      martialMundaneDc: 150,
-      exoticMundaneDc: 180,
-      magicBaseDc: 220,
-      magicLinear: 15,
-      magicQuad: 5,
-      magicRushedDc: 50,
-      backlashSeverityMult: 1.0,
-      hardnessSoakEnabled: true,
-      rankEnhancementCaps: {
-        50: 1,
-        80: 2,
-        110: 3,
-        140: 4,
-        170: 5,
-        200: 10
-      }
-    }
-  });
-
-  game.settings.register(MODULE_ID, "forgeSettings", {
-    name: "Forge Preferences",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: {}
-  });
-
-  game.settings.register(MODULE_ID, "forgeCompendiums", {
-    name: "Forge Tab Compendiums",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: {
-      weapons: ["pf1.weapons-and-ammo"],
-      armor: ["pf1.armors-and-shields"],
-      ammo: ["pf1.weapons-and-ammo"],
-      batch: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"]
-    }
-  });
-
-  game.settings.register(MODULE_ID, "craftCompendiums", {
-    name: "Crafting Discipline Compendiums",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: {
-      weapon: ["pf1.weapons-and-ammo"],
-      bow: ["pf1.weapons-and-ammo"],
-      armor: ["pf1.armors-and-shields"],
-      firearm: ["pf1.weapons-and-ammo"],
-      alchemy: ["pf1.items", "pf1.weapons-and-ammo"],
-      poison: ["pf1.items"],
-      siege: ["pf1.weapons-and-ammo"]
-    }
-  });
-
   game.settings.register(MODULE_ID, "enable10xGranularity", {
     name: "Enable 10x Granularity Engine",
     hint: "Scales base dice faces (1d6 -> 1d60) and flat modifiers by 10x.",
@@ -353,20 +266,13 @@ Hooks.once("init", () => {
     default: true
   });
 
+  // Shared custom data registries (accessible by Player Tools, Skills, and GM Tools)
   game.settings.register(MODULE_ID, "customProperties", {
     name: "Custom Forge Properties",
     scope: "world",
     config: false,
     type: Object,
     default: {}
-  });
-
-  game.settings.register(MODULE_ID, "workshopCustomRecipes", {
-    name: "Workshop Custom Recipes & Blueprint Overrides",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: { custom: [], overrides: {} }
   });
 
   game.settings.register(MODULE_ID, "customArchetypes", {
@@ -383,67 +289,6 @@ Hooks.once("init", () => {
     config: false,
     type: Array,
     default: []
-  });
-
-  game.settings.register(MODULE_ID, "harvestGmConfig", {
-    name: "Monster Harvesting & Combat Quick Harvest Configuration",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: DEFAULT_HARVEST_GM_CONFIG
-  });
-
-  game.settings.register(MODULE_ID, "requireTradeTools", {
-    name: "Workshop: Require Artisan Trade Tools",
-    hint: "When enabled, characters must carry the appropriate trade tools (Standard, Masterwork +20, or Runeforged +50) to craft in that discipline.",
-    scope: "world",
-    config: true,
-    type: Boolean,
-    default: true
-  });
-
-  game.settings.register(MODULE_ID, "requireCraftingStation", {
-    name: "Workshop: Require Nearby Workbench / Station / Region",
-    hint: "When enabled (OFF by default), players can only craft when within range of a matching workbench token, tile, or scene region.",
-    scope: "world",
-    config: true,
-    type: Boolean,
-    default: false
-  });
-
-  game.settings.register(MODULE_ID, "craftingStationRange", {
-    name: "Workshop: Workbench Proximity Range (ft)",
-    hint: "Maximum distance in feet from a matching workbench token or tile when station proximity is enabled.",
-    scope: "world",
-    config: true,
-    type: Number,
-    default: 15
-  });
-
-  game.settings.register(MODULE_ID, "characterCreatorConfig", {
-    name: "Character Creator GM Rules & Welcome Presentation",
-    scope: "world",
-    config: false,
-    type: Object,
-    default: DEFAULT_CREATOR_GM_CONFIG
-  });
-
-  game.settings.registerMenu(MODULE_ID, "characterCreatorRulesMenu", {
-    name: "Character Creator: GM Rules & Welcome Screen",
-    label: "Open GM Creator Rules",
-    hint: "GM-only control center to enable/disable races, classes, class categories (Occult/Psychics, Spellcasters, 3PP), banned feats, stat roll rules & rerolls, additional starting gold, and Welcome slides.",
-    icon: "fas fa-hat-wizard",
-    type: CharacterCreatorGmRulesApp,
-    restricted: true
-  });
-
-  game.settings.registerMenu(MODULE_ID, "monsterCreatorMenu", {
-    name: "GM Monster Creator & Bestiary CR Calculator",
-    label: "Open Monster Creator",
-    hint: "GM-only Bestiary-calibrated Monster Creator with 100+ Paizo & 3PP abilities, templates, class levels, special races, and unlocked compendium export.",
-    icon: "fas fa-dragon",
-    type: MonsterCreatorApp,
-    restricted: true
   });
 
   apply10xConfig();
@@ -568,108 +413,8 @@ function _injectItemSheet10xControls(app, html) {
     </div>
   `;
 
-  // GM-Only Custom Crafting Effects Editor directly on ANY Item Sheet (Feats, Traits, Equipment, Buffs, Tools!)
-  if (game.user.isGM) {
-    const fx = item.flags?.[MODULE_ID]?.craftEffects || {};
-    const scopeOpts = Object.entries(CRAFT_EFFECT_SCOPE_CHOICES).map(([k, lbl]) =>
-      `<option value="${k}" ${(fx.scope || "all") === k ? "selected" : ""}>${lbl}</option>`
-    ).join("");
-    const esc = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-    inner += `
-      <details style="margin-top:8px; padding:7px 9px; border:1px solid rgba(212,175,55,0.4); border-radius:6px; background:rgba(212,175,55,0.06);" ${fx.enabled ? "open" : ""}>
-        <summary style="cursor:pointer; font-weight:700; color:#e6b85c; font-size:0.92em;">⚒️ GM: Custom D200 Crafting Effects (Workshop Variables)</summary>
-        <div style="margin-top:6px; display:flex; flex-direction:column; gap:5px; font-size:0.86em;">
-          <div class="form-group">
-            <label>Enable Crafting Effects</label>
-            <div class="form-fields">
-              <input type="checkbox" name="flags.${MODULE_ID}.craftEffects.enabled" ${fx.enabled ? "checked" : ""}>
-            </div>
-          </div>
-          <div class="form-group">
-            <label>Applies To Scope</label>
-            <div class="form-fields">
-              <select name="flags.${MODULE_ID}.craftEffects.scope">${scopeOpts}</select>
-            </div>
-          </div>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px;">
-            <label>Check Bonus<input type="number" name="flags.${MODULE_ID}.craftEffects.checkBonus" value="${Number(fx.checkBonus || 0)}" data-dtype="Number"></label>
-            <label>Speed (+×)<input type="number" step="0.05" name="flags.${MODULE_ID}.craftEffects.speedBonus" value="${Number(fx.speedBonus || 0)}" data-dtype="Number"></label>
-            <label>DC Reduction<input type="number" name="flags.${MODULE_ID}.craftEffects.dcReduction" value="${Number(fx.dcReduction || 0)}" data-dtype="Number"></label>
-            <label>GP Discount %<input type="number" name="flags.${MODULE_ID}.craftEffects.goldDiscountPct" value="${Number(fx.goldDiscountPct || 0)}" data-dtype="Number"></label>
-            <label>Extra Strikes<input type="number" name="flags.${MODULE_ID}.craftEffects.extraStrikes" value="${Number(fx.extraStrikes || 0)}" data-dtype="Number"></label>
-            <label>Boon Range +<input type="number" name="flags.${MODULE_ID}.craftEffects.boonRangeBonus" value="${Number(fx.boonRangeBonus || 0)}" data-dtype="Number"></label>
-            <label>Backlash Soak<input type="number" name="flags.${MODULE_ID}.craftEffects.backlashReduction" value="${Number(fx.backlashReduction || 0)}" data-dtype="Number"></label>
-            <label>Quality Tier ±<input type="number" name="flags.${MODULE_ID}.craftEffects.tierBias" value="${Number(fx.tierBias || 0)}" data-dtype="Number"></label>
-            <label>Batch Yield +<input type="number" name="flags.${MODULE_ID}.craftEffects.batchYieldBonus" value="${Number(fx.batchYieldBonus || 0)}" data-dtype="Number"></label>
-          </div>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:2px;">
-            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.requireEquipped" ${fx.requireEquipped !== false ? "checked" : ""}> Require Equipped</label>
-            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.unlocksMagicCrafting" ${fx.unlocksMagicCrafting ? "checked" : ""}> Unlocks Enchanting</label>
-            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.unlocksWondrous" ${fx.unlocksWondrous ? "checked" : ""}> Unlocks Wondrous</label>
-            <label><input type="checkbox" name="flags.${MODULE_ID}.craftEffects.bypassCaps" ${fx.bypassCaps ? "checked" : ""}> Bypass GM Caps</label>
-          </div>
-          <div class="form-group">
-            <label>Custom Effect Note</label>
-            <div class="form-fields">
-              <input type="text" name="flags.${MODULE_ID}.craftEffects.note" value="${esc(fx.note || "")}" placeholder="Optional flavor or mechanics note shown in Workshop">
-            </div>
-          </div>
-        </div>
-      </details>
-    `;
-  }
-
   wrapper.innerHTML = inner;
   target.appendChild(wrapper);
-
-  // Location 1 Documentation: Annotate PF1e Feats / Class Features / Traits / GM Craft Items directly on their item sheet
-  if (!root.querySelector(".aeris-ability-workshop-note")) {
-    const matchedRules = matchCraftingAbilityRulesForItem(item);
-    if (matchedRules.length > 0) {
-      const gmCfg = getWorkshopGmConfig();
-      const globalEnabled = gmCfg.enablePf1eAbilities !== false;
-      const disabledMap = gmCfg.disabledAbilities || {};
-
-      const descTarget = root.querySelector('.tab[data-tab="description"]')
-        || root.querySelector(".primary-body")
-        || root.querySelector(".sheet-body")
-        || target;
-
-      if (descTarget) {
-        const noteEl = document.createElement("div");
-        const isRuleOff = (r) => {
-          if (r.isDirectItemEffect) return r.isCurrentlyActive === false;
-          if (r.isCustomGmRule) return false;
-          return !globalEnabled || disabledMap[r.id] === true;
-        };
-        const allDisabled = matchedRules.every(isRuleOff);
-        noteEl.className = `aeris-ability-workshop-note${allDisabled ? " is-disabled" : ""}`;
-        noteEl.innerHTML = `
-          <div class="aeris-note-header">
-            <span>⚒️ PF1e D200 Master — Active Crafting Modifiers</span>
-            <span class="aeris-note-pill">${allDisabled ? "Inactive / Disabled" : "Active in Workshop"}</span>
-          </div>
-          ${matchedRules.map(r => {
-            const ruleOff = isRuleOff(r);
-            const pills = formatCraftEffectPills(r);
-            const pillsHtml = pills.length > 0
-              ? `<div style="display:flex; gap:4px; flex-wrap:wrap; margin:3px 0;">${pills.map(p => `<span style="background:rgba(212,175,55,0.18); border:1px solid rgba(212,175,55,0.45); color:#f2d28b; padding:1px 6px; border-radius:999px; font-size:0.78em; font-weight:700;">${p}</span>`).join("")}</div>`
-              : "";
-            return `
-              <div style="margin-bottom:4px; ${ruleOff ? "opacity:0.7;" : ""}">
-                <strong>${r.label}</strong> <span style="color:#a1adc2;">[${r.scopeLabel}]</span>${ruleOff && r.isDirectItemEffect ? ` <span style="color:#f39c12; font-size:0.85em;">(Equip / Activate to apply)</span>` : ""}: ${r.summary}
-                ${pillsHtml}
-              </div>
-            `;
-          }).join("")}
-          <div style="font-size:0.84em; color:#a1adc2; margin-top:4px; border-top:1px solid rgba(255,255,255,0.08); padding-top:4px;">
-            GM Stacking Caps: +${Number(gmCfg.abilityMaxSpeedBonus ?? 1.5).toFixed(2)}× Speed · -${gmCfg.abilityMaxGoldDiscountPct ?? 15}% GP · +${gmCfg.abilityMaxExtraStrikes ?? 2} Strikes · +${gmCfg.abilityMaxBoonBonus ?? 10} Boon Range.
-          </div>
-        `;
-        descTarget.prepend(noteEl);
-      }
-    }
-  }
 }
 
 function _handleRenderItemSheet(app, html) {
@@ -682,9 +427,6 @@ Hooks.on("renderItemSheetV2", _handleRenderItemSheet);
 Hooks.on("renderItemSheetPF", _handleRenderItemSheet);
 
 function _handleRenderActorSheet(app, html) {
-  injectActorSheetCraftButtons(app, html);
-  injectMonsterCreatorEditButton(app, html);
-  injectLevelUpButton(app, html);
   injectInventoryVarianceBadges(app, html);
 }
 
@@ -692,122 +434,38 @@ Hooks.on("renderActorSheet", _handleRenderActorSheet);
 Hooks.on("renderActorSheetV2", _handleRenderActorSheet);
 Hooks.on("renderActorSheetPF", _handleRenderActorSheet);
 
-// ─── COMBAT "QUICK HARVEST / CARVE FLESH" ATTACK DIALOG & CHAT HOOKS ──────
-function _handleRenderAttackDialog(app, html) {
-  try {
-    injectCombatQuickHarvestModifier(app, html);
-  } catch (e) {
-    console.warn(`[${MODULE_ID}] Quick Harvest dialog hook warning:`, e);
-  }
-}
-Hooks.on("renderAttackDialog", _handleRenderAttackDialog);
-Hooks.on("renderActionUseDialog", _handleRenderAttackDialog);
-Hooks.on("renderDialog", _handleRenderAttackDialog);
-Hooks.on("renderApplicationV2", (app, html) => {
-  const ctorName = String(app?.constructor?.name || "");
-  if (/AttackDialog|ActionUse|Attack/i.test(ctorName) || app?.action || app?.item?.type === "weapon") {
-    _handleRenderAttackDialog(app, html);
-  }
-});
-Hooks.on("createChatMessage", (message, options, userId) => {
-  handleCombatQuickHarvestChatMessage(message, userId).catch(err =>
-    console.warn(`[${MODULE_ID}] Quick Harvest chat evaluation error:`, err)
-  );
-});
-
-// ─── READY: GLOBALS, HUD & APIS ────────────────────────────────────────────
+// ─── READY: GLOBALS, HUD & CORE APIS ───────────────────────────────────────
 
 Hooks.once("ready", () => {
   if (game.system?.id !== "pf1") return;
 
   if (typeof libWrapper === "undefined") {
-    ui.notifications.error("PF1e D200 Master requires the 'libWrapper' module to be enabled!");
+    ui.notifications.error("D200 Core requires the 'libWrapper' module to be enabled.");
   }
 
   apply10xConfig();
 
+  game.d200Core = D200Core;
   game.aeris = game.aeris || {};
   game.aeris.CompendiumCache = CompendiumCache;
-  game.aeris.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
-  game.aeris.identifyMonster = (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token);
-  game.aeris.GranularForgeApp = GranularForgeApp;
-  game.aeris.openForge = () => new GranularForgeApp().render({ force: true });
-  game.aeris.checkCraftingStationProximity = checkCraftingStationProximity;
-  game.aeris.tagSelectedPlaceableAsStation = tagSelectedPlaceableAsStation;
-  game.aeris.openArtisanToolsCompendium = () => ensureArtisanToolsCompendium({ openAfter: true, notify: true });
-  game.aeris.openCharacterCreator = () => {
-    const cfg = getCreatorGmConfig();
-    if (!cfg.enabled && !game.user.isGM) return ui.notifications.warn("Character Creator is currently disabled by the GM.");
-    new CharacterCreatorApp().render({ force: true });
-  };
-  game.aeris.openCharacterCreatorSettings = () => openCharacterCreatorGmSettings();
-  game.aeris.openWelcomeScreen = (actor = null) => new WorldWelcomeApp(actor).render({ force: true });
-  game.aeris.MonsterCreatorApp = MonsterCreatorApp;
-  game.aeris.openMonsterCreator = (opts) => openMonsterCreator(opts);
-  game.aeris.EncounterEstimatorApp = EncounterEstimatorApp;
-  game.aeris.openEncounterEstimator = (opts) => openEncounterEstimator(opts);
-  game.aeris.evaluateEncounter = evaluateEncounter;
-  game.aeris.LevelUpWizardApp = LevelUpWizardApp;
-  game.aeris.openLevelUpWizard = (actor) => openLevelUpWizard(actor);
-  game.aeris.MerchantShopApp = MerchantShopApp;
-  game.aeris.openMerchantShops = (opts) => openMerchantShops(opts);
-  game.aeris.MonsterHarvestApp = MonsterHarvestApp;
-  game.aeris.openMonsterHarvestDialog = (opts) => openMonsterHarvestDialog(opts);
-  game.aeris.openHarvestGmConfigDialog = (onSave) => openHarvestGmConfigDialog(onSave);
-  game.aeris.detectCreatureHarvestTable = detectCreatureHarvestTable;
-  game.aeris.evaluateItemSalvagePreview = evaluateItemSalvagePreview;
-  game.aeris.executeItemSalvageOrDisenchant = executeItemSalvageOrDisenchant;
-  game.aeris.GmHomebrewImporterApp = GmHomebrewImporterApp;
-  game.aeris.openGmHomebrewImporter = (opts) => openGmHomebrewImporter(opts);
-  game.aeris.openArchetypeAbilitiesCompendium = () => ensureArchetypeAbilitiesCompendium({ openAfter: true, notify: true });
-  game.aeris.ensureArchetypeAbilitiesCompendium = ensureArchetypeAbilitiesCompendium;
-  game.aeris.resolveArchetypeFeaturesForLevel = resolveArchetypeFeaturesForLevel;
-  game.aeris.AerisDataVault = AerisDataVault;
-
-  initCharacterCreatorSocket();
-  initMerchantShopSocket();
+  game.aeris.openArchetypeAbilitiesCompendium = () => DataStorage.ensureArchetypeAbilitiesCompendium({ openAfter: true, notify: true });
+  game.aeris.ensureArchetypeAbilitiesCompendium = DataStorage.ensureArchetypeAbilitiesCompendium;
+  game.aeris.resolveArchetypeFeaturesForLevel = DataStorage.resolveArchetypeFeaturesForLevel;
+  game.aeris.AerisDataVault = DataStorage.AerisDataVault;
 
   AerisFloatingHud.init();
   game.aeris.hud = AerisFloatingHud;
-  globalThis.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
 
   apply10xConditionRegistry();
   CompendiumCache.schedulePrewarm();
 
-  // Auto-seed persistent World Compendiums (Artisan Tools + Archetype Class Abilities) & check offline PC submissions
-  if (game.user.isGM) {
-    setTimeout(() => {
-      ensureArtisanToolsCompendium({ openAfter: false, notify: false }).catch(() => {});
-      ensureArchetypeAbilitiesCompendium({ openAfter: false, notify: false }).catch(() => {});
-      const pending = game.users.filter(u => Boolean(u.getFlag(MODULE_ID, "pendingCharacterSubmission")?.payload));
-      if (pending.length > 0) {
-        ui.notifications.info(`🧙 ${pending.length} pending player character submission(s) waiting in Creator -> GM Rules!`);
-      }
-    }, 1500);
-  } else {
-    // Auto-open Character Creator on login if player has no assigned character and no pending submission
-    setTimeout(async () => {
-      const cfg = getCreatorGmConfig();
-      const hasAssignedChar = Boolean(game.user.character);
-      const hasPending = Boolean(game.user.getFlag(MODULE_ID, "pendingCharacterSubmission")?.payload);
-      if (cfg.enabled !== false && cfg.autoOpenForNewPlayers !== false && !hasAssignedChar && !hasPending) {
-        const app = new CharacterCreatorApp();
-        await app.render({ force: true });
-        if (typeof app.bringToFront === "function") app.bringToFront();
-      }
-    }, 1200);
-  }
-
   const moduleObj = game.modules.get(MODULE_ID);
   if (moduleObj) {
     moduleObj.api = moduleObj.api || {};
-    moduleObj.api.openPlayerWorkshop = async (actor, targetDiscipline = null) => {
-      const targetActor = actor || canvas.tokens.controlled[0]?.actor || game.user.character;
-      if (!targetActor) return ui.notifications.warn("Please select a character token to open the workshop.");
-      const { PlayerWorkshopApp } = await import("./player-workshop.mjs");
-      new PlayerWorkshopApp(targetActor, { discipline: targetDiscipline }).render({ force: true });
-    };
+    moduleObj.api.core = D200Core;
   }
+
+  console.log(`[${MODULE_ID}] D200 Core ready (10x Engine: ${game.settings.get(MODULE_ID, "enable10xGranularity") ? "ACTIVE" : "Classic 1x"})`);
 });
 
 // ─── LIBWRAPPER INTERCEPTIONS (10X ENGINE) ────────────────────────────────

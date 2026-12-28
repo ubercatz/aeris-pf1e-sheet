@@ -13,7 +13,7 @@
  *   Migration-Free PF1e v12 Actor output, and Round-Trip "Edit in Monster Creator" support.
  */
 
-import { CompendiumCache } from "./compendium-cache.mjs";
+import { CompendiumCache } from "./core-bridge.mjs";
 import {
   MODULE_ID,
   BESTIARY_CR_TABLE,

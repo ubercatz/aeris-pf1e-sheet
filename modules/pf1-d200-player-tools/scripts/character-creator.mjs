@@ -7,11 +7,17 @@
  * Multi-Slide "Welcome to the World" Presentation.
  */
 
-import { CompendiumCache } from "./compendium-cache.mjs";
+import {
+  CompendiumCache,
+  MAGIC_GEAR_PRESETS,
+  computeGearItemPriceGp,
+  openGmHomebrewImporter,
+  stripReplacedClassAssociations,
+  removeReplacedActorFeatures,
+  resolveArchetypeFeaturesForLevel
+} from "./core-bridge.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
-import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
 import { PAIZO_TRAITS_LIBRARY } from "./packs/pack-paizo-traits.mjs";
-import { openGmHomebrewImporter } from "./homebrew-importer.mjs";
 import {
   QUIRK_CATEGORIES,
   GRANULAR_CHARACTER_QUIRKS,
@@ -38,11 +44,6 @@ import {
   getEnabledPackPowers,
   getPackPowerById
 } from "./packs/content-pack-manager.mjs";
-import {
-  stripReplacedClassAssociations,
-  removeReplacedActorFeatures,
-  resolveArchetypeFeaturesForLevel
-} from "./data-storage.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

@@ -1,0 +1,53 @@
+{
+  "id": "pf1-d200-gm-tools",
+  "title": "D200 GM Tools",
+  "description": "Monster Creator, Encounter Difficulty Estimator, Procedural Gear Forge and Hoard Builder, Monster Knowledge Identify and Audit, and GM Homebrew Importer for D200 Core.",
+  "version": "1.0.0",
+  "authors": [
+    {
+      "name": "ubercatz"
+    }
+  ],
+  "url": "https://github.com/ubercatz/aeris-pf1e-sheet",
+  "manifest": "https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d200-gm-tools/module.json",
+  "download": "https://github.com/ubercatz/aeris-pf1e-sheet/releases/latest/download/pf1-d200-gm-tools.zip",
+  "readme": "https://github.com/ubercatz/aeris-pf1e-sheet/blob/main/modules/pf1-d200-gm-tools/README.md",
+  "bugs": "https://github.com/ubercatz/aeris-pf1e-sheet/issues",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "14.371",
+    "maximum": "14"
+  },
+  "esmodules": [
+    "./scripts/main.mjs"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "pf1",
+        "type": "system",
+        "compatibility": {
+          "minimum": "11.11",
+          "verified": "12.1"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "pf1-altsheet-reworked",
+        "type": "module",
+        "compatibility": {
+          "minimum": "4.0.0",
+          "verified": "4.0.0"
+        }
+      }
+    ]
+  }
+}

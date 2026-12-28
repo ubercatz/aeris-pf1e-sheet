@@ -3,8 +3,21 @@
  * Procedural 10x Gear Forge (Foundry v14.371 + PF1e v12.0)
  */
 
-import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, COMPOUND_FUSIONS, LEVEL_LOOT_TIERS, GEMSTONE_DATA, ART_OBJECTS_DATA, ALL_MAGICAL_CATALYSTS, THEMATIC_PRESETS } from "./enchantment-registry.mjs";
-import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
+import {
+  SPECIAL_MATERIALS,
+  WEAPON_ENCHANTMENTS,
+  ARMOR_ENCHANTMENTS,
+  COMPOUND_FUSIONS,
+  LEVEL_LOOT_TIERS,
+  GEMSTONE_DATA,
+  ART_OBJECTS_DATA,
+  ALL_MAGICAL_CATALYSTS,
+  THEMATIC_PRESETS,
+  CompendiumCache,
+  getItemPrice,
+  formatGp,
+  mountWindowedList
+} from "./core-bridge.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

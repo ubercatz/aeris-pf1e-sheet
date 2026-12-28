@@ -1,0 +1,54 @@
+{
+  "id": "pf1-d200-skills",
+  "title": "D200 Skills",
+  "description": "Artisan Workshop, Craft and Profession disciplines, Artisan Tools, Alchemy, Calligraphy, Wands, Venomcraft, Monster Harvesting, Quick Harvest, Salvage, and Merchant Shops for D200 Core.",
+  "version": "1.0.0",
+  "socket": true,
+  "authors": [
+    {
+      "name": "ubercatz"
+    }
+  ],
+  "url": "https://github.com/ubercatz/aeris-pf1e-sheet",
+  "manifest": "https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d200-skills/module.json",
+  "download": "https://github.com/ubercatz/aeris-pf1e-sheet/releases/latest/download/pf1-d200-skills.zip",
+  "readme": "https://github.com/ubercatz/aeris-pf1e-sheet/blob/main/modules/pf1-d200-skills/README.md",
+  "bugs": "https://github.com/ubercatz/aeris-pf1e-sheet/issues",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "14.371",
+    "maximum": "14"
+  },
+  "esmodules": [
+    "./scripts/main.mjs"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "pf1",
+        "type": "system",
+        "compatibility": {
+          "minimum": "11.11",
+          "verified": "12.1"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "pf1-altsheet-reworked",
+        "type": "module",
+        "compatibility": {
+          "minimum": "4.0.0",
+          "verified": "4.0.0"
+        }
+      }
+    ]
+  }
+}

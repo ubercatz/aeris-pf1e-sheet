@@ -9,13 +9,11 @@
 import {
   CRAFT_EFFECT_SCOPE_CHOICES,
   getWorkshopGmConfig,
-  formatCraftEffectPills
-} from "./artisan-tools-registry.mjs";
-import {
+  formatCraftEffectPills,
   AerisDataVault,
   ensureArchetypeAbilitiesCompendium,
   ARCHETYPE_ABILITIES_COLLECTION
-} from "./data-storage.mjs";
+} from "./core-bridge.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

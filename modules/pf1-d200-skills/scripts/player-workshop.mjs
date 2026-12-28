@@ -3,8 +3,18 @@
  * Player-Facing Procedural Crafting Workbench (Foundry v14.371 + PF1e v12.0)
  */
 
-import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS, CRAFT_TIER_PREFIXES } from "./enchantment-registry.mjs";
-import { CompendiumCache, getItemPrice, formatGp, mountWindowedList } from "./compendium-cache.mjs";
+import {
+  SPECIAL_MATERIALS,
+  WEAPON_ENCHANTMENTS,
+  ARMOR_ENCHANTMENTS,
+  CRAFT_TIER_PREFIXES,
+  CompendiumCache,
+  getItemPrice,
+  formatGp,
+  mountWindowedList,
+  buildVarianceProfile,
+  openGmHomebrewImporter
+} from "./core-bridge.mjs";
 import {
   DEFAULT_WORKSHOP_GM_CONFIG,
   getWorkshopGmConfig,
@@ -55,9 +65,7 @@ import {
   classifyMeaningfulWondrousCategory,
   HEARTH_BUFF_MEAL_RECIPES
 } from "./wand-venom-registry.mjs";
-import { buildVarianceProfile } from "./item-variance-inspector.mjs";
 import { evaluateItemSalvagePreview, executeItemSalvageOrDisenchant } from "./harvest-salvage.mjs";
-import { openGmHomebrewImporter } from "./homebrew-importer.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

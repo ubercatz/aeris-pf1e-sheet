@@ -4,7 +4,7 @@
  * + Workshop Physical Salvage & Arcane Disenchant Engine (Foundry v14.371 + PF1e v12.1 + D200 10x).
  */
 
-import { applyGranularRollVarianceToItem, getVarianceVisualMeta } from "./item-variance-inspector.mjs";
+import { applyGranularRollVarianceToItem, getVarianceVisualMeta } from "./core-bridge.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

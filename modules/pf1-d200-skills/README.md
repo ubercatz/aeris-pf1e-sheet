@@ -1,0 +1,39 @@
+# D200 Skills
+
+Artisan crafting, trade disciplines, alchemy, calligraphy, wands/staves, venomcraft, monster harvesting, item salvage, and merchant shops for **D200 Core** (Foundry VTT `v14.371` + PF1e `v12.1`).
+
+## Install Manifest URL
+```
+https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d200-skills/module.json
+```
+
+## Requirements
+- System: `pf1` (`>= 11.11`, verified `12.1`)
+- Module: **D200 Core** (`pf1-altsheet-reworked >= 4.0.0`)
+
+## Included Features
+- **Artisan Workshop:** Downtime crafting, enchanting, repair, and salvage workbench with smart discipline routing (Armorsmith, Weaponsmith, Alchemy, Calligraphy, Woodcraft/Wands/Staves, Venomcraft, Leatherworking, Jewelcraft, Clothing, etc.).
+- **Sheet Craft Buttons:** Adds a quick-open hammer button next to ranked Craft and Profession skills on actor sheets.
+- **Artisan Tools Compendium:** Auto-seeds a world compendium (`world.aeris-artisan-tools`) with standard and masterwork trade tools.
+- **Custom Recipe Editor:** GM editor for overriding DCs, ingredients, materials, and blueprints.
+- **Item-Sheet Crafting Effects:** Annotates PF1e feats/class abilities with their workshop effects and adds a GM editor on any item sheet to attach custom crafting modifiers.
+- **Monster Harvesting & Quick Harvest:** Post-combat creature harvesting by creature type plus an optional conditional modifier on attack dialogs for mid-combat material carving.
+- **Item Salvage & Disenchant:** Breaks unwanted gear into crafting materials and reagents.
+- **Merchant Shops:** GM-managed town vendors selling limited variance-rolled stock.
+
+## Basic Rules
+- **Fast Crafting with Roll Variance:** Crafting resolves in short downtime intervals instead of Pathfinder's multi-week pace. Even when completed quickly, each item stage rolls independently against the crafter's skill so stats vary independently (a strong blade can still roll a weak crit or average hardness).
+- **Tools & Workbenches:** Crafting requires the matching trade tools in inventory (masterwork tools for masterwork items). Every discipline can craft its own tools. GMs can optionally require standing within range of a tagged workbench token, tile, or Scene Region.
+- **Magic & Wondrous Routing:** Potions route through Alchemy, scrolls through Calligraphy, wands/staves through Woodcraft, poisons through Venomcraft, and wondrous items show only categories relevant to the character's skills and ranks.
+- **Harvesting:** Standard harvesting requires a defeated creature; Careful Extraction takes longer for better yield odds. Combat Quick Harvest applies a tunable attack penalty for a small chance to carve a reagent on hit.
+
+## Operation
+1. **Players:**
+   - Click **Workshop**, **Harvest**, or **Shops** on the floating HUD, or click the hammer icon beside a ranked Craft/Profession skill on your character sheet.
+   - Filter recipes by discipline or **Have Materials**, select tools/materials, and roll crafting progress.
+   - To harvest, target a defeated creature and click **Harvest** (or check Quick Harvest on an attack roll if enabled by the GM).
+2. **GMs:**
+   - Open **Workshop -> Settings** to tune craft speed, compendiums, PF1e ability caps, and custom recipes.
+   - Open **GM Suite -> Harvest & Quick-Carve Tuning** to adjust harvest DCs, times, and Quick Harvest rates.
+   - Open any item sheet -> **Advanced -> GM: Custom D200 Crafting Effects** to grant custom check bonuses, speed multipliers, GP discounts, extra strikes, or boon range.
+   - Toggle tool and workbench proximity rules under **Configure Settings -> D200 Core**.

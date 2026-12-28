@@ -1,0 +1,54 @@
+{
+  "id": "pf1-d200-player-tools",
+  "title": "D200 Player Tools",
+  "description": "Character Creator, Level-Up Wizard, Favored Class Bonuses, Character Quirks, and 1PP/3PP Content Packs for D200 Core.",
+  "version": "1.0.0",
+  "socket": true,
+  "authors": [
+    {
+      "name": "ubercatz"
+    }
+  ],
+  "url": "https://github.com/ubercatz/aeris-pf1e-sheet",
+  "manifest": "https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d200-player-tools/module.json",
+  "download": "https://github.com/ubercatz/aeris-pf1e-sheet/releases/latest/download/pf1-d200-player-tools.zip",
+  "readme": "https://github.com/ubercatz/aeris-pf1e-sheet/blob/main/modules/pf1-d200-player-tools/README.md",
+  "bugs": "https://github.com/ubercatz/aeris-pf1e-sheet/issues",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "14.371",
+    "maximum": "14"
+  },
+  "esmodules": [
+    "./scripts/main.mjs"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "relationships": {
+    "systems": [
+      {
+        "id": "pf1",
+        "type": "system",
+        "compatibility": {
+          "minimum": "11.11",
+          "verified": "12.1"
+        }
+      }
+    ],
+    "requires": [
+      {
+        "id": "pf1-altsheet-reworked",
+        "type": "module",
+        "compatibility": {
+          "minimum": "4.0.0",
+          "verified": "4.0.0"
+        }
+      }
+    ]
+  }
+}

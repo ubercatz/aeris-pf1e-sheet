@@ -11,11 +11,17 @@
  *   stock decremented) and Sell loot from their character sheet via GM Socket Relay!
  */
 
-import { CompendiumCache } from "./compendium-cache.mjs";
-import { MAGIC_GEAR_PRESETS, computeGearItemPriceGp } from "./monster-abilities-registry.mjs";
-import { SPECIAL_MATERIALS, WEAPON_ENCHANTMENTS, ARMOR_ENCHANTMENTS } from "./enchantment-registry.mjs";
+import {
+  CompendiumCache,
+  MAGIC_GEAR_PRESETS,
+  computeGearItemPriceGp,
+  SPECIAL_MATERIALS,
+  WEAPON_ENCHANTMENTS,
+  ARMOR_ENCHANTMENTS,
+  applyGranularRollVarianceToItem,
+  getVarianceVisualMeta
+} from "./core-bridge.mjs";
 import { TRADE_TOOL_REQUIREMENTS } from "./artisan-tools-registry.mjs";
-import { applyGranularRollVarianceToItem, getVarianceVisualMeta } from "./item-variance-inspector.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;

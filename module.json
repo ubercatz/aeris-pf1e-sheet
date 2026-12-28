@@ -1,8 +1,8 @@
 {
   "id": "pf1-altsheet-reworked",
-  "title": "PF1e D200 Master",
-  "description": "PF1e D200 Master, Gear Forge, Player Workshop, and Monster Knowledge suite for Pathfinder 1e.",
-  "version": "3.0.2",
+  "title": "D200 Core",
+  "description": "10x granularity ruleset engine (d200 rolls, scaled stats, saves, DCs, conditions, item variance, and shared HUD dock) for Pathfinder 1e.",
+  "version": "4.0.0",
   "socket": true,
   "authors": [
     {
@@ -44,7 +44,7 @@
         "type": "system",
         "compatibility": {
           "minimum": "11.11",
-          "verified": "12.0"
+          "verified": "12.1"
         }
       }
     ],

@@ -12,7 +12,13 @@
  * - Open Feat picker (Compendium + Enabled Content Packs + Custom) & Spells/Powers/Maneuvers/Spheres/Veils picker.
  */
 
-import { CompendiumCache } from "./compendium-cache.mjs";
+import {
+  CompendiumCache,
+  isFeatureReplacedByArchetypes,
+  stripReplacedClassAssociations,
+  removeReplacedActorFeatures,
+  resolveArchetypeFeaturesForLevel
+} from "./core-bridge.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import {
   MODULE_ID,
@@ -25,12 +31,6 @@ import {
   bindUniversalHoverPreviews,
   hideUniversalHoverPreview
 } from "./character-creator.mjs";
-import {
-  isFeatureReplacedByArchetypes,
-  stripReplacedClassAssociations,
-  removeReplacedActorFeatures,
-  resolveArchetypeFeaturesForLevel
-} from "./data-storage.mjs";
 import {
   POWER_SYSTEM_META,
   isExternalPackEnabled,
