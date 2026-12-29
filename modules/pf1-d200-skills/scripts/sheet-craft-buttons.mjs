@@ -7,6 +7,7 @@
 
 import { MODULE_ID, checkCraftingStationProximity } from "./artisan-tools-registry.mjs";
 import { resolveSmartDisciplineType } from "./player-workshop.mjs";
+import { getWorkshopIcon } from "./workshop-icons.mjs";
 
 function _findMatchingCraftSkill(actor, rowEl) {
   const itemId = rowEl.dataset?.itemId || rowEl.getAttribute("data-item-id");
@@ -109,7 +110,7 @@ export function injectActorSheetCraftButtons(app, html) {
     btn.type = "button";
     btn.className = "aeris-skill-craft-btn";
     btn.title = `Open Artisan's Workbench for ${matched.name}`;
-    btn.innerHTML = `<i class="fas fa-hammer"></i>`;
+    btn.innerHTML = getWorkshopIcon("anvil", { size: 12 });
 
     btn.addEventListener("click", async (ev) => {
       ev.preventDefault();
@@ -117,7 +118,7 @@ export function injectActorSheetCraftButtons(app, html) {
 
       const prox = checkCraftingStationProximity(actor, disciplineType);
       if (!prox.allowed) {
-        ui.notifications.warn(`⚒️ ${prox.reason}`);
+        ui.notifications.warn(prox.reason);
         return;
       }
 

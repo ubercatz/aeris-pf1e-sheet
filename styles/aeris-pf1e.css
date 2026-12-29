@@ -1233,3 +1233,11 @@
 .d200-dc-apply-btn:hover {
   background: rgba(200, 157, 71, 0.38);
 }
+
+/* ─── D200 Custom Inline SVG Symbol Alignment ────────────────────────────── */
+.d200-svg-icon {
+  display: inline-block;
+  vertical-align: -0.15em;
+  flex-shrink: 0;
+  pointer-events: none;
+}

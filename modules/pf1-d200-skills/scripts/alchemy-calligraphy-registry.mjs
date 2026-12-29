@@ -709,7 +709,7 @@ export function buildSpellConsumableItemData(spellObj, {
   const origDesc = spellObj.system?.description?.value || "";
   const enhBanner = `
     <div style="border-left:3px solid ${mode === "scroll" ? "#e6b85c" : "#2ecc71"}; padding:6px 8px; margin-bottom:8px; background:rgba(0,0,0,0.12); border-radius:4px;">
-      <strong>${mode === "scroll" ? "📜 Scribed via Calligraphy" : "⚗️ Brewed via Master Alchemy"}:</strong>
+      <strong>${mode === "scroll" ? "Scribed via Calligraphy" : "Brewed via Master Alchemy"}:</strong>
       ${tierObj?.shortLabel || "Standard"} · <strong>CL ${finalCl}</strong> (${tradition.toUpperCase()})
       ${saveDcShift !== 0 ? ` · Save DC ${saveDcShift > 0 ? `+${saveDcShift}` : saveDcShift}` : ""}
       ${potencyFlatBonus !== 0 ? ` · Potency ${potencyFlatBonus > 0 ? `+${potencyFlatBonus}` : potencyFlatBonus}` : ""}

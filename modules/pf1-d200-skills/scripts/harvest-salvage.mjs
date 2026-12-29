@@ -230,7 +230,7 @@ export class MonsterHarvestApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "aeris-monster-harvest",
     window: {
-      title: "🦴 Monster Harvesting & Field Salvage",
+      title: "Monster Harvesting & Field Salvage",
       icon: "fas fa-skull",
       resizable: true
     },
@@ -287,26 +287,26 @@ export class MonsterHarvestApp extends ApplicationV2 {
           <img src="${escHtml(data.targetActor?.img || "icons/svg/skull.svg")}" width="42" height="42" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
           <div>
             <strong style="font-size:1.08em; color:var(--aeris-accent-strong);">${escHtml(data.targetActor?.name || "Creature")}</strong>
-            <div style="font-size:0.8em; color:var(--aeris-text-muted);">Type: <strong>${escHtml(table.category.toUpperCase())}</strong> · CR ${table.cr} · Base DC ${table.baseDc} · ${data.isDead ? '<span style="color:#2ecc71;">💀 Defeated</span>' : '<span style="color:#ec7063;">❤️ Alive</span>'}</div>
+            <div style="font-size:0.8em; color:var(--aeris-text-muted);">Type: <strong>${escHtml(table.category.toUpperCase())}</strong> · CR ${table.cr} · Base DC ${table.baseDc} · ${data.isDead ? '<span style="color:#2ecc71;">Defeated</span>' : '<span style="color:#ec7063;">Alive</span>'}</div>
           </div>
         </div>
         <div style="text-align:right; font-size:0.82em; display:flex; flex-direction:column; align-items:flex-end; gap:3px;">
           <div>Harvester: <strong>${escHtml(data.harvester?.name || "")}</strong></div>
           <div style="color:var(--aeris-success);">Best Skill: ${escHtml(skill.label)} (${skill.mod >= 0 ? "+" : ""}${skill.mod})</div>
-          ${data.isGM ? `<button type="button" id="mh-gm-config-btn" class="aeris-btn-mini" style="font-size:0.86em;">⚙️ GM Harvest &amp; Quick-Harvest Rules</button>` : ""}
+          ${data.isGM ? `<button type="button" id="mh-gm-config-btn" class="aeris-btn-mini" style="font-size:0.86em;">GM Harvest &amp; Quick-Harvest Rules</button>` : ""}
         </div>
       </div>
 
       ${data.blockedAlive ? `
         <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12);">
-          <strong style="color:var(--aeris-danger);">⚠️ Living Creature:</strong> Standard field harvesting can only be performed on <strong>dead / defeated</strong> creatures (HP ≤ 0). To extract flesh or reagents mid-combat, use the <strong>🗡️ Quick Harvest / Carve Flesh</strong> conditional modifier on an attack roll!${data.isGM ? " <em>(GM can still override below.)</em>" : ""}
+          <strong style="color:var(--aeris-danger);"> Living Creature:</strong> Standard field harvesting can only be performed on <strong>dead / defeated</strong> creatures (HP ≤ 0). To extract flesh or reagents mid-combat, use the <strong>Quick Harvest / Carve Flesh</strong> conditional modifier on an attack roll!${data.isGM ? " <em>(GM can still override below.)</em>" : ""}
         </div>
       ` : ""}
 
       ${data.alreadyHarvested ? `
         <div class="aeris-callout" style="border-left-color:var(--aeris-danger); display:flex; justify-content:space-between; align-items:center;">
-          <span>⚠️ This creature has already been harvested.</span>
-          ${data.isGM ? `<button type="button" id="mh-reset-flag-btn" class="aeris-btn-mini">🔄 GM Reset Harvest</button>` : ""}
+          <span> This creature has already been harvested.</span>
+          ${data.isGM ? `<button type="button" id="mh-reset-flag-btn" class="aeris-btn-mini">GM Reset Harvest</button>` : ""}
         </div>
       ` : ""}
 
@@ -314,18 +314,18 @@ export class MonsterHarvestApp extends ApplicationV2 {
         <label class="aeris-field-label">Choose Field Harvesting Method (Time vs. Risk vs. Drop Odds)</label>
         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
           <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="targeted" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "targeted" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <div style="font-weight:700; font-size:0.95em;">🗡️ Careful Extract</div>
-            <div style="font-size:0.82em; color:#f39c12; font-weight:700;">⏱ ${formatDurationMinutes(times.targeted)} (Slow!)</div>
+            <div style="font-weight:700; font-size:0.95em;">Careful Extract</div>
+            <div style="font-size:0.82em; color:#f39c12; font-weight:700;">${formatDurationMinutes(times.targeted)} (Slow!)</div>
             <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc - 20} (-20) · 1 reagent, +20% odds &amp; higher qty</div>
           </button>
           <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="full" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "full" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <div style="font-weight:700; font-size:0.95em;">⚒️ Full Field Dress</div>
-            <div style="font-size:0.82em; color:#5dade2; font-weight:700;">⏱ ${formatDurationMinutes(times.full)}</div>
+            <div style="font-weight:700; font-size:0.95em;">Full Field Dress</div>
+            <div style="font-size:0.82em; color:#5dade2; font-weight:700;">${formatDurationMinutes(times.full)}</div>
             <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc} · Rolls chance for ALL reagents</div>
           </button>
           <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="rushed" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "rushed" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <div style="font-weight:700; font-size:0.95em;">⚡ Rushed Grab</div>
-            <div style="font-size:0.82em; color:#58d68d; font-weight:700;">⏱ ${formatDurationMinutes(times.rushed)} (Fast!)</div>
+            <div style="font-weight:700; font-size:0.95em;">Rushed Grab</div>
+            <div style="font-size:0.82em; color:#58d68d; font-weight:700;">${formatDurationMinutes(times.rushed)} (Fast!)</div>
             <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc + 40} (+40) · -25% odds, reduced qty</div>
           </button>
         </div>
@@ -355,13 +355,13 @@ export class MonsterHarvestApp extends ApplicationV2 {
         ${data.isGM ? `
           <label style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:0.84em; cursor:pointer; color:#f5c542;">
             <input type="checkbox" id="mh-trophy-cb" ${data.includeTrophyDrop ? "checked" : ""}>
-            <span>🎲 GM Bonus: Also roll a CR-scaled D200 Variance Trophy / Relic Drop on success!</span>
+            <span>GM Bonus: Also roll a CR-scaled D200 Variance Trophy / Relic Drop on success!</span>
           </label>
         ` : ""}
       </div>
 
       <button type="button" id="mh-execute-btn" class="aeris-btn-primary" ${(data.alreadyHarvested || data.blockedAlive) && !data.isGM ? "disabled" : ""} style="padding:10px;">
-        ${data.blockedAlive && !data.isGM ? "🔒 Target Must Be Dead to Field-Harvest" : `🦴 Spend ${activeTimeLabel} — Roll ${escHtml(skill.label)} (1d200 + ${skill.mod} vs DC ${modeDc})`}
+        ${data.blockedAlive && !data.isGM ? "Target Must Be Dead to Field-Harvest" : `Spend ${activeTimeLabel} — Roll ${escHtml(skill.label)} (1d200 + ${skill.mod} vs DC ${modeDc})`}
       </button>
     `;
     return wrapper;
@@ -418,15 +418,15 @@ export class MonsterHarvestApp extends ApplicationV2 {
       if (mos >= 50 || dieRes >= 191) {
         yieldMult = 1.4;
         chanceBonus = 0.25;
-        outcomeTitle = "🌟 Pristine Extraction (+25% Odds & Bonus Yield!)";
+        outcomeTitle = "Pristine Extraction (+25% Odds & Bonus Yield!)";
       } else if (mos >= 0) {
         yieldMult = 1.0;
         chanceBonus = Math.min(0.20, Math.floor(mos / 25) * 0.05);
-        outcomeTitle = "✔️ Clean Harvest";
+        outcomeTitle = " Clean Harvest";
       } else if (mos > -40 && dieRes > 10) {
         yieldMult = 0.6;
         chanceBonus = -0.25;
-        outcomeTitle = "⚠️ Partial / Rough Harvest (Reduced Odds)";
+        outcomeTitle = " Partial / Rough Harvest (Reduced Odds)";
       }
 
       const pickedEntries = this.mode === "targeted"
@@ -490,7 +490,7 @@ export class MonsterHarvestApp extends ApplicationV2 {
           };
           const { itemData, profile } = applyGranularRollVarianceToItem(trophyBase, { tierBias: 0.4, baseEnh: trophyEnh, isD200: true, source: `Harvested from ${this.targetActor.name}` });
           await this.harvester.createEmbeddedDocuments("Item", [itemData]);
-          gainedItems.push(`🎲 ${itemData.name} (${profile.overallPct}%)`);
+          gainedItems.push(`${itemData.name} (${profile.overallPct}%)`);
         }
       }
 
@@ -503,7 +503,7 @@ export class MonsterHarvestApp extends ApplicationV2 {
         speaker: ChatMessage.getSpeaker({ actor: this.harvester }),
         content: `
           <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${gainedItems.length > 0 ? "#2ecc71" : "#e74c3c"};">
-            <strong>🦴 Monster Harvest: ${escHtml(this.targetActor.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(⏱ ${timeStr})</span></strong>
+            <strong>Monster Harvest: ${escHtml(this.targetActor.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(${timeStr})</span></strong>
             <div style="font-size:0.85em; margin:3px 0;"><strong>${escHtml(this.harvester.name)}</strong> rolled ${escHtml(skill.label)} <code>1d200(${dieRes}) + ${skill.mod} = ${total}</code> vs DC ${dc} — <strong>${outcomeTitle}</strong></div>
             ${gainedItems.length ? `<div style="font-size:0.85em;"><strong>Harvested:</strong> ${gainedItems.map(escHtml).join(", ")}</div>` : `<div style="font-size:0.85em; color:#c0392b;">Nothing usable could be salvaged intact from the remains.</div>`}
             ${missedItems.length ? `<div style="font-size:0.78em; color:#7f8c8d; margin-top:2px;">Spoiled / Missed: ${missedItems.map(escHtml).join(" · ")}</div>` : ""}
@@ -646,7 +646,7 @@ export async function executeItemSalvageOrDisenchant(actor, item, { mode = "salv
     speaker: ChatMessage.getSpeaker({ actor }),
     content: `
       <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${mode === "disenchant" ? "#9b59b6" : "#e67e22"};">
-        <strong>${mode === "disenchant" ? "🔮 Arcane Disenchant" : "♻️ Physical Salvage"}: ${escHtml(item.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(⏱ ${formatDurationMinutes(timeMinutes)})</span></strong>
+        <strong>${mode === "disenchant" ? "Arcane Disenchant" : "Physical Salvage"}: ${escHtml(item.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(${formatDurationMinutes(timeMinutes)})</span></strong>
         <div style="font-size:0.84em; margin:3px 0;">${escHtml(actor.name)} rolled ${escHtml(skillLabel)} <code>1d200(${dieRes}) + ${skillMod} = ${roll.total}</code> vs DC ${dc}</div>
         <div style="font-size:0.85em;"><strong>Recovered:</strong> ${rewards.map(escHtml).join(", ")}</div>
       </div>
@@ -665,7 +665,7 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
   const allocSet = new Set(cfg.allocatedActorIds || []);
 
   new DialogV2({
-    window: { title: "⚙️ GM Harvesting & Combat Quick-Harvest Rules", icon: "fas fa-skull", resizable: true },
+    window: { title: "GM Harvesting & Combat Quick-Harvest Rules", icon: "fas fa-skull", resizable: true },
     position: { width: 640, height: 640 },
     classes: ["aeris-workshop-app", "aeris-settings-dialog"],
     content: `
@@ -708,7 +708,7 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
 
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:6px;">3. Allocate Combat Quick Harvest to Specific Characters</div>
-          <div style="font-size:0.8em; color:var(--aeris-text-muted); margin-bottom:6px;">Check any PC to grant them the <strong>🗡️ Quick Harvest / Carve Flesh</strong> conditional toggle on their PF1e attack roll dialogs:</div>
+          <div style="font-size:0.8em; color:var(--aeris-text-muted); margin-bottom:6px;">Check any PC to grant them the <strong>Quick Harvest / Carve Flesh</strong> conditional toggle on their PF1e attack roll dialogs:</div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
             ${pcs.map(a => `
               <label style="display:flex; align-items:center; gap:6px; padding:4px 8px; background:#11141c; border:1px solid var(--aeris-border); border-radius:4px; cursor:pointer;">
@@ -786,7 +786,7 @@ export function evaluateCombatQuickHarvestAttempt(attackerActor, targetActor, { 
 }
 
 /**
- * Injects the "🗡️ Quick Harvest / Carve Flesh" conditional modifier checkbox directly into
+ * Injects the "Quick Harvest / Carve Flesh" conditional modifier checkbox directly into
  * PF1e v12's Attack / Action Use dialog for authorized characters!
  */
 export function injectCombatQuickHarvestModifier(app, html) {
@@ -821,7 +821,7 @@ export function injectCombatQuickHarvestModifier(app, html) {
   box.innerHTML = `
     <label class="checkbox" style="display:flex; align-items:center; gap:6px; cursor:pointer; font-size:0.9em; width:100%;">
       <input type="checkbox" class="aeris-quick-harvest-cb" ${isAlreadyActive ? "checked" : ""} />
-      <span><strong>🗡️ Quick Harvest / Carve Flesh</strong> <span style="opacity:0.85;">(${effPen} Atk · ~${cfg.combatQuickHarvestBaseChancePct ?? 20}% chance on hit to carve a monster reagent)</span></span>
+      <span><strong>Quick Harvest / Carve Flesh</strong> <span style="opacity:0.85;">(${effPen} Atk · ~${cfg.combatQuickHarvestBaseChancePct ?? 20}% chance on hit to carve a monster reagent)</span></span>
     </label>
   `;
 
@@ -891,14 +891,14 @@ export async function handleCombatQuickHarvestChatMessage(message, userId) {
   const targetTok = Array.from(game.user?.targets || [])[0];
   const targetActor = targetTok?.actor;
   if (!targetActor) {
-    ui.notifications.info("🗡️ Quick Harvest was active, but no creature token was targeted (press T on target).");
+    ui.notifications.info("Quick Harvest was active, but no creature token was targeted (press T on target).");
     return;
   }
 
   const maxCarves = Math.max(1, Number(cfg.combatQuickHarvestMaxPerTarget ?? 2));
   const priorCarves = Number(targetTok?.document?.getFlag?.(MODULE_ID, "combatQuickHarvestCount") ?? targetActor.getFlag?.(MODULE_ID, "combatQuickHarvestCount") ?? 0);
   if (priorCarves >= maxCarves) {
-    ui.notifications.warn(`🗡️ ${targetActor.name} has already been carved ${priorCarves}/${maxCarves} times in combat.`);
+    ui.notifications.warn(`${targetActor.name} has already been carved ${priorCarves}/${maxCarves} times in combat.`);
     return;
   }
 
@@ -942,13 +942,13 @@ export async function handleCombatQuickHarvestChatMessage(message, userId) {
     speaker: ChatMessage.getSpeaker({ actor: attacker }),
     content: `
       <div class="pf1 chat-card" style="padding:7px 9px; border-left:4px solid ${res.success ? "#2ecc71" : "#95a5a6"};">
-        <strong>🗡️ Quick Harvest (Carve Flesh) vs ${escHtml(targetActor.name)}</strong>
+        <strong>Quick Harvest (Carve Flesh) vs ${escHtml(targetActor.name)}</strong>
         <div style="font-size:0.83em; margin-top:2px;">
-          Rolled <code>${res.rollPct}%</code> vs <strong>${res.finalChancePct}%</strong> chance (${res.category}${isCrit ? " · 🌟 Crit Bonus" : ""})
+          Rolled <code>${res.rollPct}%</code> vs <strong>${res.finalChancePct}%</strong> chance (${res.category}${isCrit ? " · Crit Bonus" : ""})
         </div>
         <div style="font-size:0.85em; margin-top:2px;">
           ${res.success && res.entry
-            ? `✔️ Carved <strong>1× ${escHtml(res.entry.itemName)}</strong> straight into ${escHtml(attacker.name)}'s pack! (${priorCarves + 1}/${maxCarves} carves)`
+            ? ` Carved <strong>1× ${escHtml(res.entry.itemName)}</strong> straight into ${escHtml(attacker.name)}'s pack! (${priorCarves + 1}/${maxCarves} carves)`
             : `No usable flesh or reagent came free on that strike.`}
         </div>
       </div>

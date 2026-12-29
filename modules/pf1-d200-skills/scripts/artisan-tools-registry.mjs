@@ -85,6 +85,13 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   limitBreakMinRank: 100,
   limitBreakMaxDaily: 1,
   allowHighPowerEurekaMods: true,
+  // Core Mode & Magic Gating Rules (v1.2.0)
+  goldOnlyMode: false,
+  requireTradeForMagicCrafting: true,
+  requireMagicCraftingFeats: false,
+  spellcraftMinRankBase: 10,
+  spellcraftRankPerEnh: 20,
+  spellcraftRankPerCl: 10,
   rankEnhancementCaps: { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 }
 };
 
@@ -539,8 +546,8 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
       if (actorRank < minRanks) return;
       blueprints.push({
         _id: `tool_${tradeKey}_${idSuffix}`,
-        name: `🔧 ${name}`,
-        _searchName: `🔧 ${name} tool kit ${tradeKey}`.toLowerCase(),
+        name,
+        _searchName: `${name} tool kit ${tradeKey}`.toLowerCase(),
         _priceGp: targetPrice,
         img: def.img,
         isToolBlueprint: true,

@@ -5,6 +5,7 @@
  */
 
 import { CompendiumCache, getItemPrice, formatGp } from "./core-bridge.mjs";
+import { getWorkshopIcon } from "./workshop-icons.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -225,7 +226,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "aeris-workshop-recipe-editor",
     window: {
-      title: "📖 Artisan Recipe Book & GM Recipe Editor",
+      title: "Artisan Recipe Book & GM Recipe Editor",
       icon: "fas fa-book-open",
       resizable: true
     },
@@ -370,7 +371,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
     wrapper.innerHTML = `
       <div class="aeris-card" style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 12px;">
         <div>
-          <strong style="color:var(--aeris-accent-strong); font-size:1.05em;">📖 Artisan Recipe Book &amp; Custom Recipe Editor</strong>
+          <strong style="color:var(--aeris-accent-strong); font-size:1.05em;">Artisan Recipe Book &amp; Custom Recipe Editor</strong>
           <div style="font-size:0.8em; color:var(--aeris-text-muted);">
             ${data.isGM
               ? "Create brand-new craftable recipes OR customize ingredients, DC, price &amp; craft disciplines for any existing PF1e blueprint."
@@ -380,8 +381,8 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
         ${data.isGM ? `
           <div style="display:flex; gap:6px;">
             <button type="button" id="re-new-custom-btn" class="aeris-btn-primary" style="padding:5px 10px; font-size:0.82em;">+ New Custom Recipe</button>
-            <button type="button" id="re-export-json-btn" class="aeris-btn-mini" style="padding:5px 9px; font-size:0.8em;">📤 Export JSON</button>
-            <button type="button" id="re-import-json-btn" class="aeris-btn-mini" style="padding:5px 9px; font-size:0.8em;">📥 Import JSON</button>
+            <button type="button" id="re-export-json-btn" class="aeris-btn-mini" style="padding:5px 9px; font-size:0.8em;">Export JSON</button>
+            <button type="button" id="re-import-json-btn" class="aeris-btn-mini" style="padding:5px 9px; font-size:0.8em;">Import JSON</button>
           </div>
         ` : ""}
       </div>
@@ -389,9 +390,9 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
       <div class="aeris-columns" style="flex:1; min-height:0; gap:10px;">
         <!-- LEFT COLUMN: SAVED CUSTOM RECIPES, OVERRIDES & COMPENDIUM PICKER -->
         <div class="aeris-col aeris-panel" style="flex:0.95; min-width:0;">
-          <input type="text" id="re-list-search" value="${escHtml(data.searchTerm)}" placeholder="🔍 Filter saved recipes & overrides..." style="font-size:0.84em;">
+          <input type="text" id="re-list-search" value="${escHtml(data.searchTerm)}" placeholder="Filter saved recipes & overrides..." style="font-size:0.84em;">
 
-          <div class="aeris-field-label" style="margin-top:4px; color:var(--aeris-accent-strong);">✨ Custom World Recipes (${customFiltered.length})</div>
+          <div class="aeris-field-label" style="margin-top:4px; color:var(--aeris-accent-strong);">Custom World Recipes (${customFiltered.length})</div>
           <div class="aeris-list" style="max-height:190px;">
             ${customFiltered.map(r => `
               <div class="aeris-list-row re-pick-custom ${data.mode === "custom" && data.editingKey === r.id ? "selected" : ""}" data-id="${escHtml(r.id)}">
@@ -405,7 +406,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
             `).join("") || '<div class="aeris-empty-state" style="padding:10px;">No custom recipes yet. Click "+ New Custom Recipe"!</div>'}
           </div>
 
-          <div class="aeris-field-label" style="margin-top:6px; color:var(--aeris-magic);">🔧 Overridden PF1e Blueprints (${overridesFiltered.length})</div>
+          <div class="aeris-field-label" style="margin-top:6px; color:var(--aeris-magic);">Overridden PF1e Blueprints (${overridesFiltered.length})</div>
           <div class="aeris-list" style="max-height:150px;">
             ${overridesFiltered.map(r => `
               <div class="aeris-list-row re-pick-override ${data.mode === "override" && data.editingKey === r.overrideKey ? "selected" : ""}" data-key="${escHtml(r.overrideKey)}">
@@ -420,7 +421,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
           </div>
 
           ${data.isGM ? `
-            <div class="aeris-field-label" style="margin-top:6px;">📚 Override Any Existing Compendium Item</div>
+            <div class="aeris-field-label" style="margin-top:6px;">Override Any Existing Compendium Item</div>
             <input type="text" id="re-comp-search" value="${escHtml(data.compSearch)}" placeholder="Type 2+ letters (e.g. Acid, Cloak of Resistance, Wand...)" style="font-size:0.82em;">
             <div class="aeris-list" style="flex:1; min-height:90px;">
               ${compMatches.map((c, idx) => `
@@ -441,11 +442,11 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
         <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.35; min-width:0;">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
             <strong style="color:${data.mode === "override" ? "var(--aeris-magic)" : "var(--aeris-accent-strong)"};">
-              ${data.mode === "override" ? `🔧 Editing Blueprint Override: ${escHtml(d.name)}` : `✨ Custom Recipe: ${escHtml(d.name)}`}
+              ${data.mode === "override" ? `Editing Blueprint Override: ${escHtml(d.name)}` : `Custom Recipe: ${escHtml(d.name)}`}
             </strong>
             ${data.isGM && data.editingKey ? `
               <button type="button" id="re-delete-btn" class="aeris-btn-mini" style="color:var(--aeris-danger);">
-                ${data.mode === "override" ? "↩️ Revert to Default" : "🗑️ Delete Recipe"}
+                ${data.mode === "override" ? "Revert to Default" : "Delete Recipe"}
               </button>
             ` : ""}
           </div>
@@ -462,7 +463,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
               <label class="aeris-field-label">Icon Path</label>
               <div style="display:flex; gap:4px;">
                 <input type="text" id="re-img" value="${escHtml(d.img || "icons/svg/item-bag.svg")}" ${!data.isGM ? "readonly" : ""} style="flex:1; font-size:0.8em;">
-                ${data.isGM ? `<button type="button" id="re-pick-img-btn" class="aeris-btn-mini">📁</button>` : ""}
+                ${data.isGM ? `<button type="button" id="re-pick-img-btn" class="aeris-btn-mini" title="Browse Image">${getWorkshopIcon("folder", { size: 13 })}</button>` : ""}
               </div>
             </div>
 
@@ -501,7 +502,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
 
           <!-- CRAFT DISCIPLINES -->
           <div class="aeris-card">
-            <div class="aeris-field-label" style="margin-bottom:5px;">🛠️ Allowed Craft Disciplines (Which crafters see this recipe)</div>
+            <div class="aeris-field-label" style="margin-bottom:5px;">Allowed Craft Disciplines (Which crafters see this recipe)</div>
             <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:4px; font-size:0.78em;">
               ${DISCIPLINE_CHOICES.map(dc => {
                 const checked = (d.disciplines || []).includes(dc.id);
@@ -518,7 +519,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
           <!-- INGREDIENTS & 1-CLICK PRESETS -->
           <div class="aeris-card">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-              <span class="aeris-field-label" style="margin:0;">📦 Required Materials / Ingredients</span>
+              <span class="aeris-field-label" style="margin:0;">Required Materials / Ingredients</span>
               ${data.isGM ? `<button type="button" id="re-add-ing-btn" class="aeris-btn-mini">+ Add Blank Row</button>` : ""}
             </div>
             ${data.isGM ? `
@@ -534,7 +535,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
                   <input type="number" class="re-ing-field" data-idx="${i}" data-f="qty" value="${ing.qty ?? 1}" min="1" max="99" ${!data.isGM ? "readonly" : ""} title="Quantity">
                   <input type="text" class="re-ing-field" data-idx="${i}" data-f="label" value="${escHtml(ing.label)}" placeholder="Display Label (e.g. Phoenix Ash)" ${!data.isGM ? "readonly" : ""}>
                   <input type="text" class="re-ing-field" data-idx="${i}" data-f="keywords" value="${escHtml(ing.keywords)}" placeholder="Inventory match words (comma-separated)" ${!data.isGM ? "readonly" : ""}>
-                  ${data.isGM ? `<button type="button" class="re-del-ing-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>` : ""}
+                  ${data.isGM ? `<button type="button" class="re-del-ing-btn aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);" title="Remove Ingredient">${getWorkshopIcon("close", { size: 12 })}</button>` : ""}
                 </div>
               `).join("") || '<div class="aeris-empty-state" style="padding:8px;">No ingredients added (Free to craft). Click a material chip above to add!</div>'}
             </div>
@@ -547,7 +548,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
 
           ${data.isGM ? `
             <button type="button" id="re-save-btn" class="aeris-btn-primary" style="margin-top:auto; padding:9px;">
-              💾 ${data.mode === "override" ? "Save Blueprint Override" : "Save Custom Recipe"}
+              ${data.mode === "override" ? "Save Blueprint Override" : "Save Custom Recipe"}
             </button>
           ` : ""}
         </div>
@@ -723,7 +724,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
         this.editingKey = cleanDraft.id;
       }
       await saveCustomWorkshopRecipes(store);
-      ui.notifications.info(`📖 Saved recipe "${cleanDraft.name}"!`);
+      ui.notifications.info(`Saved recipe "${cleanDraft.name}"!`);
       if (this.onSaved) this.onSaved();
       this.render();
     });
@@ -733,10 +734,10 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
       const store = getCustomWorkshopRecipes();
       if (this.mode === "override") {
         delete store.overrides[this.editingKey];
-        ui.notifications.info(`↩️ Reverted "${this.draft.name}" to default recipe rules.`);
+        ui.notifications.info(`Reverted "${this.draft.name}" to default recipe rules.`);
       } else {
         store.custom = store.custom.filter(r => r.id !== this.editingKey);
-        ui.notifications.info(`🗑️ Deleted custom recipe "${this.draft.name}".`);
+        ui.notifications.info(`Deleted custom recipe "${this.draft.name}".`);
       }
       await saveCustomWorkshopRecipes(store);
       this.mode = "custom";
@@ -751,7 +752,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
       const jsonStr = JSON.stringify(store, null, 2);
       try {
         await navigator.clipboard.writeText(jsonStr);
-        ui.notifications.info("📤 Copied all custom recipes & overrides JSON to clipboard!");
+        ui.notifications.info("Copied all custom recipes & overrides JSON to clipboard!");
       } catch (e) {
         await DialogV2.prompt({
           window: { title: "Export Recipes JSON" },
@@ -784,7 +785,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
           Object.assign(store.overrides, parsed.overrides);
         }
         await saveCustomWorkshopRecipes(store);
-        ui.notifications.info("📥 Imported custom recipes & overrides!");
+        ui.notifications.info("Imported custom recipes & overrides!");
         if (this.onSaved) this.onSaved();
         this.render();
       } catch (err) {

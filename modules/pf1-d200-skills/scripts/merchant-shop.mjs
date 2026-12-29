@@ -11,6 +11,7 @@
  *   stock decremented) and Sell loot from their character sheet via GM Socket Relay!
  */
 
+import { getWorkshopIcon } from "./workshop-icons.mjs";
 import {
   CompendiumCache,
   MAGIC_GEAR_PRESETS,
@@ -44,12 +45,12 @@ export const SETTLEMENT_TIERS = [
 ];
 
 export const SHOP_SPECIALTIES = [
-  { id: "general",    label: "🎒 General Outfitter",          desc: "Adventuring gear, rations, basic weapons, leather armor, potions & travel supplies." },
-  { id: "blacksmith", label: "⚒️ Blacksmith & Armory",       desc: "Weapons, armor, shields, special materials, +1/+5 enchanted gear & smithing tools." },
-  { id: "artisan",    label: "🛠️ Artisan's Guild & Materials", desc: "Every trade's Artisan Tools (Standard/MW), raw ingots, timber, leather, catalysts & reagents." },
-  { id: "alchemist",  label: "🧪 Alchemist & Apothecary",     desc: "Healing potions, alchemical bombs, antitoxins, catalysts, reagents & alchemy kits." },
-  { id: "arcane",     label: "✨ Arcane & Magic Curios",      desc: "Big Six magic items, spellbooks, arcane residue, enchanted catalysts & wondrous gear." },
-  { id: "blackmarket",label: "🗝️ Black Market / Smuggler",    desc: "Rare enchanted relics, poisons, thieves' tools, exotic materials & higher markups." }
+  { id: "general",    label: "General Outfitter",          desc: "Adventuring gear, rations, basic weapons, leather armor, potions & travel supplies." },
+  { id: "blacksmith", label: "Blacksmith & Armory",       desc: "Weapons, armor, shields, special materials, +1/+5 enchanted gear & smithing tools." },
+  { id: "artisan",    label: "Artisan's Guild & Materials", desc: "Every trade's Artisan Tools (Standard/MW), raw ingots, timber, leather, catalysts & reagents." },
+  { id: "alchemist",  label: "Alchemist & Apothecary",     desc: "Healing potions, alchemical bombs, antitoxins, catalysts, reagents & alchemy kits." },
+  { id: "arcane",     label: "Arcane & Magic Curios",      desc: "Big Six magic items, spellbooks, arcane residue, enchanted catalysts & wondrous gear." },
+  { id: "blackmarket",label: "Black Market / Smuggler",    desc: "Rare enchanted relics, poisons, thieves' tools, exotic materials & higher markups." }
 ];
 
 const SHOP_BASE_SUPPLIES = [
@@ -291,7 +292,7 @@ export function generateMerchantStock({ settlement = "small_town", specialty = "
     }
   }
 
-  // 5. Limited "🎲 Variance Curios & Gambled Stock" (Explicitly sought-out D200 Roll Variance items!)
+  // 5. Limited "Variance Curios & Gambled Stock" (Explicitly sought-out D200 Roll Variance items!)
   const gambleCount = Math.min(6, Math.max(3, 2 + Math.floor(tier.magicSlots / 3)));
   const gamblePool = specialty === "arcane"
     ? [...bigSix, ...wpnBases.slice(0, 4)]
@@ -333,7 +334,7 @@ export function generateMerchantStock({ settlement = "small_town", specialty = "
     if (gamblePrice > tier.baseValue * 4) continue;
     pushStock({
       ...pick,
-      name: `🎲 Unappraised ${gambleTier === "masterwork" ? "Masterwork " : gambleEnh > 0 ? `+${gambleEnh} ` : ""}${pick.name}`,
+      name: `Unappraised ${gambleTier === "masterwork" ? "Masterwork " : gambleEnh > 0 ? `+${gambleEnh} ` : ""}${pick.name}`,
       baseItemName: `${gambleTier === "masterwork" ? "Masterwork " : gambleEnh > 0 ? `+${gambleEnh} ` : ""}${pick.name}`,
       enh: gambleEnh,
       tier: isBigSix ? Math.max(1, Math.min(tier.maxMagicEnh || 1, 2)) : 1,
@@ -542,7 +543,7 @@ export async function executeShopBuy({ shopId, itemUid, actorId, qty = 1, userId
       speaker: ChatMessage.getSpeaker({ actor }),
       content: `
         <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${vis.color};">
-          <div style="font-size:0.95em; margin-bottom:4px;">🎲 <strong>${escHtml(actor.name)}</strong> gambled on a Curio from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>!</div>
+          <div style="font-size:0.95em; margin-bottom:4px;"><strong>${escHtml(actor.name)}</strong> gambled on a Curio from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>!</div>
           <div style="font-size:1.05em; font-weight:800; color:${vis.color}; margin-bottom:4px;">${vis.symbol} ${escHtml(itemPayload.name)} — ${escHtml(gambleProfile.qualityLabel)} (${gambleProfile.overallPct}th %ile)</div>
           <div style="background:rgba(0,0,0,0.05); padding:5px 7px; border-radius:4px;">${facetLines}</div>
         </div>
@@ -552,7 +553,7 @@ export async function executeShopBuy({ shopId, itemUid, actorId, qty = 1, userId
     await ChatMessage.create({
       user: userId,
       speaker: ChatMessage.getSpeaker({ actor }),
-      content: `<div class="pf1 chat-card" style="padding:6px 8px; border-left:3px solid #4cd98a;">🛒 <strong>${escHtml(actor.name)}</strong> bought <strong>${qty > 1 ? `${qty}× ` : ""}${escHtml(entry.name)}</strong> from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>.</div>`
+      content: `<div class="pf1 chat-card" style="padding:6px 8px; border-left:3px solid #4cd98a;"><strong>${escHtml(actor.name)}</strong> bought <strong>${qty > 1 ? `${qty}× ` : ""}${escHtml(entry.name)}</strong> from <em>${escHtml(shop.name)}</em> for <strong>${totalCost.toLocaleString()} GP</strong>.</div>`
     });
   }
 
@@ -598,7 +599,7 @@ export async function executeShopSell({ shopId, actorId, itemId, qty = 1, userId
   await ChatMessage.create({
     user: userId,
     speaker: ChatMessage.getSpeaker({ actor }),
-    content: `<div class="pf1 chat-card" style="padding:6px 8px; border-left:3px solid #e6b85c;">💰 <strong>${escHtml(actor.name)}</strong> sold <strong>${sellQty > 1 ? `${sellQty}× ` : ""}${escHtml(item.name)}</strong> to <em>${escHtml(shop.name)}</em> for <strong>+${payoutGp.toLocaleString()} GP</strong>.</div>`
+    content: `<div class="pf1 chat-card" style="padding:6px 8px; border-left:3px solid #e6b85c;"><strong>${escHtml(actor.name)}</strong> sold <strong>${sellQty > 1 ? `${sellQty}× ` : ""}${escHtml(item.name)}</strong> to <em>${escHtml(shop.name)}</em> for <strong>+${payoutGp.toLocaleString()} GP</strong>.</div>`
   });
 
   if (game.socket) game.socket.emit(`module.${MODULE_ID}`, { action: "merchantShopsRefresh" });
@@ -645,7 +646,7 @@ export function initMerchantShopSocket() {
 
   game.socket.on(`module.${MODULE_ID}`, (msg) => {
     if (msg?.action === "shopTxResult" && msg.userId === game.user.id) {
-      if (msg.ok) ui.notifications.info(`🛒 ${msg.message}`);
+      if (msg.ok) ui.notifications.info(`${msg.message}`);
       else ui.notifications.error(`Shop error: ${msg.message}`);
     }
   });
@@ -672,7 +673,7 @@ export class MerchantShopApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "aeris-merchant-shops",
     window: {
-      title: "🏪 Town Merchants & Supply Shops",
+      title: "Town Merchants & Supply Shops",
       icon: "fas fa-store",
       resizable: true
     },
@@ -732,7 +733,7 @@ export class MerchantShopApp extends ApplicationV2 {
         <aside class="aeris-panel" style="width:260px; flex-shrink:0; justify-content:space-between;">
           <div style="display:flex; flex-direction:column; gap:8px; min-height:0; flex:1;">
             <div style="display:flex; justify-content:space-between; align-items:center;">
-              <strong style="color:var(--aeris-accent-strong);">🏪 Active Shops (${visibleShops.length})</strong>
+              <strong style="color:var(--aeris-accent-strong);">Active Shops (${visibleShops.length})</strong>
               ${isGM ? `<button type="button" id="ms-new-shop-btn" class="aeris-btn-primary" style="padding:4px 8px; font-size:0.78em;">+ New Shop</button>` : ""}
             </div>
 
@@ -744,7 +745,7 @@ export class MerchantShopApp extends ApplicationV2 {
                   <div class="aeris-list-row ms-select-shop ${s.id === activeShop?.id ? "selected" : ""}" data-sid="${s.id}" style="flex-direction:column; align-items:flex-start; gap:2px; padding:7px 8px;">
                     <div style="display:flex; justify-content:space-between; width:100%; align-items:center;">
                       <strong style="font-size:0.9em;">${escHtml(s.name)}</strong>
-                      ${s.visibleToPlayers === false ? `<span style="font-size:0.7em; color:#f5c542;">🔒 Hidden</span>` : ""}
+                      ${s.visibleToPlayers === false ? `<span style="font-size:0.7em; color:#f5c542;">Hidden</span>` : ""}
                     </div>
                     <div style="font-size:0.75em; color:var(--aeris-text-muted);">${spec?.label || s.specialty} · ${tier?.label || s.settlement}</div>
                     <div style="font-size:0.73em; color:var(--aeris-text-muted);">${(s.stock || []).length} items · Buy ${Math.round((s.buyMult ?? 1) * 100)}% / Sell ${Math.round((s.sellMult ?? 0.5) * 100)}%</div>
@@ -756,7 +757,7 @@ export class MerchantShopApp extends ApplicationV2 {
 
           ${isGM ? `
             <div style="border-top:1px solid var(--aeris-border); padding-top:8px; display:flex; flex-direction:column; gap:5px;">
-              <button type="button" id="ms-open-loot-forge" class="aeris-btn-mini" style="padding:6px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">🔨 Open GM Procedural Loot Forge</button>
+              <button type="button" id="ms-open-loot-forge" class="aeris-btn-mini" style="padding:6px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">Open GM Procedural Loot Forge</button>
             </div>
           ` : ""}
         </aside>
@@ -775,29 +776,29 @@ export class MerchantShopApp extends ApplicationV2 {
                 <select id="ms-buyer-sel" style="font-size:0.82em; max-width:190px;">
                   ${ownedActors.map(a => `<option value="${a.id}" ${a.id === buyerActor?.id ? "selected" : ""}>${escHtml(a.name)} (${Number(a.system?.currency?.gp ?? 0).toLocaleString()} GP)</option>`).join("") || '<option value="">No Character</option>'}
                 </select>
-                <span class="aeris-price-badge" style="font-size:0.86em;">💰 ${buyerGp.toLocaleString()} GP</span>
+                <span class="aeris-price-badge" style="font-size:0.86em;">${buyerGp.toLocaleString()} GP</span>
               </div>
             </div>
 
             ${isGM ? `
               <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; font-size:0.8em;">
-                <button type="button" id="ms-restock-btn" class="aeris-btn-mini" style="border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">🎲 Restock &amp; Roll New 10x Magic Gear</button>
-                <button type="button" id="ms-share-btn" class="aeris-btn-mini" style="border-color:var(--aeris-success); color:var(--aeris-success);">📢 Open for All Players</button>
-                <button type="button" id="ms-toggle-vis-btn" class="aeris-btn-mini">${activeShop.visibleToPlayers === false ? "👁️ Show to Players" : "🔒 Hide from Players"}</button>
-                <button type="button" id="ms-del-shop-btn" class="aeris-btn-mini" style="color:var(--aeris-danger); margin-left:auto;">🗑️ Delete Shop</button>
+                <button type="button" id="ms-restock-btn" class="aeris-btn-mini" style="border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">Restock &amp; Roll New 10x Magic Gear</button>
+                <button type="button" id="ms-share-btn" class="aeris-btn-mini" style="border-color:var(--aeris-success); color:var(--aeris-success);">Open for All Players</button>
+                <button type="button" id="ms-toggle-vis-btn" class="aeris-btn-mini">${activeShop.visibleToPlayers === false ? "Show to Players" : "Hide from Players"}</button>
+                <button type="button" id="ms-del-shop-btn" class="aeris-btn-mini" style="color:var(--aeris-danger); margin-left:auto;">Delete Shop</button>
               </div>
             ` : ""}
 
             <div style="display:flex; gap:6px; border-bottom:1px solid var(--aeris-border); padding-bottom:6px; flex-wrap:wrap;">
-              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "buy" ? "active" : ""}" data-tab="buy" style="padding:5px 12px;">🛒 Standard Stock (${regularStock.length})</button>
-              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gamble" ? "active" : ""}" data-tab="gamble" style="padding:5px 12px; color:#f5c542;">🎲 Variance Curios (${gambleStock.length})</button>
-              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "sell" ? "active" : ""}" data-tab="sell" style="padding:5px 12px;">💰 Sell Inventory (${sellableItems.length})</button>
-              ${isGM ? `<button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gm_add" ? "active" : ""}" data-tab="gm_add" style="padding:5px 12px;">➕ GM Add Stock</button>` : ""}
+              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "buy" ? "active" : ""}" data-tab="buy" style="padding:5px 12px;">Standard Stock (${regularStock.length})</button>
+              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gamble" ? "active" : ""}" data-tab="gamble" style="padding:5px 12px; color:#f5c542;">Variance Curios (${gambleStock.length})</button>
+              <button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "sell" ? "active" : ""}" data-tab="sell" style="padding:5px 12px;">Sell Inventory (${sellableItems.length})</button>
+              ${isGM ? `<button type="button" class="ms-tab-btn aeris-tab-btn ${this.activeTab === "gm_add" ? "active" : ""}" data-tab="gm_add" style="padding:5px 12px;">GM Add Stock</button>` : ""}
             </div>
 
             ${this.activeTab === "gamble" ? `
               <div class="aeris-callout" style="font-size:0.82em; border-left-color:#f5c542;">
-                <strong>🎲 Limited Variance Curios &amp; Gambled Stock:</strong> These unappraised pieces are sold as-is in Common, Masterwork, and +1/+2 tiers — buying one immediately rolls independent D200 stats (Crit Threat, Hardness, HP, Weight, AC &amp; Resonance) and reveals its percentile!
+                <strong>Limited Variance Curios &amp; Gambled Stock:</strong> These unappraised pieces are sold as-is in Common, Masterwork, and +1/+2 tiers — buying one immediately rolls independent D200 stats (Crit Threat, Hardness, HP, Weight, AC &amp; Resonance) and reveals its percentile!
               </div>
               <div class="aeris-list" style="flex:1;">
                 ${filteredGamble.map(item => {
@@ -814,16 +815,16 @@ export class MerchantShopApp extends ApplicationV2 {
                       </div>
                       <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
                         <button type="button" class="ms-buy-btn aeris-btn-primary" data-uid="${item.uid}" style="padding:5px 11px; font-size:0.8em;" ${!canAfford ? "disabled" : ""}>
-                          🎲 Gamble · ${unitPrice.toLocaleString()} GP
+                          Gamble · ${unitPrice.toLocaleString()} GP
                         </button>
-                        ${isGM ? `<button type="button" class="ms-rm-stock-btn aeris-btn-mini" data-uid="${item.uid}" style="color:var(--aeris-danger);">✕</button>` : ""}
+                        ${isGM ? `<button type="button" class="ms-rm-stock-btn aeris-btn-mini" data-uid="${item.uid}" style="color:var(--aeris-danger);" title="Remove Item">${getWorkshopIcon("close", { size: 12 })}</button>` : ""}
                       </div>
                     </div>
                   `;
                 }).join("") || '<div class="aeris-empty-state">All limited Variance Curios have been claimed! Ask the GM to Restock.</div>'}
               </div>
             ` : this.activeTab === "buy" ? `
-              <input type="text" id="ms-stock-search" value="${escHtml(this.stockSearch)}" placeholder="🔍 Search shop inventory, weapons, armor, tools, ingots, catalysts...">
+              <input type="text" id="ms-stock-search" value="${escHtml(this.stockSearch)}" placeholder="Search shop inventory, weapons, armor, tools, ingots, catalysts...">
               <div class="aeris-list" style="flex:1;">
                 ${filteredStock.map(item => {
                   const unitPrice = Number((Number(item.price || 1) * Number(activeShop.buyMult ?? 1)).toFixed(2));
@@ -841,7 +842,7 @@ export class MerchantShopApp extends ApplicationV2 {
                         <button type="button" class="ms-buy-btn aeris-btn-primary" data-uid="${item.uid}" style="padding:4px 10px; font-size:0.8em;" ${!canAfford ? "disabled" : ""}>
                           Buy · ${unitPrice.toLocaleString()} GP
                         </button>
-                        ${isGM ? `<button type="button" class="ms-rm-stock-btn aeris-btn-mini" data-uid="${item.uid}" style="color:var(--aeris-danger);">✕</button>` : ""}
+                        ${isGM ? `<button type="button" class="ms-rm-stock-btn aeris-btn-mini" data-uid="${item.uid}" style="color:var(--aeris-danger);" title="Remove Item">${getWorkshopIcon("close", { size: 12 })}</button>` : ""}
                       </div>
                     </div>
                   `;
@@ -880,7 +881,7 @@ export class MerchantShopApp extends ApplicationV2 {
                   <div><label class="aeris-field-label">Qty</label><input type="number" id="ms-cust-qty" value="2" min="1"></div>
                   <button type="button" id="ms-add-cust-btn" class="aeris-btn-primary" style="padding:6px 10px;">+ Stock</button>
                 </div>
-                <input type="text" id="ms-comp-search" value="${escHtml(this.compSearch)}" placeholder="🔍 Search PF1e Compendiums to add directly to this shop...">
+                <input type="text" id="ms-comp-search" value="${escHtml(this.compSearch)}" placeholder="Search PF1e Compendiums to add directly to this shop...">
                 <div class="aeris-list" style="flex:1;">
                   ${this.compItems.filter(c => !this.compSearch.trim() || c.name.toLowerCase().includes(this.compSearch.trim().toLowerCase())).slice(0, 80).map(c => `
                     <div class="aeris-list-row" style="justify-content:space-between;">
@@ -943,7 +944,7 @@ export class MerchantShopApp extends ApplicationV2 {
     `;
 
     const result = await DialogV2.prompt({
-      window: { title: "🏪 Create Town Merchant Shop" },
+      window: { title: "Create Town Merchant Shop" },
       content: html,
       ok: {
         label: "Generate & Open Shop",
@@ -973,7 +974,7 @@ export class MerchantShopApp extends ApplicationV2 {
     await saveMerchantShops(shops);
     this.selectedShopId = newShop.id;
     if (game.socket) game.socket.emit(`module.${MODULE_ID}`, { action: "merchantShopsRefresh" });
-    ui.notifications.info(`🏪 Created "${newShop.name}" with ${newShop.stock.length} stocked items!`);
+    ui.notifications.info(`Created "${newShop.name}" with ${newShop.stock.length} stocked items!`);
     this.render();
   }
 
@@ -1011,12 +1012,12 @@ export class MerchantShopApp extends ApplicationV2 {
       sh.stock = generateMerchantStock({ settlement: sh.settlement, specialty: sh.specialty });
       await saveMerchantShops(shops);
       if (game.socket) game.socket.emit(`module.${MODULE_ID}`, { action: "merchantShopsRefresh" });
-      ui.notifications.info(`🎲 Restocked "${sh.name}" (${sh.stock.length} items)!`);
+      ui.notifications.info(`Restocked "${sh.name}" (${sh.stock.length} items)!`);
       this.render();
     });
     root.querySelector("#ms-share-btn")?.addEventListener("click", () => {
       if (game.socket) game.socket.emit(`module.${MODULE_ID}`, { action: "openSharedMerchantShop", shopId: this.selectedShopId });
-      ui.notifications.info("📢 Opened this shop for all connected players!");
+      ui.notifications.info("Opened this shop for all connected players!");
     });
     root.querySelector("#ms-toggle-vis-btn")?.addEventListener("click", async () => {
       const shops = getSavedMerchantShops();
@@ -1043,7 +1044,7 @@ export class MerchantShopApp extends ApplicationV2 {
       if (game.user.isGM) {
         try {
           const res = await executeShopBuy(payload);
-          ui.notifications.info(`🛒 Purchased ${res.itemName} for ${res.totalCost.toLocaleString()} GP!`);
+          ui.notifications.info(`Purchased ${res.itemName} for ${res.totalCost.toLocaleString()} GP!`);
           this.render();
         } catch (err) { ui.notifications.error(err.message); }
       } else if (game.socket && game.users.some(u => u.active && u.isGM)) {
@@ -1059,7 +1060,7 @@ export class MerchantShopApp extends ApplicationV2 {
       if (game.user.isGM) {
         try {
           const res = await executeShopSell(payload);
-          ui.notifications.info(`💰 Sold ${res.itemName} for +${res.payoutGp.toLocaleString()} GP!`);
+          ui.notifications.info(`Sold ${res.itemName} for +${res.payoutGp.toLocaleString()} GP!`);
           this.render();
         } catch (err) { ui.notifications.error(err.message); }
       } else if (game.socket && game.users.some(u => u.active && u.isGM)) {

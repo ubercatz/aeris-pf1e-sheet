@@ -74,8 +74,10 @@ See [modules/pf1-d200-skills/README.md](modules/pf1-d200-skills/README.md) for f
 
 ### Basic Rules
 - **Fast Downtime Crafting with Independent Variance:** Items progress in short downtime intervals rather than weeks. Every crafting stage rolls independently against the crafter's skill, so an item can roll high on one stat and average or flawed on another.
+- **Gold-Only Mode (Optional GM Toggle):** Skips physical material and catalyst tracking in favor of classic PF1e raw GP costs (`1/3` mundane, `1/2` magic, minus active discounts).
+- **Backing Trade + Scaling Spellcraft (Default On):** Spellcraft is not a standalone crafting skill. All magic item crafting requires a matching Craft/Profession trade skill backed by a scaling Spellcraft rank threshold that increases with enhancement tier, caster level, or spell level.
+- **Strict PF1e Crafting Feat Mode (Optional GM Toggle):** Checks the actor's sheet for the exact PF1e Item Creation Feat (`Craft Magic Arms and Armor`, `Brew Potion`, `Scribe Scroll`, `Craft Wand`, `Craft Staff`, `Forge Ring`, `Craft Rod`, or `Craft Wondrous Item`; honors `Master Craftsman` where applicable).
 - **Trade Tools & Workbenches:** Trades require matching artisan tools (masterwork tools for masterwork items). Every discipline can craft its own basic and masterwork tools. GMs can optionally enforce proximity to a workbench token, tile, or Scene Region.
-- **Discipline Routing:** Wondrous items, potions, scrolls, wands/staves, and poisons route to relevant skills (Alchemy, Calligraphy, Woodcraft, Armorsmith/Weaponsmith, Venomcraft, etc.).
 - **Harvesting & Salvage:** Standard harvesting works on defeated creatures using creature-type material tables; careful extraction takes extra time for better odds. Combat **Quick Harvest** adds a conditional attack modifier for a small chance to carve a reagent mid-fight. Salvage breaks gear down into crafting materials over time.
 - **Merchant Shops:** Vendors stock limited, variance-rolled items players can inspect and purchase.
 

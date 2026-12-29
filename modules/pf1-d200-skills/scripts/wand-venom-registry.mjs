@@ -250,7 +250,7 @@ export function buildWandOrStaffItemData(primarySpellObj, {
 
   const descHtml = `
     <div style="border-left:3px solid #9b59b6; padding:6px 8px; margin-bottom:8px; background:rgba(0,0,0,0.12); border-radius:4px;">
-      <strong>🪄 Crafted via Wand &amp; Staffwright:</strong> ${core.label} · ${crystal.label}<br/>
+      <strong>Crafted via Wand &amp; Staffwright:</strong> ${core.label} · ${crystal.label}<br/>
       <strong>Effective CL:</strong> ${finalCl} · <strong>Charges:</strong> ${totalCharges}${form === "staff" ? " (Rechargeable)" : ""}
       ${totalSaveShift !== 0 ? ` · <strong>Save DC:</strong> ${totalSaveShift > 0 ? `+${totalSaveShift}` : totalSaveShift}` : ""}
       <div><em>${crystal.effect}</em></div>
@@ -376,16 +376,16 @@ export function isBroadPoisonItem(item) {
 
 export const WONDROUS_MEANINGFUL_CATEGORIES = [
   { id: "all",            label: "All Wondrous & Magic Items",        crafter: "All Specialists" },
-  { id: "ring_jewelry",   label: "💍 Rings, Amulets & Headbands",     crafter: "Craft (Jewelry & Gemcraft)" },
-  { id: "cloak_garment",  label: "🧵 Cloaks, Robes & Textiles",       crafter: "Craft (Tailoring & Weaving)" },
-  { id: "leather_gear",   label: "🥾 Boots, Belts, Gloves & Bags",    crafter: "Craft (Leatherworking & Cobbler)" },
-  { id: "wand_rod_staff", label: "🪄 Wands, Rods & Staves",           crafter: "Craft (Carpentry, Woodcraft & Staffwright)" },
-  { id: "scroll_tome",    label: "📜 Scrolls, Tomes & Tattoos",       crafter: "Craft (Calligraphy & Scrolls)" },
-  { id: "potion_elixir",  label: "⚗️ Potions, Oils & Elixirs",        crafter: "Craft (Alchemy & Potions)" },
-  { id: "poison_blight",  label: "☠️ Poisons, Antidotes & Blights",   crafter: "Craft (Poison & Venomcraft)" },
-  { id: "armor_relic",    label: "🛡️ Helms, Bracers & Armor Relics",  crafter: "Craft (Armorsmith)" },
-  { id: "weapon_relic",   label: "⚔️ Scabbards, Quivers & Ammo Relics", crafter: "Craft (Weaponsmith / Bowyer)" },
-  { id: "curio_construct",label: "🏺 Figurines, Instruments, Traps & Hearth", crafter: "Craft (Carpentry / Pottery / Traps / Cooking)" }
+  { id: "ring_jewelry",   label: "Rings, Amulets & Headbands",        crafter: "Craft (Jewelry & Gemcraft)" },
+  { id: "cloak_garment",  label: "Cloaks, Robes & Textiles",          crafter: "Craft (Tailoring & Weaving)" },
+  { id: "leather_gear",   label: "Boots, Belts, Gloves & Bags",       crafter: "Craft (Leatherworking & Cobbler)" },
+  { id: "wand_rod_staff", label: "Wands, Rods & Staves",              crafter: "Craft (Carpentry, Woodcraft & Staffwright)" },
+  { id: "scroll_tome",    label: "Scrolls, Tomes & Tattoos",          crafter: "Craft (Calligraphy & Scrolls)" },
+  { id: "potion_elixir",  label: "Potions, Oils & Elixirs",           crafter: "Craft (Alchemy & Potions)" },
+  { id: "poison_blight",  label: "Poisons, Antidotes & Blights",      crafter: "Craft (Poison & Venomcraft)" },
+  { id: "armor_relic",    label: "Helms, Bracers & Armor Relics",     crafter: "Craft (Armorsmith)" },
+  { id: "weapon_relic",   label: "Scabbards, Quivers & Ammo Relics",  crafter: "Craft (Weaponsmith / Bowyer)" },
+  { id: "curio_construct",label: "Figurines, Instruments, Traps & Hearth", crafter: "Craft (Carpentry / Pottery / Traps / Cooking)" }
 ];
 
 /**
@@ -424,7 +424,7 @@ export function classifyMeaningfulWondrousCategory(item) {
 export const HEARTH_BUFF_MEAL_RECIPES = [
   {
     id: "hearth_traveler_stew",
-    name: "🍲 Hearty Traveler's Stew (Buff Meal)",
+    name: "Hearty Traveler's Stew (Buff Meal)",
     dc: 130,
     targetPrice: 15,
     weight: 1.5,
@@ -437,7 +437,7 @@ export const HEARTH_BUFF_MEAL_RECIPES = [
   },
   {
     id: "hearth_dragon_jerky",
-    name: "🍲 Dragon-Pepper Spiced Jerky (Buff Meal)",
+    name: "Dragon-Pepper Spiced Jerky (Buff Meal)",
     dc: 165,
     targetPrice: 45,
     weight: 0.5,
@@ -450,7 +450,7 @@ export const HEARTH_BUFF_MEAL_RECIPES = [
   },
   {
     id: "hearth_waybread",
-    name: "🍲 Fey-Honey Elven Waybread (Buff Meal)",
+    name: "Fey-Honey Elven Waybread (Buff Meal)",
     dc: 180,
     targetPrice: 75,
     weight: 0.5,
@@ -463,7 +463,7 @@ export const HEARTH_BUFF_MEAL_RECIPES = [
   },
   {
     id: "hearth_heroes_banquet",
-    name: "🍲 Grandmaster's Arcane Banquet (Buff Feast)",
+    name: "Grandmaster's Arcane Banquet (Buff Feast)",
     dc: 230,
     targetPrice: 350,
     weight: 4.0,
