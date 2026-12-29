@@ -1241,3 +1241,23 @@
   flex-shrink: 0;
   pointer-events: none;
 }
+
+/* ─── D200 Inline Rolled Wondrous Variance Spans ─────────────────────────── */
+.d200-varied-val {
+  display: inline;
+  font-weight: 700;
+  border-bottom: 1px dotted var(--va-st-accent, currentColor);
+  padding: 0 2px;
+  border-radius: 2px;
+  cursor: help;
+}
+
+.d200-varied-val.is-high {
+  color: var(--va-st-accent, #2e8b57);
+  background: rgba(46, 204, 113, 0.12);
+}
+
+.d200-varied-val.is-low {
+  color: #c0392b;
+  background: rgba(231, 76, 60, 0.12);
+}

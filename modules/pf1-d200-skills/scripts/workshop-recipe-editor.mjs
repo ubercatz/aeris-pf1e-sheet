@@ -4,7 +4,7 @@
  * Exotic Wondrous Material Rules, and Read-Only Player Recipe Book (ApplicationV2).
  */
 
-import { CompendiumCache, getItemPrice, formatGp } from "./core-bridge.mjs";
+import { CompendiumCache, getItemPrice, formatGp, previewWondrousVarianceFields, autoTagWondrousVariables } from "./core-bridge.mjs";
 import { getWorkshopIcon } from "./workshop-icons.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
@@ -293,7 +293,7 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
         allowMasterwork: ["weapon", "armor", "shield"].includes(itemType) && !isWond,
         isWondrous: isWond,
         disciplines: ["general"],
-        description: "",
+        description: String(item.system?.description?.value || ""),
         ingredients: isWond
           ? [
               { qty: Math.max(1, Math.ceil(Math.sqrt(price / 250))), label: "Arcane Residue", keywords: "arcane residue, enchanting dust, arcane dust", unitWeight: 0.1 },
@@ -542,8 +542,23 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
           </div>
 
           <div class="aeris-card">
-            <label class="aeris-field-label">Recipe Notes / Item Description</label>
-            <textarea id="re-desc" rows="2" ${!data.isGM ? "readonly" : ""} placeholder="Optional flavor text or crafting instructions..." style="width:100%; font-size:0.84em;">${escHtml(d.description || "")}</textarea>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px;">
+              <label class="aeris-field-label" style="margin:0;">Recipe Notes / Item Description (Supports <code>{=value | Label}</code> Variance Markers)</label>
+              ${data.isGM ? `<button type="button" id="re-auto-tag-vars-btn" class="aeris-btn-mini" title="Automatically wrap detected uses/day, durations, bonuses, resistances & distances in {=value | Label} markers">Auto-Tag {=Variables}</button>` : ""}
+            </div>
+            <textarea id="re-desc" rows="4" ${!data.isGM ? "readonly" : ""} placeholder="Example: Grants {=+50 | Stealth Bonus} competence bonus for {=10 minutes | Duration}, usable {=3/day | Daily Uses}." style="width:100%; font-size:0.84em;">${escHtml(d.description || "")}</textarea>
+            ${(() => {
+              const pv = previewWondrousVarianceFields({ description: d.description || "" });
+              if (pv.textVars.length === 0) {
+                return `<div style="font-size:0.74em; color:var(--aeris-text-muted); margin-top:4px;">Tip: Wrap any number, dice, duration, or frequency in <code>{=value}</code> or <code>{=value | Label}</code> (collision-free with Foundry <code>[[rolls]]</code>).</div>`;
+              }
+              return `
+                <div style="font-size:0.76em; margin-top:5px; display:flex; flex-wrap:wrap; gap:4px; align-items:center;">
+                  <strong style="color:var(--aeris-magic);">${pv.mode === "explicit" ? "Explicit Markers:" : "Auto-Detected:"}</strong>
+                  ${pv.textVars.map(v => `<span style="background:rgba(155,89,182,0.18); border:1px solid rgba(155,89,182,0.45); border-radius:3px; padding:1px 6px;">${escHtml(v.label)}: <strong>${escHtml(v.raw)}</strong></span>`).join("")}
+                </div>
+              `;
+            })()}
           </div>
 
           ${data.isGM ? `
@@ -617,10 +632,17 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
 
     if (!game.user.isGM) return;
 
-    root.querySelectorAll(".re-pick-comp").forEach(row => row.addEventListener("click", () => {
+    root.querySelectorAll(".re-pick-comp").forEach(row => row.addEventListener("click", async () => {
       const entry = this._lastCompMatches?.[Number(row.dataset.idx)];
       if (!entry) return;
-      this._loadSeedItemIntoDraft(entry);
+      let fullDoc = entry;
+      if (!entry.system?.description?.value && entry._packCollection && entry._id) {
+        try {
+          const loaded = await CompendiumCache.getDocument(entry._packCollection, entry._id);
+          if (loaded) fullDoc = loaded;
+        } catch (_e) {}
+      }
+      this._loadSeedItemIntoDraft(fullDoc);
       this.render();
     }));
 
@@ -660,6 +682,20 @@ export class WorkshopRecipeEditorApp extends ApplicationV2 {
     root.querySelector("#re-allow-mw")?.addEventListener("change", e => { this.draft.allowMasterwork = e.target.checked; });
     root.querySelector("#re-is-wondrous")?.addEventListener("change", e => { this.draft.isWondrous = e.target.checked; });
     root.querySelector("#re-desc")?.addEventListener("input", e => { this.draft.description = e.target.value; });
+    root.querySelector("#re-auto-tag-vars-btn")?.addEventListener("click", () => {
+      const res = autoTagWondrousVariables(this.draft.description || "");
+      if (res.alreadyTagged) {
+        ui.notifications.info("Description already contains explicit {=value} variance markers.");
+        return;
+      }
+      if (res.taggedCount === 0) {
+        ui.notifications.warn("No mechanical numbers (uses/day, durations, bonuses, distances, dice) detected automatically. You can type {=value | Label} manually.");
+        return;
+      }
+      this.draft.description = res.html;
+      ui.notifications.info(`Tagged ${res.taggedCount} variable(s) with {=value | Label} markers.`);
+      this.render();
+    });
 
     root.querySelectorAll(".re-disc-cb").forEach(cb => cb.addEventListener("change", () => {
       const set = new Set(this.draft.disciplines || []);

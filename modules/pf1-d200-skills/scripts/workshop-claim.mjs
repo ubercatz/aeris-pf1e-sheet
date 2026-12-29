@@ -12,8 +12,11 @@ import {
   getItemPrice,
   formatGp,
   buildVarianceProfile,
-  rollHighPowerD200Modifier
+  rollHighPowerD200Modifier,
+  applyWondrousTextVariance,
+  computeVariedPropertyDice
 } from "./core-bridge.mjs";
+import { findRecipeOverride } from "./workshop-recipe-editor.mjs";
 import { getWorkshopGmConfig } from "./artisan-tools-registry.mjs";
 import {
   ALCHEMY_POTENCY_TIERS,
@@ -417,6 +420,31 @@ export async function claimWorkshopProjectItem(app, idx) {
   if (proj.isCustomRecipe) {
     const bp = proj.baseItemData || {};
     const cleanName = String(bp.name || proj.name || "Crafted Item").replace(/^[\u{1F300}-\u{1FAFF}\u2600-\u27BF]+\s*/u, "").trim();
+    const lockedDisc = app._resolveProjectDiscipline(proj);
+    const buffInfo = app._getActorBuffModifiers(proj.disciplineType || lockedDisc.type);
+    const gmConfigCustom = getWorkshopGmConfig();
+    const is10xCustom = Boolean(getSafeSetting("enable10xGranularity", true));
+    const customMod = lockedDisc.mod + buffInfo.totalCheckMod;
+    let rawCustomDesc = bp.description || `Custom artisan creation crafted by ${actor.name}.`;
+    const customFacetBreakdown = [];
+    const rollCustomFacet = async (label) => {
+      const r = await new Roll("1d200 + @mod", { mod: customMod }).evaluate();
+      const dieRes = r.terms[0]?.results?.[0]?.result ?? (r.total - customMod);
+      const mos = r.total - proj.dc;
+      let tier = mos >= 0
+        ? Math.min(4, Math.max(1, Math.ceil((mos + 1) / (gmConfigCustom.successStepMos || 50))))
+        : Math.max(-4, -Math.ceil(Math.abs(mos) / (gmConfigCustom.failureStepMof || 40)));
+      const mult = 1.0 + (tier * 0.0625);
+      customFacetBreakdown.push({ label, dieRes, total: r.total, tier });
+      return { tier, mult, dieRes, total: r.total };
+    };
+    const textVarRes = await applyWondrousTextVariance(rawCustomDesc, rollCustomFacet, { is10x: is10xCustom, alreadyScaled: false });
+    if (textVarRes.applied.length > 0) {
+      rawCustomDesc = textVarRes.html;
+    }
+    const avgCustomTier = customFacetBreakdown.length > 0
+      ? Math.round(customFacetBreakdown.reduce((a, f) => a + f.tier, 0) / customFacetBreakdown.length)
+      : 0;
     const createdCustom = {
       name: cleanName,
       type: bp.itemType || bp.type || "loot",
@@ -427,15 +455,29 @@ export async function claimWorkshopProjectItem(app, idx) {
         price: { base: Number(bp.basePrice || bp.targetPrice || proj.targetGp || 10), unit: "gp" },
         weight: { value: Number(bp.weight || 1) },
         identified: true,
-        description: { value: `<p>${bp.description || `Custom artisan creation crafted by ${actor.name}.`}</p>` }
-      }
+        description: { value: rawCustomDesc.includes("<") ? rawCustomDesc : `<p>${rawCustomDesc}</p>` }
+      },
+      ...(customFacetBreakdown.length > 0 ? {
+        flags: {
+          [MODULE_ID]: {
+            varianceProfile: buildVarianceProfile({
+              source: `Crafted by ${actor.name}`,
+              overallTier: avgCustomTier,
+              facets: customFacetBreakdown.map(fr => ({ label: fr.label, value: `Tier ${fmtTier(fr.tier)}`, tier: fr.tier }))
+            })
+          }
+        }
+      } : {})
     };
     await actor.createEmbeddedDocuments("Item", [createdCustom]);
     projects.splice(idx, 1);
     await actor.setFlag(MODULE_ID, "craftingProjects", projects);
+    const varSummary = textVarRes.applied.length > 0
+      ? `<ul style="margin:4px 0 0 16px; font-size:0.85em;">${textVarRes.applied.map(a => `<li><strong>${a.label}:</strong> ${a.baseDisplay} → <strong>${a.rolledDisplay}</strong> (Tier ${fmtTier(a.tier)})</li>`).join("")}</ul>`
+      : "";
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor }),
-      content: `<div class="pf1 chat-card" style="padding:8px;"><strong>Custom Recipe Completed:</strong> ${actor.name} finished crafting <strong>${cleanName}</strong> (${formatGp(createdCustom.system.price.base)} GP).</div>`
+      content: `<div class="pf1 chat-card" style="padding:8px;"><strong>Custom Recipe Completed:</strong> ${actor.name} finished crafting <strong>${cleanName}</strong> (${formatGp(createdCustom.system.price.base)} GP).${varSummary}</div>`
     });
     ui.notifications.info(`Completed custom recipe: ${cleanName}`);
     app.render();
@@ -767,16 +809,25 @@ export async function claimWorkshopProjectItem(app, idx) {
       }
     }
 
+    let structuredUsesVaried = false;
     if (scanNumeric && itemData.system?.uses?.maxFormula) {
       const uStr = String(itemData.system.uses.maxFormula).trim();
       if (/^\d+$/.test(uStr)) {
         const baseUses = parseInt(uStr, 10);
-        if (baseUses > 1) {
+        if (baseUses >= 1) {
           const uEval = await rollIndependentFacet("Arcane Charges / Uses", phase3);
           rolledTiers.push(uEval.tier);
-          const variedUses = Math.max(1, Math.round(baseUses * uEval.mult));
+          let variedUses = baseUses;
+          if (baseUses === 1) {
+            variedUses = uEval.tier >= 3 ? (uEval.tier >= 5 ? 3 : 2) : 1;
+          } else {
+            variedUses = Math.max(1, Math.round(baseUses * uEval.mult));
+            if (uEval.tier >= 3 && variedUses <= baseUses) variedUses = baseUses + 1;
+            if (uEval.tier <= -3 && variedUses >= baseUses) variedUses = Math.max(1, baseUses - 1);
+          }
           itemData.system.uses.maxFormula = String(variedUses);
           if (typeof itemData.system.uses.value === "number") itemData.system.uses.value = variedUses;
+          structuredUsesVaried = true;
           variedNotes.push(`<strong>Charges / Uses:</strong> ${baseUses} → <strong>${variedUses}</strong> (Tier ${fmtTier(uEval.tier)})`);
         }
       }
@@ -801,6 +852,31 @@ export async function claimWorkshopProjectItem(app, idx) {
         const variedDc = Math.max(10, Math.round(baseScaledDc * dcEval.mult));
         act0.save.dc = String(variedDc);
         variedNotes.push(`<strong>Save DC:</strong> ${baseScaledDc} → <strong>${variedDc}</strong> (Tier ${fmtTier(dcEval.tier)})`);
+      }
+    }
+
+    // 5. Scan Description HTML for explicit `{=value | Label}` markers OR auto-detected mechanical prose (uses/day, durations, bonuses, resistances, ranges, dice)
+    const recipeOverride = findRecipeOverride(itemData);
+    const seedDescHtml = (recipeOverride?.description && String(recipeOverride.description).trim())
+      ? String(recipeOverride.description)
+      : (itemData.system?.description?.value || "");
+    let updatedDescHtml = seedDescHtml;
+    if (scanNumeric && seedDescHtml) {
+      const textVar = await applyWondrousTextVariance(
+        seedDescHtml,
+        (label) => rollIndependentFacet(label, phase3),
+        { is10x, alreadyScaled }
+      );
+      if (textVar.applied.length > 0) {
+        updatedDescHtml = textVar.html;
+        rolledTiers.push(...textVar.rolledTiers);
+        for (const a of textVar.applied) {
+          variedNotes.push(`<strong>${a.label}:</strong> ${a.baseDisplay} → <strong>${a.rolledDisplay}</strong> (Tier ${fmtTier(a.tier)})`);
+        }
+        if (!structuredUsesVaried && Number.isInteger(textVar.variedUsesValue) && itemData.system?.uses?.maxFormula) {
+          itemData.system.uses.maxFormula = String(textVar.variedUsesValue);
+          if (typeof itemData.system.uses.value === "number") itemData.system.uses.value = textVar.variedUsesValue;
+        }
       }
     }
 
@@ -877,7 +953,7 @@ export async function claimWorkshopProjectItem(app, idx) {
     const variedListHtml = variedNotes.length > 0
       ? `<ul style="padding-left:16px; margin:4px 0; font-size:0.85em;">${variedNotes.map(n => `<li>${n}</li>`).join("")}</ul>`
       : "";
-    let cleanDesc = itemData.system?.description?.value || "";
+    let cleanDesc = updatedDescHtml || itemData.system?.description?.value || "";
     cleanDesc = cleanDesc.replace(/<hr\s*\/?>\s*<h3>Arcane Creation Notes[\s\S]*$/i, "").trim();
     itemData.system.description = itemData.system.description || {};
     itemData.system.description.value = `${cleanDesc}<hr/><h3>Arcane Creation Notes</h3><p>Created by <strong>${actor.name}</strong> (${wPrefix} quality — Overall Tier ${fmtTier(wOverall)}).</p>${variedListHtml}<p>${tagHtml}</p>`;
@@ -1094,6 +1170,7 @@ export async function claimWorkshopProjectItem(app, idx) {
     const customProps = getSafeSetting("customProperties", {});
     const propPool = isArmor ? { ...ARMOR_ENCHANTMENTS, ...customProps } : { ...WEAPON_ENCHANTMENTS, ...customProps };
 
+    const is10xMagic = Boolean(getSafeSetting("enable10xGranularity", true));
     for (const pKey of (proj.selectedMagicProperties || [])) {
       const prop = propPool[pKey];
       if (!prop) continue;
@@ -1102,12 +1179,20 @@ export async function claimWorkshopProjectItem(app, idx) {
 
       if (prop.isDice && isWeapon && actionsList.length > 0) {
         const numDice = prop.numDice || 1;
-        const faces = 60;
+        const propEval = await rollIndependentFacet(`${prop.baseName} Resonance`, phase3);
+        const variedDice = computeVariedPropertyDice({
+          numDice,
+          baseFaces: 60,
+          is10x: is10xMagic,
+          mult: propEval.mult,
+          tier: propEval.tier
+        });
         propPrefixes.push(prop.baseName);
         actionsList[0].damage = actionsList[0].damage || { parts: [] };
         actionsList[0].damage.parts = actionsList[0].damage.parts || [];
-        actionsList[0].damage.parts.push({ formula: `${numDice}d${faces}`, type: { values: [prop.type], custom: "" } });
-        identifiedTraits.push(`<strong>${prop.baseName} Infusion:</strong> Deals +${numDice}d${faces} ${prop.type} damage.`);
+        actionsList[0].damage.parts.push({ formula: variedDice.formula, type: { values: [prop.type], custom: "" } });
+        tagsList.push(`${prop.baseName}: ${variedDice.formula} (Tier ${fmtTier(propEval.tier)})`);
+        identifiedTraits.push(`<strong>${prop.baseName} Infusion:</strong> Deals +${variedDice.formula} ${prop.type} damage (Base ${variedDice.baseFormula}, Tier ${fmtTier(propEval.tier)}).`);
       } else {
         propPrefixes.push(prop.title || prop.baseName);
         if (prop.note) identifiedTraits.push(`<strong>${prop.baseName}:</strong> ${prop.note}`);

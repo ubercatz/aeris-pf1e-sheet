@@ -78,6 +78,24 @@ export function rollHighPowerD200Modifier(...args) {
   return getD200Core()?.rollHighPowerD200Modifier?.(...args) ?? null;
 }
 
+export function previewWondrousVarianceFields(...args) {
+  return getD200Core()?.previewWondrousVarianceFields?.(...args) ?? { mode: "none", structured: [], textVars: [] };
+}
+
+export function autoTagWondrousVariables(...args) {
+  return getD200Core()?.autoTagWondrousVariables?.(...args) ?? { html: args[0] || "", taggedCount: 0 };
+}
+
+export function applyWondrousTextVariance(...args) {
+  const fn = getD200Core()?.applyWondrousTextVariance;
+  if (typeof fn === "function") return fn(...args);
+  return Promise.resolve({ html: args[0] || "", mode: "none", applied: [], rolledTiers: [], variedUsesValue: null });
+}
+
+export function computeVariedPropertyDice(...args) {
+  return getD200Core()?.computeVariedPropertyDice?.(...args) ?? { formula: "1d60", baseFormula: "1d60", variedFaces: 60, tier: 0 };
+}
+
 export function openGmHomebrewImporter(opts = {}) {
   const fn = getD200Core()?.getService?.("openGmHomebrewImporter");
   if (typeof fn === "function") return fn(opts);

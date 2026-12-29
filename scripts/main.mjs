@@ -11,6 +11,7 @@ import {
 import * as DataStorage from "./data-storage.mjs";
 import * as EnchantmentRegistry from "./enchantment-registry.mjs";
 import * as DamageConversion from "./damage-conversion.mjs";
+import * as WondrousVariance from "./wondrous-variance.mjs";
 import {
   WEAPON_ENCHANT_QUALITIES,
   MAGIC_GEAR_PRESETS,
@@ -51,6 +52,14 @@ export const D200Core = {
   evaluateGlancingBlow: DamageConversion.evaluateGlancingBlow,
   collectActorDamageConversions: DamageConversion.collectActorDamageConversions,
   applyConvertedInstancesToActor: DamageConversion.applyConvertedInstancesToActor,
+  WondrousVariance,
+  parseVarianceValue: WondrousVariance.parseVarianceValue,
+  scaleVarianceValue: WondrousVariance.scaleVarianceValue,
+  scanWondrousDescriptionVariables: WondrousVariance.scanWondrousDescriptionVariables,
+  previewWondrousVarianceFields: WondrousVariance.previewWondrousVarianceFields,
+  autoTagWondrousVariables: WondrousVariance.autoTagWondrousVariables,
+  applyWondrousTextVariance: WondrousVariance.applyWondrousTextVariance,
+  computeVariedPropertyDice: WondrousVariance.computeVariedPropertyDice,
   registerHudButton: (cfg) => AerisFloatingHud.registerButton(cfg),
   registerGmSuiteItem: (cfg) => AerisFloatingHud.registerGmItem(cfg),
   ensureHudVisibilitySetting: (key, opts) => AerisFloatingHud.ensureVisibilitySetting(key, opts),

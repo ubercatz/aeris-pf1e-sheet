@@ -14,6 +14,7 @@ import {
   mountWindowedList,
   buildVarianceProfile,
   rollHighPowerD200Modifier,
+  previewWondrousVarianceFields,
   openGmHomebrewImporter
 } from "./core-bridge.mjs";
 import {
@@ -3581,7 +3582,24 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 <div class="aeris-callout callout-magic">
                   <div><strong>PF1e 10x Formula:</strong> Base ${data.wondrousMetrics.baseDc} + CL (${data.wondrousMetrics.cl} × ${data.gmConfig.wondrousClStep ?? 10})${data.wondrousMetrics.prereqDc ? ` + Missing Prereq (+${data.wondrousMetrics.prereqDc})` : ""}${data.wondrousMetrics.rushDc ? ` + Rush (+${data.wondrousMetrics.rushDc})` : ""} = <strong style="color:var(--aeris-magic);">Total DC ${data.wondrousMetrics.dc}</strong></div>
                   <div><strong>Unified Pace:</strong> ((Roll × DC) / ${data.gmConfig.magicSpeedDivisor ?? 300}) × Mastery ${Math.min(data.gmConfig.maxRankMasteryMult ?? 3.0, 1.0 + (((data.wondrousEligibility?.backingDiscipline?.rank ?? data.spellcraftSkill.rank) || 0) / 60)).toFixed(2)}×${data.wondrousRushed ? " × 2.0 Rushed" : ""} · +${data.buffInfo.totalCheckMod} Check · ${data.buffInfo.totalSpeedMult}× Buff Speed</div>
-                  <div><strong>Smart Variance Scanner:</strong> ${data.gmConfig.enableWondrousNumericVariance !== false ? "Active — scans numeric bonuses, charges, capacity & durability for independent facet rolls." : "Disabled by GM."}</div>
+                  ${(() => {
+                    if (data.gmConfig.enableWondrousNumericVariance === false) {
+                      return `<div><strong>Smart Variance Scanner:</strong> Disabled by GM.</div>`;
+                    }
+                    const ov = findRecipeOverride(data.selectedWondrousItem);
+                    const previewItem = ov?.description
+                      ? { ...data.selectedWondrousItem, description: ov.description, system: { ...(data.selectedWondrousItem.system || {}), description: { value: ov.description } } }
+                      : data.selectedWondrousItem;
+                    const pv = previewWondrousVarianceFields(previewItem);
+                    const allFields = [...pv.structured, ...pv.textVars];
+                    const modeTag = pv.mode === "explicit" ? "Explicit {=Markers}" : pv.textVars.length > 0 ? "Auto-Detected Prose" : "Structured Stats";
+                    return `
+                      <div><strong>Smart Variance Scanner (${modeTag}):</strong> ${allFields.length > 0
+                        ? allFields.map(f => `<span style="display:inline-block; background:rgba(155,89,182,0.18); border:1px solid rgba(155,89,182,0.45); border-radius:3px; padding:0 5px; margin:1px 2px; font-size:0.9em;">${f.label}: <strong>${f.raw}</strong></span>`).join("")
+                        : "Stability (HP), Weight & Arcane Resonance (Quality). Tip: GMs can add <code>{=value | Label}</code> markers in Edit Recipe."
+                      }</div>
+                    `;
+                  })()}
                   ${data.buffInfo.activeAbilities?.length ? `<div style="color:var(--aeris-magic); margin-top:2px;"><strong>PF1e Abilities:</strong> ${data.buffInfo.activeAbilities.join(" · ")}</div>` : ""}
                 </div>
               </div>
