@@ -45,6 +45,7 @@ export const WEAPON_ENCHANTMENTS = makeObjectProxy("WEAPON_ENCHANTMENTS");
 export const ARMOR_ENCHANTMENTS = makeObjectProxy("ARMOR_ENCHANTMENTS");
 export const CRAFT_TIER_PREFIXES = makeObjectProxy("CRAFT_TIER_PREFIXES");
 export const MAGIC_GEAR_PRESETS = makeArrayProxy("MAGIC_GEAR_PRESETS");
+export const SettingsHelpKit = makeObjectProxy("SettingsHelpKit");
 
 export function getItemPrice(...args) {
   return getD200Core()?.getItemPrice?.(...args) ?? 0;

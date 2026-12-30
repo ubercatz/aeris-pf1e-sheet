@@ -85,8 +85,10 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   limitBreakMinRank: 100,
   limitBreakMaxDaily: 1,
   allowHighPowerEurekaMods: true,
-  // Core Mode & Magic Gating Rules (v1.2.0)
+  // Core Mode & Magic Gating Rules (v1.2.0+)
   goldOnlyMode: false,
+  mundaneGoldCostPct: 33,
+  magicGoldCostPct: 50,
   requireTradeForMagicCrafting: true,
   requireMagicCraftingFeats: false,
   spellcraftMinRankBase: 10,

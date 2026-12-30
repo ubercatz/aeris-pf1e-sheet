@@ -12,6 +12,7 @@ import * as DataStorage from "./data-storage.mjs";
 import * as EnchantmentRegistry from "./enchantment-registry.mjs";
 import * as DamageConversion from "./damage-conversion.mjs";
 import * as WondrousVariance from "./wondrous-variance.mjs";
+import { SettingsHelpKit } from "./settings-help-kit.mjs";
 import {
   WEAPON_ENCHANT_QUALITIES,
   MAGIC_GEAR_PRESETS,
@@ -60,6 +61,7 @@ export const D200Core = {
   autoTagWondrousVariables: WondrousVariance.autoTagWondrousVariables,
   applyWondrousTextVariance: WondrousVariance.applyWondrousTextVariance,
   computeVariedPropertyDice: WondrousVariance.computeVariedPropertyDice,
+  SettingsHelpKit,
   registerHudButton: (cfg) => AerisFloatingHud.registerButton(cfg),
   registerGmSuiteItem: (cfg) => AerisFloatingHud.registerGmItem(cfg),
   ensureHudVisibilitySetting: (key, opts) => AerisFloatingHud.ensureVisibilitySetting(key, opts),

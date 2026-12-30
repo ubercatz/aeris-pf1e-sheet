@@ -2050,7 +2050,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       if (readinessMap.has(key)) return readinessMap.get(key);
       if (isGoldOnly) {
         const gpPrice = entry.targetPrice ?? getItemPrice(entry) ?? 0;
-        const factor = (entry.isWondrousCrossover || isMagicOrWondrousItem(entry)) ? 0.5 : (1 / 3);
+        const isMag = entry.isWondrousCrossover || isMagicOrWondrousItem(entry);
+        const pct = isMag ? Number(gmConfig.magicGoldCostPct ?? 50) : Number(gmConfig.mundaneGoldCostPct ?? 33);
+        const factor = (!isMag && pct === 33) ? (1 / 3) : (pct / 100);
         const ready = entry.isRefiningRecipe || (actorGp + 0.001 >= Math.round(gpPrice * factor));
         readinessMap.set(key, ready);
         return ready;
@@ -2112,7 +2114,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const key = `${entry._packCollection || "w"}:${entry._id}`;
       if (readinessMap.has(key)) return readinessMap.get(key);
       if (isGoldOnly) {
-        const ready = actorGp + 0.001 >= Math.round(getItemPrice(entry) * 0.5);
+        const magPct = Number(gmConfig.magicGoldCostPct ?? 50) / 100;
+        const ready = actorGp + 0.001 >= Math.round(getItemPrice(entry) * magPct);
         readinessMap.set(key, ready);
         return ready;
       }
@@ -2535,7 +2538,9 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         gmConfig: data.gmConfig
       });
       if (!goldEval.deductGold || goldEval.rawGoldCostGp <= 0) return "";
-      const ratioLabel = isMagicItem ? "½ Market" : "⅓ Market";
+      const ratioLabel = goldEval.baseCostPct === 33 && !isMagicItem
+        ? "33% (⅓) Market"
+        : `${goldEval.baseCostPct}% Market`;
       const discLabel = data.buffInfo.goldDiscount ? `, -${Math.round(data.buffInfo.goldDiscount * 100)}% Trait` : "";
       return `
         <div class="aeris-req-row ${goldEval.canAffordGold ? "ok" : "missing"}">

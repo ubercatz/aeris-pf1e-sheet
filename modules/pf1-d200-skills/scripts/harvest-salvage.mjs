@@ -4,7 +4,7 @@
  * + Workshop Physical Salvage & Arcane Disenchant Engine (Foundry v14.371 + PF1e v12.1 + D200 10x).
  */
 
-import { applyGranularRollVarianceToItem, getVarianceVisualMeta } from "./core-bridge.mjs";
+import { applyGranularRollVarianceToItem, getVarianceVisualMeta, SettingsHelpKit } from "./core-bridge.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -658,51 +658,153 @@ export async function executeItemSalvageOrDisenchant(actor, item, { mode = "salv
 
 // ─── GM HARVEST & COMBAT QUICK-HARVEST TUNING DIALOG ────────────────────────
 
+export const HARVEST_SETTING_DOCS = {
+  requireDeadCreature: {
+    label: "Require Defeated Creature (HP <= 0) for Field Harvesting",
+    category: "Field Harvesting",
+    defaultLabel: "On",
+    shortHint: "Block standard field harvesting until the targeted creature is at 0 HP or below.",
+    description: "Prevents players from using the full Field Harvest window on living enemies mid-fight (they must use Combat Quick Harvest instead if allowed). GMs can always override.",
+    example: "With this ON, players must finish off a dragon before spending 90+ minutes carefully extracting scales.",
+    impact: "Turn OFF only if you want players able to harvest living/restrained creatures through the standard dialog."
+  },
+  carefulMinutesBase: {
+    label: "Careful Extraction Time (min, Medium)",
+    category: "Field Harvesting",
+    defaultLabel: "90 min",
+    shortHint: "Base downtime minutes for Careful Extraction on a Medium creature (scales up for Large+ creatures).",
+    description: "Careful Extraction lets players target specific high-value reagents with an easier DC and improved drop odds, balanced by taking significantly longer than a field dress or rushed grab.",
+    example: "At 90 min base, a Medium monster takes 1.5 hours and a Huge monster takes roughly 3–4 hours.",
+    impact: "Raise to make careful extraction a camp/rest decision; lower for fast-paced dungeon crawls.",
+    related: ["Full Field Dress Time", "Rushed Grab Time"]
+  },
+  fullDressMinutesBase: {
+    label: "Full Field Dress Time (min, Medium)",
+    category: "Field Harvesting",
+    defaultLabel: "45 min",
+    shortHint: "Base downtime minutes for Full Field Dress on a Medium creature (scales with creature size).",
+    description: "Standard balanced harvest option yielding a spread of creature-type materials at normal DC and moderate time cost.",
+    example: "At 45 min base, field-dressing a Medium beast takes 45 minutes.",
+    impact: "Keep roughly half of Careful Extraction time so players have a meaningful tradeoff.",
+    related: ["Careful Extraction Time", "Rushed Grab Time"]
+  },
+  rushedMinutesBase: {
+    label: "Rushed Grab Time (min, Medium)",
+    category: "Field Harvesting",
+    defaultLabel: "5 min",
+    shortHint: "Base minutes for a quick Rushed Grab (harder DC and reduced drop odds, but fast).",
+    description: "Lets players snatch basic trophies/reagents quickly before reinforcements arrive, at a higher DC and lower yield.",
+    example: "At 5 min base, grabbing a fang or hide strip takes just 5 minutes.",
+    impact: "Keep between 1–10 minutes so it feels genuinely hurried.",
+    related: ["Careful Extraction Time", "Full Field Dress Time"]
+  },
+  enableCombatQuickHarvest: {
+    label: "Enable Combat Quick Harvest / Carve Flesh",
+    category: "Combat Quick Harvest",
+    defaultLabel: "On",
+    shortHint: "Adds an optional 'Quick Harvest / Carve Flesh' conditional modifier checkbox to PF1e attack roll dialogs.",
+    description: "Allows eligible characters to take an attack roll penalty mid-combat to carve a flesh/scale/venom reagent directly off a living monster on a hit.",
+    example: "A ranger checks Quick Harvest (-20 Atk) on a dagger attack; if it hits, there is a 20% base chance to carve a reagent straight into inventory.",
+    impact: "Turn OFF to keep all monster harvesting strictly post-combat.",
+    related: ["Who Can Use Quick Harvest", "Combat Attack Penalty", "Base Drop Chance %"]
+  },
+  combatQuickHarvestMode: {
+    label: "Who Can Use Quick Harvest",
+    category: "Combat Quick Harvest",
+    defaultLabel: "GM-Allocated Characters Only",
+    shortHint: "Choose whether only GM-approved PCs or all player characters see the Quick Harvest attack checkbox.",
+    description: "Lets the GM grant Quick Harvest as a special campaign perk, boon, or hunter training to specific PCs rather than giving it to everyone by default.",
+    example: "Check only the party's monster hunter in the list below to make Quick Harvest their signature trick.",
+    impact: "Switch to 'All Player Characters' if you want the entire party able to try mid-combat carving."
+  },
+  combatQuickHarvestMaxPerTarget: {
+    label: "Max Carves Per Living Creature",
+    category: "Combat Quick Harvest",
+    defaultLabel: "2 Carves",
+    shortHint: "Limits how many reagents can be carved off a single living monster during combat.",
+    description: "Prevents farming infinite reagents from a regenerating or high-HP monster by capping successful combat carves per creature.",
+    example: "At 2, once two reagents have been carved from a troll, further Quick Harvest attacks cannot extract more.",
+    impact: "Set to 1 for strict scarcity; raise to 3–5 for giant boss monsters."
+  },
+  combatQuickHarvestAttackPenalty: {
+    label: "Quick Harvest Attack Penalty (D200)",
+    category: "Combat Quick Harvest",
+    defaultLabel: "-20 (-2 in 1x)",
+    shortHint: "Attack roll penalty applied when checking Quick Harvest on an attack (auto-scales /10 in 1x mode).",
+    description: "Represents aiming carefully to sever a usable trophy/gland instead of striking purely for lethality.",
+    example: "At -20 (equivalent to -2 in classic PF1e), using Quick Harvest carries a meaningful accuracy tradeoff.",
+    impact: "Slide further negative (-40) for higher risk; set to 0 for penalty-free carving.",
+    related: ["Base Drop Chance %", "Crit Bonus Chance %"]
+  },
+  combatQuickHarvestBaseChancePct: {
+    label: "Base Drop Chance %",
+    category: "Combat Quick Harvest",
+    defaultLabel: "20%",
+    shortHint: "Base percentage chance to carve a reagent on a successful Quick Harvest hit (plus skill & size bonuses).",
+    description: "Baseline odds before adding small bonuses from the attacker's Survival/Craft modifier (up to +25%) and the target's size.",
+    example: "At 20% base, a skilled hunter fighting a Large beast typically lands around 30–35% per hit.",
+    impact: "Raise toward 40–50% for frequent combat trophies; lower to 10–15% to keep it a rare bonus.",
+    related: ["Crit Bonus Chance %"]
+  },
+  combatQuickHarvestCritBonusPct: {
+    label: "Crit Bonus Chance (+%)",
+    category: "Combat Quick Harvest",
+    defaultLabel: "+15%",
+    shortHint: "Extra drop chance added when a Quick Harvest attack scores a critical hit (also unlocks rarer core drops).",
+    description: "Rewards critical hits during a Quick Harvest strike with both higher extraction odds and access to the creature's rarer reagent entries.",
+    example: "With 20% base and +15% crit bonus, critting jumps the baseline chance to 35% and can drop rare cores.",
+    impact: "Raise to +30% to make critical carves feel dramatic.",
+    related: ["Base Drop Chance %"]
+  }
+};
+
 export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
   if (!game.user?.isGM) return ui.notifications.warn("Only the GM can tune Harvesting & Combat Quick Harvest settings.");
   const cfg = getHarvestGmConfig();
   const pcs = (game.actors?.contents || []).filter(a => a.type === "character");
   const allocSet = new Set(cfg.allocatedActorIds || []);
+  const D = HARVEST_SETTING_DOCS;
 
-  new DialogV2({
-    window: { title: "GM Harvesting & Combat Quick-Harvest Rules", icon: "fas fa-skull", resizable: true },
-    position: { width: 640, height: 640 },
+  const dlg = new DialogV2({
+    window: { title: "GM Harvesting & Combat Quick-Harvest Rules", resizable: true },
+    position: { width: 680, height: 690 },
     classes: ["aeris-workshop-app", "aeris-settings-dialog"],
     content: `
       <form class="aeris-dialog-form">
-        <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">1. Field Harvesting Rules &amp; Time Costs (Medium Baseline, Scales by Size)</div>
-          <label style="display:flex; align-items:center; gap:6px; margin-bottom:8px; cursor:pointer;">
-            <input type="checkbox" id="hgm-req-dead" ${cfg.requireDeadCreature !== false ? "checked" : ""}>
-            <strong>Require Dead Creature (HP ≤ 0) for Standard Field Harvesting</strong>
-          </label>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
-            <div><label class="aeris-field-label">Careful Extract (min)</label><input type="number" id="hgm-careful-min" value="${cfg.carefulMinutesBase ?? 90}" min="5" max="480"></div>
-            <div><label class="aeris-field-label">Full Field Dress (min)</label><input type="number" id="hgm-full-min" value="${cfg.fullDressMinutesBase ?? 45}" min="5" max="240"></div>
-            <div><label class="aeris-field-label">Rushed Grab (min)</label><input type="number" id="hgm-rushed-min" value="${cfg.rushedMinutesBase ?? 5}" min="1" max="60"></div>
+        <div class="aeris-card" style="margin-bottom:10px;">
+          <div class="aeris-section-title" style="margin-bottom:8px;">1. Field Harvesting Rules &amp; Time Costs (Medium Baseline, Scales by Size)</div>
+          <div style="margin-bottom:10px;">
+            ${SettingsHelpKit.renderSettingToggle({ id: "hgm-req-dead", docKey: "requireDeadCreature", doc: D.requireDeadCreature, checked: cfg.requireDeadCreature !== false, strong: true })}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
+            ${SettingsHelpKit.renderSettingNumber({ id: "hgm-careful-min", docKey: "carefulMinutesBase", doc: D.carefulMinutesBase, value: cfg.carefulMinutesBase ?? 90, min: 5, max: 480 })}
+            ${SettingsHelpKit.renderSettingNumber({ id: "hgm-full-min", docKey: "fullDressMinutesBase", doc: D.fullDressMinutesBase, value: cfg.fullDressMinutesBase ?? 45, min: 5, max: 240 })}
+            ${SettingsHelpKit.renderSettingNumber({ id: "hgm-rushed-min", docKey: "rushedMinutesBase", doc: D.rushedMinutesBase, value: cfg.rushedMinutesBase ?? 5, min: 1, max: 60 })}
           </div>
         </div>
 
-        <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">2. Combat "Quick Harvest / Carve Flesh" Conditional Attack Modifier</div>
-          <label style="display:flex; align-items:center; gap:6px; margin-bottom:8px; cursor:pointer;">
-            <input type="checkbox" id="hgm-en-quick" ${cfg.enableCombatQuickHarvest !== false ? "checked" : ""}>
-            <strong>Enable Combat Quick Harvest Attack Modifier (Works on Living Monsters!)</strong>
-          </label>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:8px;">
-            <div>
-              <label class="aeris-field-label">Who Can Use Quick Harvest?</label>
-              <select id="hgm-quick-mode" style="width:100%;">
-                <option value="allocated" ${cfg.combatQuickHarvestMode !== "all" ? "selected" : ""}>GM-Allocated Characters Only</option>
-                <option value="all" ${cfg.combatQuickHarvestMode === "all" ? "selected" : ""}>All Player Characters</option>
-              </select>
-            </div>
-            <div><label class="aeris-field-label">Max Carves Per Living Creature</label><input type="number" id="hgm-quick-max" value="${cfg.combatQuickHarvestMaxPerTarget ?? 2}" min="1" max="10"></div>
+        <div class="aeris-card" style="margin-bottom:10px;">
+          <div class="aeris-section-title" style="margin-bottom:8px;">2. Combat Quick Harvest / Carve Flesh (Attack Roll Modifier)</div>
+          <div style="margin-bottom:10px;">
+            ${SettingsHelpKit.renderSettingToggle({ id: "hgm-en-quick", docKey: "enableCombatQuickHarvest", doc: D.enableCombatQuickHarvest, checked: cfg.enableCombatQuickHarvest !== false, strong: true })}
           </div>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
-            <div><label class="aeris-field-label">Attack Penalty (D200)</label><input type="number" id="hgm-quick-pen" value="${cfg.combatQuickHarvestAttackPenalty ?? -20}" max="0" min="-100"></div>
-            <div><label class="aeris-field-label">Base Drop Chance (%)</label><input type="number" id="hgm-quick-chance" value="${cfg.combatQuickHarvestBaseChancePct ?? 20}" min="1" max="100"></div>
-            <div><label class="aeris-field-label">Crit Bonus Chance (+%)</label><input type="number" id="hgm-quick-crit" value="${cfg.combatQuickHarvestCritBonusPct ?? 15}" min="0" max="100"></div>
+          <div style="display:grid; grid-template-columns: 1.2fr 0.8fr; gap:10px; margin-bottom:10px;">
+            ${SettingsHelpKit.renderSettingSelect({
+              id: "hgm-quick-mode",
+              docKey: "combatQuickHarvestMode",
+              doc: D.combatQuickHarvestMode,
+              value: cfg.combatQuickHarvestMode === "all" ? "all" : "allocated",
+              options: [
+                { value: "allocated", label: "GM-Allocated Characters Only" },
+                { value: "all", label: "All Player Characters" }
+              ]
+            })}
+            ${SettingsHelpKit.renderSettingNumber({ id: "hgm-quick-max", docKey: "combatQuickHarvestMaxPerTarget", doc: D.combatQuickHarvestMaxPerTarget, value: cfg.combatQuickHarvestMaxPerTarget ?? 2, min: 1, max: 10 })}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-quick-pen", docKey: "combatQuickHarvestAttackPenalty", doc: D.combatQuickHarvestAttackPenalty, value: cfg.combatQuickHarvestAttackPenalty ?? -20, min: -60, max: 0, step: 5 })}
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-quick-chance", docKey: "combatQuickHarvestBaseChancePct", doc: D.combatQuickHarvestBaseChancePct, value: cfg.combatQuickHarvestBaseChancePct ?? 20, min: 5, max: 80, step: 1, unit: "%" })}
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-quick-crit", docKey: "combatQuickHarvestCritBonusPct", doc: D.combatQuickHarvestCritBonusPct, value: cfg.combatQuickHarvestCritBonusPct ?? 15, min: 0, max: 50, step: 1, prefix: "+", unit: "%" })}
           </div>
         </div>
 
@@ -725,8 +827,8 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
         action: "save",
         label: "Save Harvest Rules",
         default: true,
-        callback: async (_ev, _btn, dlg) => {
-          const el = dlg.element;
+        callback: async (_ev, _btn, dialog) => {
+          const el = dialog.element;
           const next = {
             requireDeadCreature: Boolean(el.querySelector("#hgm-req-dead")?.checked),
             carefulMinutesBase: Math.max(5, parseInt(el.querySelector("#hgm-careful-min")?.value, 10) || 90),
@@ -735,18 +837,32 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
             enableCombatQuickHarvest: Boolean(el.querySelector("#hgm-en-quick")?.checked),
             combatQuickHarvestMode: el.querySelector("#hgm-quick-mode")?.value || "allocated",
             combatQuickHarvestMaxPerTarget: Math.max(1, parseInt(el.querySelector("#hgm-quick-max")?.value, 10) || 2),
-            combatQuickHarvestAttackPenalty: Math.min(0, parseInt(el.querySelector("#hgm-quick-pen")?.value, 10) || -20),
+            combatQuickHarvestAttackPenalty: Math.min(0, parseInt(el.querySelector("#hgm-quick-pen")?.value, 10) ?? -20),
             combatQuickHarvestBaseChancePct: Math.max(1, Math.min(100, parseInt(el.querySelector("#hgm-quick-chance")?.value, 10) || 20)),
-            combatQuickHarvestCritBonusPct: Math.max(0, Math.min(100, parseInt(el.querySelector("#hgm-quick-crit")?.value, 10) || 15)),
+            combatQuickHarvestCritBonusPct: Math.max(0, Math.min(100, parseInt(el.querySelector("#hgm-quick-crit")?.value, 10) ?? 15)),
             allocatedActorIds: Array.from(el.querySelectorAll(".hgm-alloc-cb:checked")).map(cb => cb.value)
           };
           await game.settings.set(MODULE_ID, "harvestGmConfig", next);
-          ui.notifications.info("Saved Harvesting & Combat Quick Harvest settings!");
+          ui.notifications.info("Saved Harvesting & Combat Quick Harvest settings.");
           if (typeof onSaved === "function") onSaved();
         }
       }
     ]
-  }).render({ force: true });
+  });
+
+  dlg.addEventListener("render", () => {
+    SettingsHelpKit.bindSettingsHelpKit(dlg.element, HARVEST_SETTING_DOCS, {
+      moduleTitle: "Harvest Setting Guide",
+      customFormatters: {
+        "hgm-quick-pen": (v) => ({
+          display: `${Math.round(v)} Atk`,
+          subHtml: `(${Math.round(v / 10)} in 1x mode)`
+        })
+      }
+    });
+  });
+
+  dlg.render({ force: true });
 }
 
 // ─── COMBAT "QUICK HARVEST / CARVE FLESH" CONDITIONAL ATTACK MODIFIER ───────

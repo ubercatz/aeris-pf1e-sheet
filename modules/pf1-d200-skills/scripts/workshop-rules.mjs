@@ -289,7 +289,11 @@ export function evaluateCraftGoldAndMaterials(actor, {
   const cfg = gmConfig || getWorkshopGmConfig();
   const goldOnly = Boolean(cfg.goldOnlyMode);
   const deductGold = goldOnly || Boolean(cfg.deductCraftingGold);
-  const baseFactor = isMagic ? 0.5 : (1 / 3);
+  const rawPct = isMagic
+    ? Math.max(0, Math.min(100, Number(cfg.magicGoldCostPct ?? 50)))
+    : Math.max(0, Math.min(100, Number(cfg.mundaneGoldCostPct ?? 33)));
+  // Preserve exact PF1e 1/3 when set to the default 33% mundane slider value
+  const baseFactor = (!isMagic && rawPct === 33) ? (1 / 3) : (rawPct / 100);
   const discountMult = Math.max(0.5, 1 - (Math.max(0, Number(goldDiscountPct || 0)) / 100));
   const rawGoldCostGp = deductGold ? Math.max(0, Math.round(Number(marketPriceGp || 0) * baseFactor * discountMult * 100) / 100) : 0;
   const actorGoldGp = getActorTotalGoldGp(actor);
@@ -299,6 +303,7 @@ export function evaluateCraftGoldAndMaterials(actor, {
     goldOnly,
     skipMaterials: goldOnly,
     deductGold,
+    baseCostPct: rawPct,
     rawGoldCostGp,
     actorGoldGp: Math.round(actorGoldGp * 100) / 100,
     canAffordGold
