@@ -42,6 +42,7 @@ function makeObjectProxy(key) {
 
 export const CompendiumCache = makeObjectProxy("CompendiumCache");
 export const AerisDataVault = makeObjectProxy("AerisDataVault");
+export const SettingsHelpKit = makeObjectProxy("SettingsHelpKit");
 export const SPECIAL_MATERIALS = makeObjectProxy("SPECIAL_MATERIALS");
 export const WEAPON_ENCHANTMENTS = makeObjectProxy("WEAPON_ENCHANTMENTS");
 export const ARMOR_ENCHANTMENTS = makeObjectProxy("ARMOR_ENCHANTMENTS");

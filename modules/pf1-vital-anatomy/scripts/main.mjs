@@ -41,7 +41,7 @@ import {
   handleRenderAnatomyChatMessage,
   handleCombatTurnTraumaSaves
 } from "./combat-hooks.mjs";
-import { VitalAnatomyGmControlApp, openVitalAnatomyGmSettings } from "./gm-control-center.mjs";
+import { VitalAnatomyGmControlApp, VITALS_SETTING_DOCS, openVitalAnatomyGmSettings } from "./gm-control-center.mjs";
 import {
   evaluateVitalsTriggers,
   openVitalsTriggersDialog,
@@ -151,6 +151,7 @@ Hooks.once("ready", () => {
     downloadTemplate: downloadCustomBodyTemplate,
     buildCustomBodyTemplateSvg,
     openSettings: openVitalAnatomyGmSettings,
+    VITALS_SETTING_DOCS,
     VitalAnatomyGmControlApp,
     VitalsTriggersApp
   };

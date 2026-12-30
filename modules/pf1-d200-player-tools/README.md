@@ -32,5 +32,5 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d20
    - Open an existing character sheet and click **Level Up** to advance a level.
 2. **GMs:**
    - Open **GM Suite -> Creator Rules & Content Packs** (or **Configure Settings -> Character Creator: GM Rules & Welcome Screen**).
-   - Set starting levels, D200 vs. classic 1x defaults, stat roll methods and reroll counts, starting gold, enabled content packs, banned races/classes/feats, and custom welcome slides shown after creation.
+   - Every toggle, dropdown, and slider includes hover hints and a clickable `?` plain-English Setting Guide covering starting levels, D200 vs. classic 1x defaults, stat roll methods, point-buy/reroll sliders, starting gold, enabled content packs, banned races/classes/feats, and custom welcome slides.
    - Review and approve pending player submissions from the GM Rules panel.

@@ -21,6 +21,13 @@ import {
   GmHomebrewImporterApp,
   openGmHomebrewImporter
 } from "./homebrew-importer.mjs";
+import {
+  DEFAULT_GM_TOOLS_CONFIG,
+  GM_TOOLS_SETTING_DOCS,
+  getGmToolsConfig,
+  GmToolsSettingsApp,
+  openGmToolsSettingsDialog
+} from "./gm-tools-settings.mjs";
 import { getD200Core } from "./core-bridge.mjs";
 
 const CORE_MODULE_ID = "pf1-altsheet-reworked";
@@ -64,6 +71,13 @@ function _registerHudAndServices() {
     visibilitySettingKey: "hudVisibility_forge",
     defaultVisibility: "disabled",
     onClick: () => new GranularForgeApp().render({ force: true })
+  });
+
+  core.registerGmSuiteItem({
+    id: "gm-tools-settings",
+    label: "GM Tools & Forge Settings",
+    order: 15,
+    onClick: () => openGmToolsSettingsDialog()
   });
 
   core.registerGmSuiteItem({
@@ -154,7 +168,25 @@ Hooks.once("init", () => {
     default: {}
   });
 
+  _registerSettingSafe("gmToolsConfig", {
+    name: "GM Tools & Identify Preferences",
+    scope: "world",
+    config: false,
+    type: Object,
+    default: DEFAULT_GM_TOOLS_CONFIG
+  });
+
   try {
+    if (!game.settings.menus.has(`${CORE_MODULE_ID}.gmToolsSettingsMenu`)) {
+      game.settings.registerMenu(CORE_MODULE_ID, "gmToolsSettingsMenu", {
+        name: "D200 GM Tools: Forge & Identify Settings",
+        label: "Configure GM Tools",
+        hint: "Self-documenting settings for Gear Forge defaults, High-Power D200 loot mods, and Monster Identify misinformation rules.",
+        icon: "fas fa-sliders-h",
+        type: GmToolsSettingsApp,
+        restricted: true
+      });
+    }
     if (!game.settings.menus.has(`${CORE_MODULE_ID}.monsterCreatorMenu`)) {
       game.settings.registerMenu(CORE_MODULE_ID, "monsterCreatorMenu", {
         name: "GM Monster Creator & Bestiary CR Calculator",
@@ -205,6 +237,10 @@ Hooks.once("ready", () => {
   game.aeris.openGmHomebrewImporter = (opts) => openGmHomebrewImporter(opts);
 
   game.d200GmTools = {
+    GM_TOOLS_SETTING_DOCS,
+    getGmToolsConfig,
+    GmToolsSettingsApp,
+    openGmToolsSettingsDialog,
     MonsterKnowledgeEngine,
     MonsterKnowledgeAuditDialog,
     identifyMonster: (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token),

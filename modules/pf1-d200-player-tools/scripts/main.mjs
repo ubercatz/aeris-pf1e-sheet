@@ -6,6 +6,7 @@
 
 import {
   DEFAULT_CREATOR_GM_CONFIG,
+  CREATOR_SETTING_DOCS,
   getCreatorGmConfig,
   CharacterCreatorApp,
   CharacterCreatorGmRulesApp,
@@ -127,6 +128,7 @@ Hooks.once("ready", () => {
   game.aeris.openLevelUpWizard = (actor) => openLevelUpWizard(actor);
 
   game.d200PlayerTools = {
+    CREATOR_SETTING_DOCS,
     CharacterCreatorApp,
     CharacterCreatorGmRulesApp,
     WorldWelcomeApp,

@@ -1150,6 +1150,14 @@ Hooks.on("createChatMessage", (message) => {
 
   const auditPayload = message.getFlag(MODULE_ID, "auditPayload");
   if (auditPayload) {
-    new MonsterKnowledgeAuditDialog(auditPayload).render({ force: true });
+    MonsterKnowledgeEngine.lastAuditPayload = auditPayload;
+    let autoOpen = true;
+    try {
+      const gmCfg = game.settings.get(MODULE_ID, "gmToolsConfig");
+      if (gmCfg && gmCfg.autoOpenAuditOnIdentify === false) autoOpen = false;
+    } catch (e) {}
+    if (autoOpen) {
+      new MonsterKnowledgeAuditDialog(auditPayload).render({ force: true });
+    }
   }
 });

@@ -40,6 +40,15 @@ export const AerisDataVault = new Proxy({}, {
   }
 });
 
+export const SettingsHelpKit = new Proxy({}, {
+  get(_target, prop) {
+    const kit = getD200Core()?.SettingsHelpKit;
+    if (!kit) return undefined;
+    const val = kit[prop];
+    return typeof val === "function" ? val.bind(kit) : val;
+  }
+});
+
 export function computeGearItemPriceGp(...args) {
   return getD200Core()?.computeGearItemPriceGp?.(...args) ?? 0;
 }

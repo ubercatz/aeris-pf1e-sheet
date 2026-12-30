@@ -24,8 +24,9 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d20
 - **Knowledge Identify:** Checks the targeted creature's type to pick the matching Knowledge skill. Passing thresholds reveal real traits; failures produce plausible fake traits recorded only in the GM Audit dialog.
 
 ## Operation
-1. **Identify:** Target a creature token and click **Identify** on the floating HUD. Open **GM Suite -> Last Knowledge Audit** to review what was shown to the player.
-2. **Monster Creator:** Open **GM Suite -> Monster Creator** (or click **Edit in Monster Creator** on an existing NPC sheet). Step through basics, stats, abilities, gear, party benchmark, and export directly to the world or a custom bestiary compendium.
-3. **Fight Estimator:** Open **GM Suite -> Fight Estimator**, drag actors into the enemy/party lists (or pick from existing actors/tokens), and review combined CR, XP, action economy, and win/KO estimates.
-4. **Gear Forge & Hoard:** Open **GM Suite -> Gear Forge & Hoard** (or enable the standalone **Forge** HUD button in Module Settings) to roll single items or level-scaled hoards.
-5. **Homebrew Importer & Data Vault:** Open **GM Suite -> Homebrew & Bulk Importer** or **Data Vault & Compendiums** to import archetypes, FCBs, or crafting rules and manage persistent world compendiums.
+1. **GM Tools & Forge Settings:** Open **GM Suite -> GM Tools & Forge Settings** (or **Configure Settings -> D200 GM Tools: Forge & Identify Settings**) to tune Gear Forge defaults, High-Power D200 mod roll chances, flaw/boon/material sliders, and Monster Identify misinformation thresholds — each with hover hints and clickable `?` Setting Guides.
+2. **Identify:** Target a creature token and click **Identify** on the floating HUD. Open **GM Suite -> Last Knowledge Audit** to review what was shown to the player.
+3. **Monster Creator:** Open **GM Suite -> Monster Creator** (or click **Edit in Monster Creator** on an existing NPC sheet). Step through basics, stats, abilities, gear, party benchmark, and export directly to the world or a custom bestiary compendium.
+4. **Fight Estimator:** Open **GM Suite -> Fight Estimator**, drag actors into the enemy/party lists (or pick from existing actors/tokens), and review combined CR, XP, action economy, and win/KO estimates.
+5. **Gear Forge & Hoard:** Open **GM Suite -> Gear Forge & Hoard** (or enable the standalone **Forge** HUD button in D200 Core settings) to roll single items or level-scaled hoards.
+6. **Homebrew Importer & Data Vault:** Open **GM Suite -> Homebrew & Bulk Importer** or **Data Vault & Compendiums** to import archetypes, FCBs, or crafting rules and manage persistent world compendiums.

@@ -39,13 +39,13 @@ Install **D200 Core** first, then add any combination of the D200 companion modu
 
 ### How to Operate
 1. Install and enable **libWrapper** and **D200 Core** (`pf1-altsheet-reworked`).
-2. Open **Configure Settings -> D200 Core** to toggle:
-   - **Enable 10x Granularity Engine** (turn off to run standard 1x PF1e with the companion tools).
-   - **Enable Fractional Progression** and **Scale Small Buffs/Debuffs (<10)**.
-   - **Combat Modifiers Engine** settings: Gain Extra % base (Pre vs. Post), `% DR` cap (`50%` default) & stacking mode, Fortification cap, Glancing Blows margin & damage %, Leech auto-apply, and incoming mitigation chat notices.
+2. Open **GM Suite -> D200 Core Rules & Combat** (or **Configure Settings -> D200 Core -> Open Core Control Center**) for the unified tabbed settings panel with live sliders and `?` plain-English Setting Guides covering:
+   - **10x Granularity Engine:** Toggle 10x scaling, fractional progression, and small buff scaling (`<10`).
+   - **Combat Modifiers & % DR:** Gain Extra % base (Pre vs. Post), `% DR` cap slider (`50%` default) & stacking mode, Smooth Fortification cap slider, Glancing Blows margin & damage % sliders, Leech auto-apply, and incoming mitigation chat notices.
+   - **Floating HUD:** Per-button visibility controls (`Everyone`, `GM Only`, `Disabled`).
 3. **Adding Combat Modifiers to Items/Abilities:** Open any weapon, armor, equipment, buff, feat, class feature, or spell -> **Changes** tab -> **D200 Combat Modifiers** -> click **Add Modifier** or choose a **Quick Preset**. Supports flat numbers or PF1e `@formulas`, bypasses, Nonlethal coexistence, and **Global** vs. **This Item** scope. Outgoing modifiers appear on matching attacks and chat cards; defensive modifiers appear near the actor's Defenses area.
-3. **Per-Item Overrides:** Open any item sheet -> **Advanced** tab to set a custom `10x Fumble Range` or disable 10x scaling globally, on sheet only, or on chat rolls only. You can also use inline formula tags: `[nomulti]` / `[nm]`, `[nosheet]` / `[nms]`, or `[nocard]` / `[nmc]`.
-4. **Floating HUD:** Appears automatically once at least one companion module registers buttons. Drag the left grip handle to move it; double-click the handle to reset its position.
+4. **Per-Item Overrides:** Open any item sheet -> **Advanced** tab to set a custom `10x Fumble Range` or disable 10x scaling globally, on sheet only, or on chat rolls only. You can also use inline formula tags: `[nomulti]` / `[nm]`, `[nosheet]` / `[nms]`, or `[nocard]` / `[nmc]`.
+5. **Floating HUD:** Appears automatically once at least one companion module registers buttons. Drag the left grip handle to move it; double-click the handle to reset its position.
 
 ---
 
@@ -106,6 +106,7 @@ See [modules/pf1-d200-gm-tools/README.md](modules/pf1-d200-gm-tools/README.md) f
 ### How to Operate
 - **Identify:** Target a token on the canvas and click **Identify** on the HUD. GMs can review the last result via **GM Suite -> Last Knowledge Audit**.
 - **GM Suite Menu:** Click **GM Suite** on the HUD to open:
+  - **GM Tools & Forge Settings** (live sliders and `?` guides for Gear Forge defaults, High-Power D200 loot chances, and Monster Identify misinformation rules).
   - **Monster Creator** (also accessible from any NPC sheet's **Edit in Monster Creator** button).
   - **Fight Estimator** (drag-and-drop actors or add enemies/party members directly).
   - **Gear Forge & Hoard** (single items or full level-scaled treasure hoards).

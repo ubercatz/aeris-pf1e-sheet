@@ -10,12 +10,15 @@
 import {
   CompendiumCache,
   MAGIC_GEAR_PRESETS,
+  SettingsHelpKit,
   computeGearItemPriceGp,
   openGmHomebrewImporter,
   stripReplacedClassAssociations,
   removeReplacedActorFeatures,
   resolveArchetypeFeaturesForLevel
 } from "./core-bridge.mjs";
+import { CREATOR_SETTING_DOCS } from "./creator-setting-docs.mjs";
+export { CREATOR_SETTING_DOCS };
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import { PAIZO_TRAITS_LIBRARY } from "./packs/pack-paizo-traits.mjs";
 import {
@@ -4984,13 +4987,13 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
   static DEFAULT_OPTIONS = {
     id: "aeris-creator-gm-rules",
     window: {
-      title: "⚙️ GM Character Creator Rules & Welcome Screen",
+      title: "GM Character Creator Rules & Welcome Screen",
       icon: "fas fa-hat-wizard",
       resizable: true
     },
     position: {
-      width: 960,
-      height: 800
+      width: 980,
+      height: 820
     },
     classes: ["aeris-workshop-app", "aeris-settings-dialog"]
   };
@@ -5041,19 +5044,51 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
     const { cfg, activeTab, races, classes, packSummaries, externalPacks, pendingSubmissions } = data;
     const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 
+    const D = CREATOR_SETTING_DOCS;
+    const tgl = (key, checked, strong = false) => SettingsHelpKit.renderSettingToggle({
+      id: `ccg-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      checked: Boolean(checked),
+      strong
+    });
+    const sld = (key, value, opts = {}) => SettingsHelpKit.renderSettingSlider({
+      id: `ccg-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      value,
+      ...opts
+    });
+    const num = (key, value, opts = {}) => SettingsHelpKit.renderSettingNumber({
+      id: `ccg-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      value,
+      ...opts
+    });
+    const sel = (key, value, options, subText = "") => SettingsHelpKit.renderSettingSelect({
+      id: `ccg-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      value,
+      options,
+      subText
+    });
+    const hlp = (key) => SettingsHelpKit.renderHelpButton(key, D[key]);
+
     const allowedRaceCount = races.filter(r => isRaceAllowedByGm(r, cfg)).length;
     const allowedClassCount = classes.filter(c => isClassAllowedByGm(c, cfg)).length;
     const enabledPackCount = (packSummaries || []).filter(p => p.enabled).length;
     const bannedFeatCount = String(cfg.bannedFeatsCsv || "").split(/[,\n]+/).map(s => s.trim()).filter(Boolean).length;
 
     const tabs = [
-      { id: "general", label: `🛡️ General & Gold${pendingSubmissions.length ? ` (${pendingSubmissions.length})` : ""}` },
-      { id: "packs", label: `📦 Content Packs (${enabledPackCount}/${(packSummaries || []).length})` },
-      { id: "races", label: `🧬 Races (${allowedRaceCount}/${races.length})` },
-      { id: "classes", label: `⚔️ Classes (${allowedClassCount}/${classes.length})` },
-      { id: "feats", label: `🏅 Feats & FCB${bannedFeatCount ? ` (${bannedFeatCount} banned)` : ""}` },
-      { id: "rolls", label: `🎲 Stat Rolls & Rerolls` },
-      { id: "welcome", label: `🌍 Welcome Screen (${(cfg.welcomeSlides || []).length})` }
+      { id: "general", label: `General & Gold${pendingSubmissions.length ? ` (${pendingSubmissions.length})` : ""}` },
+      { id: "packs", label: `Content Packs (${enabledPackCount}/${(packSummaries || []).length})` },
+      { id: "races", label: `Races (${allowedRaceCount}/${races.length})` },
+      { id: "classes", label: `Classes (${allowedClassCount}/${classes.length})` },
+      { id: "feats", label: `Feats & Quirks${bannedFeatCount ? ` (${bannedFeatCount} banned)` : ""}` },
+      { id: "rolls", label: `Stat Rolls & Rerolls` },
+      { id: "welcome", label: `Welcome Screen (${(cfg.welcomeSlides || []).length})` }
     ];
 
     let tabBody = "";
@@ -5063,11 +5098,11 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       tabBody = `
         ${pendingSubmissions.length > 0 ? `
           <div class="aeris-card" style="border-color:var(--aeris-accent);">
-            <div class="aeris-section-title" style="margin-bottom:6px;">📨 Pending Offline Player Submissions (${pendingSubmissions.length})</div>
+            <div class="aeris-section-title" style="margin-bottom:6px;">Pending Offline Player Submissions (${pendingSubmissions.length})</div>
             ${pendingSubmissions.map(p => `
               <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 0; border-bottom:1px solid rgba(255,255,255,0.06);">
                 <span><strong>${esc(p.sub.payload.identity?.name || "Unnamed")}</strong> by <em>${esc(p.user.name)}</em> (Lvl ${p.sub.payload.startingLevel})</span>
-                <button type="button" class="cc-approve-sub-btn aeris-btn-primary" data-uid="${p.user.id}" style="padding:4px 10px; font-size:0.82em;">✅ Approve &amp; Create</button>
+                <button type="button" class="cc-approve-sub-btn aeris-btn-primary" data-uid="${p.user.id}" style="padding:4px 10px; font-size:0.82em;">Approve &amp; Create</button>
               </div>
             `).join("")}
           </div>
@@ -5075,51 +5110,49 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
 
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Access, Ruleset Mode &amp; Custom Content</div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
-            <label><input type="checkbox" data-cfg-bool="enabled" ${cfg.enabled !== false ? "checked" : ""}> Enable Character Creator (incl. GM Socket Relay)</label>
-            <label><input type="checkbox" data-cfg-bool="autoOpenForNewPlayers" ${cfg.autoOpenForNewPlayers !== false ? "checked" : ""}> Auto-Open on Login if Player Has No Character</label>
-            <label><input type="checkbox" data-cfg-bool="defaultD200Mode" ${cfg.defaultD200Mode !== false ? "checked" : ""}> Default to D200 10x Values (100-Base Abilities, d80 HD)</label>
-            <label><input type="checkbox" data-cfg-bool="allowPlayerModeToggle" ${cfg.allowPlayerModeToggle !== false ? "checked" : ""}> Allow Players to Toggle D200 10x / Classic PF1e</label>
-            <label><input type="checkbox" data-cfg-bool="allowMulticlassing" ${cfg.allowMulticlassing !== false ? "checked" : ""}> Allow Per-Level Multiclassing</label>
-            <label><input type="checkbox" data-cfg-bool="allow3ppFavoredClass" ${cfg.allow3ppFavoredClass !== false ? "checked" : ""}> Allow 3rd-Party (3PP) Favored Class Bonuses</label>
-            <label><input type="checkbox" data-cfg-bool="allowCustomRace" ${cfg.allowCustomRace !== false ? "checked" : ""}> Allow Custom Races</label>
-            <label><input type="checkbox" data-cfg-bool="allowCustomClass" ${cfg.allowCustomClass !== false ? "checked" : ""}> Allow Custom Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Feats &amp; Traits</label>
-            <label><input type="checkbox" data-cfg-bool="enableBackgroundSkills" ${cfg.enableBackgroundSkills ? "checked" : ""}> Enable Background Skills (+2 / +20 per lvl)</label>
-            <label><input type="checkbox" data-cfg-bool="requireXpToLevelUp" ${cfg.requireXpToLevelUp !== false ? "checked" : ""}> Require Enough XP to Level Up &amp; Roll Level-Up HP</label>
-            <label><input type="checkbox" data-cfg-bool="enforceArchetypeConflicts" ${cfg.enforceArchetypeConflicts !== false ? "checked" : ""}> Hard-Block Conflicting Archetypes (Players can "Ask GM")</label>
-            <label><input type="checkbox" data-cfg-bool="enforceFeatPrereqs" ${cfg.enforceFeatPrereqs !== false ? "checked" : ""}> Enforce Feat Prerequisites (Players can "Ask GM")</label>
-            <label><input type="checkbox" data-cfg-bool="allowGranularPointBuy" ${cfg.allowGranularPointBuy !== false ? "checked" : ""}> Allow Single-Point (±1) Granular Point Buy in D200 Mode</label>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:12px;">
+            ${tgl("enabled", cfg.enabled !== false, true)}
+            ${tgl("autoOpenForNewPlayers", cfg.autoOpenForNewPlayers !== false)}
+            ${tgl("defaultD200Mode", cfg.defaultD200Mode !== false)}
+            ${tgl("allowPlayerModeToggle", cfg.allowPlayerModeToggle !== false)}
+            ${tgl("allowMulticlassing", cfg.allowMulticlassing !== false)}
+            ${tgl("allow3ppFavoredClass", cfg.allow3ppFavoredClass !== false)}
+            ${tgl("allowCustomRace", cfg.allowCustomRace !== false)}
+            ${tgl("allowCustomClass", cfg.allowCustomClass !== false)}
+            ${tgl("allowCustomFeats", cfg.allowCustomFeats !== false)}
+            ${tgl("enableBackgroundSkills", cfg.enableBackgroundSkills === true)}
+            ${tgl("requireXpToLevelUp", cfg.requireXpToLevelUp !== false)}
+            ${tgl("enforceArchetypeConflicts", cfg.enforceArchetypeConflicts !== false)}
+            ${tgl("enforceFeatPrereqs", cfg.enforceFeatPrereqs !== false)}
+            ${tgl("allowGranularPointBuy", cfg.allowGranularPointBuy !== false)}
           </div>
-          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px;">
-            <div><label class="aeris-field-label">Min Starting Level</label><input type="number" data-cfg-int="minStartingLevel" value="${cfg.minStartingLevel ?? 1}" min="1" max="20"></div>
-            <div><label class="aeris-field-label">Max Starting Level</label><input type="number" data-cfg-int="maxStartingLevel" value="${cfg.maxStartingLevel ?? 1}" min="1" max="20"></div>
-            <div><label class="aeris-field-label">Max Level-Up HP Rerolls</label><input type="number" data-cfg-int="maxLevelUpHpRerolls" value="${cfg.maxLevelUpHpRerolls ?? 0}" min="0" max="5"></div>
-            <div>
-              <label class="aeris-field-label">HP Progression After Level 1</label>
-              <select data-cfg-str="hpRule" style="width:100%;">
-                <option value="max" ${cfg.hpRule === "max" ? "selected" : ""}>Max HD Every Level</option>
-                <option value="half_plus_one" ${cfg.hpRule === "half_plus_one" ? "selected" : ""}>Half HD + 1 (PFS)</option>
-                <option value="average" ${cfg.hpRule === "average" ? "selected" : ""}>Average (Rounded Up)</option>
-                <option value="rolled" ${cfg.hpRule === "rolled" ? "selected" : ""}>Rolled per Level</option>
-              </select>
-            </div>
+          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px;">
+            ${sld("minStartingLevel", cfg.minStartingLevel ?? 1, { min: 1, max: 20, step: 1, prefix: "Level " })}
+            ${sld("maxStartingLevel", cfg.maxStartingLevel ?? 1, { min: 1, max: 20, step: 1, prefix: "Level " })}
+            ${sld("maxLevelUpHpRerolls", cfg.maxLevelUpHpRerolls ?? 0, {
+              min: 0, max: 5, step: 1,
+              formatDisplay: v => v <= 0 ? "0 (No Rerolls)" : (v === 1 ? "1 Reroll" : `${v} Rerolls`)
+            })}
+            ${sel("hpRule", cfg.hpRule || "max", [
+              { value: "max", label: "Max HD Every Level" },
+              { value: "half_plus_one", label: "Half HD + 1 (PFS)" },
+              { value: "average", label: "Average (Rounded Up)" },
+              { value: "rolled", label: "Rolled per Level" }
+            ])}
           </div>
         </div>
 
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Starting Wealth &amp; Additional Bonus Gold</div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:12px;">
-            <div>
-              <label class="aeris-field-label">Starting Gold Override (0 = Auto PF1e WBL by Level)</label>
-              <input type="number" data-cfg-int="startingGoldOverride" value="${cfg.startingGoldOverride || 0}" min="0" step="10">
-              <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-top:3px;">Set &gt; 0 to replace standard WBL (e.g. 200 GP for all Level 1 characters).</div>
-            </div>
-            <div>
-              <label class="aeris-field-label">Additional Bonus Starting Gold (+GP)</label>
-              <input type="number" data-cfg-int="additionalStartingGold" value="${cfg.additionalStartingGold || 0}" min="0" step="10">
-              <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-top:3px;">Always added ON TOP of WBL or the override above (e.g. +100 GP stipend).</div>
-            </div>
+            ${num("startingGoldOverride", cfg.startingGoldOverride || 0, {
+              min: 0, step: 10,
+              subText: "Leave at 0 for automatic Pathfinder 1e Wealth by Level."
+            })}
+            ${num("additionalStartingGold", cfg.additionalStartingGold || 0, {
+              min: 0, step: 10,
+              subText: "Always added ON TOP of automatic WBL or the override above."
+            })}
           </div>
         </div>
 
@@ -5146,11 +5179,11 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             <div style="font-size:0.8em; color:var(--aeris-text-muted);">Toggle individual 1PP and 3PP books ON or OFF. Disabled packs hide their classes, prestige classes, archetypes, options, feats, and powers/maneuvers/spheres immediately.</div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" id="ccg-packs-all-on" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">✅ Enable All</button>
-            <button type="button" id="ccg-packs-1pp-only" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">📘 Paizo 1PP Only</button>
-            <button type="button" id="ccg-packs-3pp-on" class="aeris-btn-mini" style="color:#c59dff; border-color:#c59dff;">🌌 Enable Metzofitz 3PP</button>
-            <button type="button" id="ccg-packs-all-off" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">🚫 Disable All</button>
-            <button type="button" id="ccg-open-homebrew-arch" class="aeris-btn-mini" style="color:#4cd98a; border-color:#4cd98a;">📚 Create / Bulk-Import Archetypes &amp; FCBs</button>
+            <button type="button" id="ccg-packs-all-on" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">Enable All</button>
+            <button type="button" id="ccg-packs-1pp-only" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">Paizo 1PP Only</button>
+            <button type="button" id="ccg-packs-3pp-on" class="aeris-btn-mini" style="color:#c59dff; border-color:#c59dff;">Enable Metzofitz 3PP</button>
+            <button type="button" id="ccg-packs-all-off" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">Disable All</button>
+            <button type="button" id="ccg-open-homebrew-arch" class="aeris-btn-mini" style="color:#4cd98a; border-color:#4cd98a;">Create / Bulk-Import Archetypes &amp; FCBs</button>
           </div>
         </div>
 
@@ -5217,17 +5250,17 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Race Category Master Switches</div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
-            <label><input type="checkbox" data-cfg-bool="allowCoreRaces" ${cfg.allowCoreRaces !== false ? "checked" : ""}> Allow Core Races (Human, Elf, Dwarf...)</label>
-            <label><input type="checkbox" data-cfg-bool="allowFeaturedRaces" ${cfg.allowFeaturedRaces !== false ? "checked" : ""}> Allow Featured Races (Aasimar, Tiefling, Goblin...)</label>
-            <label><input type="checkbox" data-cfg-bool="allowUncommonRaces" ${cfg.allowUncommonRaces !== false ? "checked" : ""}> Allow Uncommon / Exotic / 3PP Races</label>
+            ${tgl("allowCoreRaces", cfg.allowCoreRaces !== false)}
+            ${tgl("allowFeaturedRaces", cfg.allowFeaturedRaces !== false)}
+            ${tgl("allowUncommonRaces", cfg.allowUncommonRaces !== false)}
           </div>
         </div>
 
         <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <input type="text" id="ccg-race-filter" value="${esc(this.raceFilter)}" placeholder="🔍 Search races to enable/disable individually..." style="flex:1; min-width:220px;">
-            <button type="button" id="ccg-races-enable-vis" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">✓ Enable Visible</button>
-            <button type="button" id="ccg-races-disable-vis" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">✕ Disable Visible</button>
+            <input type="text" id="ccg-race-filter" value="${esc(this.raceFilter)}" placeholder="Search races to enable or disable individually..." style="flex:1; min-width:220px;">
+            <button type="button" id="ccg-races-enable-vis" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">Enable Visible</button>
+            <button type="button" id="ccg-races-disable-vis" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">Disable Visible</button>
           </div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; max-height:420px; overflow-y:auto; padding-right:4px;">
             ${visibleRaces.map(r => {
@@ -5262,28 +5295,28 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Class Categories &amp; Spellcaster / Psychic Master Switches</div>
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
-            <label><input type="checkbox" data-cfg-bool="allowCoreClasses" ${cfg.allowCoreClasses !== false ? "checked" : ""}> Core Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowBaseClasses" ${cfg.allowBaseClasses !== false ? "checked" : ""}> Base / APG Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowHybridClasses" ${cfg.allowHybridClasses !== false ? "checked" : ""}> Hybrid / ACG Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowOccultClasses" ${cfg.allowOccultClasses !== false ? "checked" : ""}> Occult / Psychic Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowUnchainedClasses" ${cfg.allowUnchainedClasses !== false ? "checked" : ""}> Unchained Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowPrestigeClasses" ${cfg.allowPrestigeClasses !== false ? "checked" : ""}> Prestige Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allowNpcClasses" ${cfg.allowNpcClasses !== false ? "checked" : ""}> NPC Classes</label>
-            <label><input type="checkbox" data-cfg-bool="allow3ppClasses" ${cfg.allow3ppClasses !== false ? "checked" : ""}> 3rd-Party / Custom Pack Classes</label>
+            ${tgl("allowCoreClasses", cfg.allowCoreClasses !== false)}
+            ${tgl("allowBaseClasses", cfg.allowBaseClasses !== false)}
+            ${tgl("allowHybridClasses", cfg.allowHybridClasses !== false)}
+            ${tgl("allowOccultClasses", cfg.allowOccultClasses !== false)}
+            ${tgl("allowUnchainedClasses", cfg.allowUnchainedClasses !== false)}
+            ${tgl("allowPrestigeClasses", cfg.allowPrestigeClasses !== false)}
+            ${tgl("allowNpcClasses", cfg.allowNpcClasses !== false)}
+            ${tgl("allow3ppClasses", cfg.allow3ppClasses !== false)}
           </div>
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; padding-top:8px; border-top:1px solid var(--aeris-border);">
-            <label style="font-weight:700; color:var(--aeris-accent-strong);"><input type="checkbox" data-cfg-bool="allowSpellcasters" ${cfg.allowSpellcasters !== false ? "checked" : ""}> ✨ Allow ALL Spellcasters</label>
-            <label><input type="checkbox" data-cfg-bool="allowArcaneCasters" ${cfg.allowArcaneCasters !== false ? "checked" : ""}> Arcane Casters</label>
-            <label><input type="checkbox" data-cfg-bool="allowDivineCasters" ${cfg.allowDivineCasters !== false ? "checked" : ""}> Divine Casters</label>
-            <label><input type="checkbox" data-cfg-bool="allowPsychicCasters" ${cfg.allowPsychicCasters !== false ? "checked" : ""}> Psychic / Psionic Casters</label>
+            ${tgl("allowSpellcasters", cfg.allowSpellcasters !== false, true)}
+            ${tgl("allowArcaneCasters", cfg.allowArcaneCasters !== false)}
+            ${tgl("allowDivineCasters", cfg.allowDivineCasters !== false)}
+            ${tgl("allowPsychicCasters", cfg.allowPsychicCasters !== false)}
           </div>
         </div>
 
         <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <input type="text" id="ccg-class-filter" value="${esc(this.classFilter)}" placeholder="🔍 Search classes to enable/disable individually..." style="flex:1; min-width:220px;">
-            <button type="button" id="ccg-classes-enable-vis" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">✓ Enable Visible</button>
-            <button type="button" id="ccg-classes-disable-vis" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">✕ Disable Visible</button>
+            <input type="text" id="ccg-class-filter" value="${esc(this.classFilter)}" placeholder="Search classes to enable or disable individually..." style="flex:1; min-width:220px;">
+            <button type="button" id="ccg-classes-enable-vis" class="aeris-btn-mini" style="color:var(--aeris-success); border-color:var(--aeris-success);">Enable Visible</button>
+            <button type="button" id="ccg-classes-disable-vis" class="aeris-btn-mini" style="color:var(--aeris-danger); border-color:var(--aeris-danger);">Disable Visible</button>
           </div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; max-height:380px; overflow-y:auto; padding-right:4px;">
             ${visibleClasses.map(c => {
@@ -5315,49 +5348,53 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Feat &amp; Trait Slots and Category Toggles</div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
-            <div><label class="aeris-field-label">Bonus Starting Feats (House Rule)</label><input type="number" data-cfg-int="extraStartingFeats" value="${cfg.extraStartingFeats || 0}" min="0" max="5"></div>
-            <div><label class="aeris-field-label">Starting Character Traits Allowed</label><input type="number" data-cfg-int="startingTraitsCount" value="${cfg.startingTraitsCount ?? 2}" min="0" max="5"></div>
+            ${sld("extraStartingFeats", cfg.extraStartingFeats || 0, {
+              min: 0, max: 5, step: 1,
+              formatDisplay: v => v <= 0 ? "0 (Standard)" : `+${v} Bonus Feat${v === 1 ? "" : "s"}`
+            })}
+            ${sld("startingTraitsCount", cfg.startingTraitsCount ?? 2, {
+              min: 0, max: 5, step: 1,
+              formatDisplay: v => v <= 0 ? "0 (Disabled)" : `${v} Trait${v === 1 ? "" : "s"}`
+            })}
           </div>
           <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:8px;">
-            <label><input type="checkbox" data-cfg-bool="allowCombatFeats" ${cfg.allowCombatFeats !== false ? "checked" : ""}> Allow Combat Feats</label>
-            <label><input type="checkbox" data-cfg-bool="allowMetamagicFeats" ${cfg.allowMetamagicFeats !== false ? "checked" : ""}> Allow Metamagic Feats</label>
-            <label><input type="checkbox" data-cfg-bool="allowItemCreationFeats" ${cfg.allowItemCreationFeats !== false ? "checked" : ""}> Allow Item Creation Feats</label>
-            <label><input type="checkbox" data-cfg-bool="allowTeamworkFeats" ${cfg.allowTeamworkFeats !== false ? "checked" : ""}> Allow Teamwork Feats</label>
-            <label><input type="checkbox" data-cfg-bool="allow3ppFavoredClass" ${cfg.allow3ppFavoredClass !== false ? "checked" : ""}> Allow 3rd-Party (3PP) Favored Class Bonuses</label>
-            <label><input type="checkbox" data-cfg-bool="allowCustomFeats" ${cfg.allowCustomFeats !== false ? "checked" : ""}> Allow Custom Player Feats &amp; Traits</label>
+            ${tgl("allowCombatFeats", cfg.allowCombatFeats !== false)}
+            ${tgl("allowMetamagicFeats", cfg.allowMetamagicFeats !== false)}
+            ${tgl("allowItemCreationFeats", cfg.allowItemCreationFeats !== false)}
+            ${tgl("allowTeamworkFeats", cfg.allowTeamworkFeats !== false)}
+            ${tgl("allow3ppFavoredClass", cfg.allow3ppFavoredClass !== false)}
+            ${tgl("allowCustomFeats", cfg.allowCustomFeats !== false)}
           </div>
           <div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--aeris-border); display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" id="ccg-open-homebrew-fcb" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">⭐ Create / Bulk-Import Custom Favored Class Bonuses</button>
-            <button type="button" id="ccg-open-homebrew-arch2" class="aeris-btn-mini" style="color:#4cd98a; border-color:#4cd98a;">🧬 Create / Bulk-Import Custom Archetypes</button>
+            <button type="button" id="ccg-open-homebrew-fcb" class="aeris-btn-mini" style="color:var(--aeris-accent-strong); border-color:var(--aeris-accent);">Create / Bulk-Import Custom Favored Class Bonuses</button>
+            <button type="button" id="ccg-open-homebrew-arch2" class="aeris-btn-mini" style="color:#4cd98a; border-color:#4cd98a;">Create / Bulk-Import Custom Archetypes</button>
           </div>
         </div>
 
         <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px; border-color:rgba(197,157,255,0.45);">
-          <div class="aeris-section-title" style="margin-bottom:2px; color:#d6b8ff;">🎲 Granular D200 Character Quirks / Natural Aptitudes (48 Grounded Options)</div>
+          <div class="aeris-section-title" style="margin-bottom:2px; color:#d6b8ff;">Granular D200 Character Quirks / Natural Aptitudes (48 Options)</div>
           <div style="font-size:0.8em; color:var(--aeris-text-muted);">
-            Optional micro-granular D200 character aptitudes (+2 to +8). Toggle OFF if you prefer strictly classic characters without starting quirks.
+            Optional micro-granular D200 character aptitudes (+2 to +8). Toggle OFF for strictly classic characters without starting quirks.
           </div>
-          <label style="font-weight:700; color:#e6d4ff;">
-            <input type="checkbox" data-cfg-bool="enableCharacterQuirks" ${cfg.enableCharacterQuirks !== false ? "checked" : ""}> Enable Granular Character Quirks in Step 6
-          </label>
+          ${tgl("enableCharacterQuirks", cfg.enableCharacterQuirks !== false, true)}
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-            <div>
-              <label class="aeris-field-label">Player Selection Mode</label>
-              <select data-cfg-str="quirkMode" style="width:100%;">
-                <option value="pick" ${(cfg.quirkMode || "pick") === "pick" ? "selected" : ""}>Player Picks Any (from 48 across 6 categories)</option>
-                <option value="draft3" ${cfg.quirkMode === "draft3" ? "selected" : ""}>Draft 3 Random · Keep Chosen</option>
-                <option value="random" ${cfg.quirkMode === "random" ? "selected" : ""}>Random Roll (GM can reroll)</option>
-              </select>
-            </div>
-            <div>
-              <label class="aeris-field-label">Max Quirks Per Character (1–3)</label>
-              <input type="number" data-cfg-int="maxCharacterQuirks" value="${cfg.maxCharacterQuirks ?? 1}" min="1" max="3">
-            </div>
+            ${sel("quirkMode", cfg.quirkMode || "pick", [
+              { value: "pick", label: "Player Picks Any (48 across 6 categories)" },
+              { value: "draft3", label: "Draft 3 Random / Keep Chosen" },
+              { value: "random", label: "Random Roll (GM can reroll)" }
+            ])}
+            ${sld("maxCharacterQuirks", cfg.maxCharacterQuirks ?? 1, {
+              min: 1, max: 3, step: 1,
+              formatDisplay: v => `${v} Quirk${v === 1 ? "" : "s"}`
+            })}
           </div>
         </div>
 
         <div class="aeris-card" style="display:flex; flex-direction:column; gap:8px;">
-          <div class="aeris-section-title" style="margin-bottom:2px;">Banned Individual Feats (Comma or Newline Separated)</div>
+          <div class="d200-set-head">
+            <span class="aeris-section-title" style="margin-bottom:0;">Banned Individual Feats (Comma or Newline Separated)</span>
+            ${hlp("bannedFeatsCsv")}
+          </div>
           <textarea data-cfg-str="bannedFeatsCsv" rows="4" placeholder="e.g. Leadership, Sacred Geometry, Craft Construct" style="width:100%; background:#11141c; color:var(--aeris-text); border:1px solid var(--aeris-border-strong); border-radius:5px; padding:8px;">${esc(cfg.bannedFeatsCsv || "")}</textarea>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
             <span style="font-size:0.8em; color:var(--aeris-text-muted);">Quick-ban common house-rule bans:</span>
@@ -5373,53 +5410,65 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Allowed Ability Score Generation Methods</div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:12px;">
-            <label><input type="checkbox" data-cfg-bool="allowPointBuy" ${cfg.allowPointBuy !== false ? "checked" : ""}> Point Buy</label>
-            <label><input type="checkbox" data-cfg-bool="allow4d6Drop" ${cfg.allow4d6Drop !== false ? "checked" : ""}> 4d6 Drop Lowest</label>
-            <label><input type="checkbox" data-cfg-bool="allow2d6Plus6" ${cfg.allow2d6Plus6 !== false ? "checked" : ""}> 2d6 + 6 (Heroic)</label>
-            <label><input type="checkbox" data-cfg-bool="allow3d6" ${cfg.allow3d6 === true ? "checked" : ""}> 3d6 (Classic)</label>
-            <label><input type="checkbox" data-cfg-bool="allowStandardArray" ${cfg.allowStandardArray !== false ? "checked" : ""}> Standard Array</label>
-            <label><input type="checkbox" data-cfg-bool="allowCustomRollFormula" ${cfg.allowCustomRollFormula === true ? "checked" : ""}> GM Custom Roll Formula</label>
-            <label><input type="checkbox" data-cfg-bool="allowManualStats" ${cfg.allowManualStats === true ? "checked" : ""}> Manual Free Entry</label>
+            ${tgl("allowPointBuy", cfg.allowPointBuy !== false)}
+            ${tgl("allow4d6Drop", cfg.allow4d6Drop !== false)}
+            ${tgl("allow2d6Plus6", cfg.allow2d6Plus6 !== false)}
+            ${tgl("allow3d6", cfg.allow3d6 === true)}
+            ${tgl("allowStandardArray", cfg.allowStandardArray !== false)}
+            ${tgl("allowCustomRollFormula", cfg.allowCustomRollFormula === true)}
+            ${tgl("allowManualStats", cfg.allowManualStats === true)}
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-            <div>
-              <label class="aeris-field-label">Default Method for New Players</label>
-              <select data-cfg-str="defaultStatMethod" style="width:100%;">
-                <option value="point_buy" ${cfg.defaultStatMethod === "point_buy" ? "selected" : ""}>Point Buy</option>
-                <option value="roll_4d6_drop" ${cfg.defaultStatMethod === "roll_4d6_drop" ? "selected" : ""}>4d6 Drop Lowest</option>
-                <option value="roll_2d6_plus_6" ${cfg.defaultStatMethod === "roll_2d6_plus_6" ? "selected" : ""}>2d6 + 6 (Heroic)</option>
-                <option value="roll_3d6" ${cfg.defaultStatMethod === "roll_3d6" ? "selected" : ""}>3d6 (Classic)</option>
-                <option value="standard_array" ${cfg.defaultStatMethod === "standard_array" ? "selected" : ""}>Standard Array</option>
-                <option value="custom_roll" ${cfg.defaultStatMethod === "custom_roll" ? "selected" : ""}>GM Custom Roll Formula</option>
-                <option value="manual" ${cfg.defaultStatMethod === "manual" ? "selected" : ""}>Manual Entry</option>
-              </select>
-            </div>
-            <div>
-              <label class="aeris-field-label">GM Custom Roll Formula (rolled 6×)</label>
-              <input type="text" data-cfg-str="customRollFormula" value="${esc(cfg.customRollFormula || "4d6r1kh3")}" placeholder="e.g. 4d6r1kh3 or 5d6kh3">
+            ${sel("defaultStatMethod", cfg.defaultStatMethod || "point_buy", [
+              { value: "point_buy", label: "Point Buy" },
+              { value: "roll_4d6_drop", label: "4d6 Drop Lowest" },
+              { value: "roll_2d6_plus_6", label: "2d6 + 6 (Heroic)" },
+              { value: "roll_3d6", label: "3d6 (Classic)" },
+              { value: "standard_array", label: "Standard Array" },
+              { value: "custom_roll", label: "GM Custom Roll Formula" },
+              { value: "manual", label: "Manual Entry" }
+            ])}
+            <div class="d200-set-field">
+              <div class="d200-set-head">
+                <label class="d200-set-label" for="ccg-cfg-customRollFormula">GM Custom Roll Formula (rolled 6x)</label>
+                ${hlp("customRollFormula")}
+              </div>
+              <input type="text" id="ccg-cfg-customRollFormula" data-cfg-str="customRollFormula" value="${esc(cfg.customRollFormula || "4d6r1kh3")}" placeholder="e.g. 4d6r1kh3 or 5d6kh3">
             </div>
           </div>
         </div>
 
         <div class="aeris-card">
           <div class="aeris-section-title" style="margin-bottom:8px;">Point Buy, Standard Array &amp; Reroll Rules</div>
-          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:10px;">
-            <div><label class="aeris-field-label">Point Buy Budget</label><input type="number" data-cfg-int="pointBuyBudget" value="${cfg.pointBuyBudget ?? 20}" min="5" max="60"></div>
-            <div><label class="aeris-field-label">Point Buy Min (1x)</label><input type="number" data-cfg-int="pointBuyMin" value="${cfg.pointBuyMin ?? 7}" min="7" max="10"></div>
-            <div><label class="aeris-field-label">Point Buy Max (1x)</label><input type="number" data-cfg-int="pointBuyMax" value="${cfg.pointBuyMax ?? 18}" min="14" max="18"></div>
-            <div><label class="aeris-field-label">Max Rerolls per Method</label><input type="number" data-cfg-int="maxStatRerolls" value="${cfg.maxStatRerolls ?? 2}" min="0" max="10"></div>
+          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; margin-bottom:12px;">
+            ${sld("pointBuyBudget", cfg.pointBuyBudget ?? 20, { min: 5, max: 60, step: 1, unit: " pts" })}
+            ${sld("maxStatRerolls", cfg.maxStatRerolls ?? 2, {
+              min: 0, max: 10, step: 1,
+              formatDisplay: v => v <= 0 ? "0 (Keep First)" : (v === 1 ? "1 Reroll" : `${v} Rerolls`)
+            })}
+            ${sld("pointBuyMin", cfg.pointBuyMin ?? 7, {
+              min: 7, max: 10, step: 1,
+              formatDisplay: v => `${v} (${v * 10} D200)`
+            })}
+            ${sld("pointBuyMax", cfg.pointBuyMax ?? 18, {
+              min: 14, max: 18, step: 1,
+              formatDisplay: v => `${v} (${v * 10} D200)`
+            })}
           </div>
-          <div style="display:grid; grid-template-columns: 1.2fr 1fr; gap:10px; align-items:end;">
-            <div>
-              <label class="aeris-field-label">Standard Array (6 values, 1x — auto-scales ×10 in D200)</label>
-              <input type="text" data-cfg-str="standardArrayCsv" value="${esc(cfg.standardArrayCsv || "15, 14, 13, 12, 10, 8")}">
-            </div>
-            <div style="display:flex; flex-direction:column; gap:5px;">
-              <label><input type="checkbox" data-cfg-bool="rerollOnlyIfLow" ${cfg.rerollOnlyIfLow ? "checked" : ""}> Only Allow Reroll if Highest Stat ≤ Threshold (or total mod ≤ 0)</label>
-              <div style="display:flex; align-items:center; gap:8px;">
-                <span style="font-size:0.8em; color:var(--aeris-text-muted);">Threshold (1x):</span>
-                <input type="number" data-cfg-int="rerollMinHighestStat" value="${cfg.rerollMinHighestStat ?? 14}" min="10" max="17" style="width:76px;">
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; align-items:start;">
+            <div class="d200-set-field">
+              <div class="d200-set-head">
+                <label class="d200-set-label" for="ccg-cfg-standardArrayCsv">Standard Array (6 values, 1x — scales x10 in D200)</label>
+                ${hlp("standardArrayCsv")}
               </div>
+              <input type="text" id="ccg-cfg-standardArrayCsv" data-cfg-str="standardArrayCsv" value="${esc(cfg.standardArrayCsv || "15, 14, 13, 12, 10, 8")}">
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              ${tgl("rerollOnlyIfLow", cfg.rerollOnlyIfLow === true)}
+              ${sld("rerollMinHighestStat", cfg.rerollMinHighestStat ?? 14, {
+                min: 10, max: 17, step: 1,
+                formatDisplay: v => `<= ${v} (${v * 10} D200)`
+              })}
             </div>
           </div>
         </div>
@@ -5431,9 +5480,9 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       const slides = cfg.welcomeSlides?.length ? cfg.welcomeSlides : DEFAULT_CREATOR_GM_CONFIG.welcomeSlides;
       tabBody = `
         <div class="aeris-card">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-            <label style="font-weight:700;"><input type="checkbox" data-cfg-bool="enableWelcomeScreen" ${cfg.enableWelcomeScreen !== false ? "checked" : ""}> Show Welcome Screen After Character Creation</label>
-            <button type="button" id="ccg-preview-welcome-btn" class="aeris-btn-mini" style="padding:6px 12px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">👁️ Preview Welcome Screen</button>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;">
+            <div style="flex:1; min-width:240px;">${tgl("enableWelcomeScreen", cfg.enableWelcomeScreen !== false, true)}</div>
+            <button type="button" id="ccg-preview-welcome-btn" class="aeris-btn-mini" style="padding:6px 12px; border-color:var(--aeris-accent); color:var(--aeris-accent-strong);">Preview Welcome Screen</button>
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-bottom:10px;">
             <div><label class="aeris-field-label">World Title</label><input type="text" data-cfg-str="welcomeTitle" value="${esc(cfg.welcomeTitle || "")}"></div>
@@ -5464,10 +5513,13 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
     }
 
     wrapper.innerHTML = `
-      <div style="display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--aeris-border); padding-bottom:8px;">
-        ${tabs.map(t => `
-          <button type="button" class="ccg-tab-btn aeris-tab-btn ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}" style="padding:7px 12px; font-size:0.84em;">${t.label}</button>
-        `).join("")}
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--aeris-border); padding-bottom:8px;">
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          ${tabs.map(t => `
+            <button type="button" class="ccg-tab-btn aeris-tab-btn ${activeTab === t.id ? "active" : ""}" data-tab="${t.id}" style="padding:7px 12px; font-size:0.84em;">${t.label}</button>
+          `).join("")}
+        </div>
+        <span style="font-size:0.78em; color:var(--aeris-text-muted);">Hover any label or click <strong>?</strong> for a plain-English guide</span>
       </div>
 
       <div class="aeris-col-scroll" style="flex:1; display:flex; flex-direction:column; gap:10px; padding-right:4px;">
@@ -5475,10 +5527,10 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       </div>
 
       <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; padding-top:8px; border-top:1px solid var(--aeris-border);">
-        <button type="button" id="ccg-reset-defaults-btn" class="aeris-btn-mini" style="padding:8px 12px; color:var(--aeris-danger);">↺ Reset All to Defaults</button>
+        <button type="button" id="ccg-reset-defaults-btn" class="aeris-btn-mini" style="padding:8px 12px; color:var(--aeris-danger);">Reset All to Defaults</button>
         <div style="display:flex; gap:8px;">
           <button type="button" id="ccg-cancel-btn" class="aeris-btn-mini" style="padding:8px 14px;">Cancel</button>
-          <button type="button" id="ccg-save-all-btn" class="aeris-btn-primary" style="padding:8px 20px;">💾 Save Character Creator Rules</button>
+          <button type="button" id="ccg-save-all-btn" class="aeris-btn-primary" style="padding:8px 20px;">Save Character Creator Rules</button>
         </div>
       </div>
     `;
@@ -5519,7 +5571,45 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
       });
     });
 
-    // Generic bound config fields
+    // Unified SettingsHelpKit `?` Guide Popups & Live Slider Readouts
+    SettingsHelpKit.bindSettingsHelpKit(root, CREATOR_SETTING_DOCS, {
+      moduleTitle: "Character Creator Setting Guide",
+      customFormatters: {
+        "ccg-cfg-maxLevelUpHpRerolls": (v) => v <= 0 ? "0 (No Rerolls)" : (v === 1 ? "1 Reroll" : `${Math.round(v)} Rerolls`),
+        "ccg-cfg-extraStartingFeats": (v) => v <= 0 ? "0 (Standard)" : `+${Math.round(v)} Bonus Feat${Math.round(v) === 1 ? "" : "s"}`,
+        "ccg-cfg-startingTraitsCount": (v) => v <= 0 ? "0 (Disabled)" : `${Math.round(v)} Trait${Math.round(v) === 1 ? "" : "s"}`,
+        "ccg-cfg-maxCharacterQuirks": (v) => `${Math.round(v)} Quirk${Math.round(v) === 1 ? "" : "s"}`,
+        "ccg-cfg-maxStatRerolls": (v) => v <= 0 ? "0 (Keep First)" : (v === 1 ? "1 Reroll" : `${Math.round(v)} Rerolls`),
+        "ccg-cfg-pointBuyMin": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
+        "ccg-cfg-pointBuyMax": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
+        "ccg-cfg-rerollMinHighestStat": (v) => `<= ${Math.round(v)} (${Math.round(v) * 10} D200)`
+      }
+    });
+
+    // Sync unified `#ccg-cfg-<key>` fields directly into `this.cfg`
+    root.querySelectorAll('[id^="ccg-cfg-"]').forEach(el => {
+      const key = el.id.slice("ccg-cfg-".length);
+      if (!key) return;
+      if (el.type === "checkbox") {
+        el.addEventListener("change", () => {
+          this.cfg[key] = el.checked;
+          if (["races", "classes"].includes(this.activeTab)) this.render();
+        });
+      } else if (el.type === "range" || el.type === "number") {
+        const handler = () => {
+          const v = parseInt(el.value, 10);
+          if (Number.isFinite(v)) this.cfg[key] = v;
+        };
+        el.addEventListener("input", handler);
+        el.addEventListener("change", handler);
+      } else if (el.tagName === "SELECT") {
+        el.addEventListener("change", () => {
+          this.cfg[key] = el.value;
+        });
+      }
+    });
+
+    // Generic bound config fields (data-cfg-* for free-text / textarea fields)
     root.querySelectorAll("[data-cfg-bool]").forEach(cb => {
       cb.addEventListener("change", () => {
         this.cfg[cb.dataset.cfgBool] = cb.checked;
@@ -5744,7 +5834,7 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
 
       await game.settings.set(MODULE_ID, "characterCreatorConfig", foundry.utils.deepClone(this.cfg));
       CompendiumCache.invalidate();
-      ui.notifications.info("💾 Saved Character Creator Rules, Content Packs & Welcome Presentation!");
+      ui.notifications.info("Saved Character Creator Rules, Content Packs & Welcome Presentation.");
       if (typeof this.onSaveCallback === "function") this.onSaveCallback();
       await this.close();
     });

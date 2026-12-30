@@ -13,6 +13,7 @@ import * as EnchantmentRegistry from "./enchantment-registry.mjs";
 import * as DamageConversion from "./damage-conversion.mjs";
 import * as WondrousVariance from "./wondrous-variance.mjs";
 import { SettingsHelpKit } from "./settings-help-kit.mjs";
+import { D200CoreControlCenterApp, openCoreControlCenter, CORE_SETTING_DOCS } from "./core-control-center.mjs";
 import {
   WEAPON_ENCHANT_QUALITIES,
   MAGIC_GEAR_PRESETS,
@@ -62,6 +63,8 @@ export const D200Core = {
   applyWondrousTextVariance: WondrousVariance.applyWondrousTextVariance,
   computeVariedPropertyDice: WondrousVariance.computeVariedPropertyDice,
   SettingsHelpKit,
+  openCoreControlCenter,
+  CORE_SETTING_DOCS,
   registerHudButton: (cfg) => AerisFloatingHud.registerButton(cfg),
   registerGmSuiteItem: (cfg) => AerisFloatingHud.registerGmItem(cfg),
   ensureHudVisibilitySetting: (key, opts) => AerisFloatingHud.ensureVisibilitySetting(key, opts),
@@ -315,6 +318,28 @@ Hooks.once("init", () => {
   });
 
   DamageConversion.registerDamageConversionSettings();
+
+  try {
+    if (!game.settings.menus.has(`${MODULE_ID}.coreControlCenterMenu`)) {
+      game.settings.registerMenu(MODULE_ID, "coreControlCenterMenu", {
+        name: "D200 Core Control Center (? Guides & Sliders)",
+        label: "Open D200 Core Control Center",
+        hint: "Unified tabbed settings window for 10x Granularity, Combat Modifiers, % DR, Glancing Blows, and HUD visibility with hover/click ? guides.",
+        icon: "fas fa-sliders-h",
+        type: D200CoreControlCenterApp,
+        restricted: true
+      });
+    }
+  } catch (err) {
+    console.warn(`[${MODULE_ID}] Core Control Center menu warning:`, err);
+  }
+
+  AerisFloatingHud.registerGmItem({
+    id: "core-settings",
+    label: "D200 Core Rules & Combat",
+    order: 5,
+    onClick: () => openCoreControlCenter()
+  });
 
   apply10xConfig();
 

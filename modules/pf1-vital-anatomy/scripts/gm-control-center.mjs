@@ -29,6 +29,8 @@ import {
   downloadCustomBodyTemplate,
   openVitalsTriggersDialog
 } from "./vitals-triggers.mjs";
+import { VitalsHelpKit, VITALS_SETTING_DOCS } from "./vitals-help-kit.mjs";
+export { VITALS_SETTING_DOCS };
 
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
@@ -95,6 +97,29 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
     const { cfg, activeTab, selectedRegionId } = data;
     const pal = cfg.customPalette || DEFAULT_ANATOMY_GM_CONFIG.customPalette;
     const lit = cfg.plateLighting || DEFAULT_ANATOMY_GM_CONFIG.plateLighting;
+    const D = VITALS_SETTING_DOCS;
+    const tgl = (key, checked, strong = false, idOverride = null) => VitalsHelpKit.renderSettingToggle({
+      id: idOverride || `va-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      checked: Boolean(checked),
+      strong
+    });
+    const sld = (key, value, opts = {}) => VitalsHelpKit.renderSettingSlider({
+      id: opts.id || `va-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      value,
+      ...opts
+    });
+    const sel = (key, value, options) => VitalsHelpKit.renderSettingSelect({
+      id: `va-cfg-${key}`,
+      docKey: key,
+      doc: D[key],
+      value,
+      options
+    });
+    const hlp = (key) => VitalsHelpKit.renderHelpButton(key, D[key]);
     let bodyHtml = "";
 
     if (activeTab === "rules") {
@@ -102,36 +127,28 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         <div class="va-gm-card">
           <h3>Master Switches, Visual Style &amp; Layout</h3>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.88em;">
-            <label><input type="checkbox" data-bool="enabled" ${cfg.enabled !== false ? "checked" : ""}> Enable Vitals System</label>
-            <label><input type="checkbox" data-bool="enablePaperDoll" ${cfg.enablePaperDoll !== false ? "checked" : ""}> Show Vitals Panel on Character Sheets</label>
-            <label><input type="checkbox" data-bool="hideEquippedFromInventory" ${cfg.hideEquippedFromInventory !== false ? "checked" : ""}> Move Equipped Gear Out of Native Inventory List</label>
-            <label><input type="checkbox" data-bool="enableOnNpcs" ${cfg.enableOnNpcs !== false ? "checked" : ""}> Enable on NPC / Monster Sheets</label>
+            ${tgl("enabled", cfg.enabled !== false, true)}
+            ${tgl("enablePaperDoll", cfg.enablePaperDoll !== false)}
+            ${tgl("hideEquippedFromInventory", cfg.hideEquippedFromInventory !== false)}
+            ${tgl("enableOnNpcs", cfg.enableOnNpcs !== false)}
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Default Sheet Layout Mode</label>
-              <select data-str="defaultLayoutMode" style="width:100%;">
-                <option value="docked" ${(cfg.defaultLayoutMode || "docked") === "docked" ? "selected" : ""}>Docked Left Vitals Sidebar</option>
-                <option value="expanded" ${cfg.defaultLayoutMode === "expanded" ? "selected" : ""}>Expanded Full-Screen Summary</option>
-              </select>
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Default Color Mode (Dark &amp; Light)</label>
-              <select data-str="defaultColorMode" style="width:100%;">
-                <option value="theme" ${(cfg.defaultColorMode || "theme") === "theme" ? "selected" : ""}>Theme Default (Basic/Cyberpunk/Gothic Dark · Anatomical Light)</option>
-                <option value="dark" ${cfg.defaultColorMode === "dark" ? "selected" : ""}>Force Dark Mode Across All Styles</option>
-                <option value="light" ${cfg.defaultColorMode === "light" ? "selected" : ""}>Force Light Mode Across All Styles</option>
-              </select>
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Full-Sheet Theme Scope</label>
-              <select data-str="sheetThemeScope" style="width:100%;">
-                ${Object.entries(SHEET_THEME_SCOPES).map(([k, lbl]) => `<option value="${k}" ${(cfg.sheetThemeScope || "full_sheet") === k ? "selected" : ""}>${escHtml(lbl)}</option>`).join("")}
-              </select>
-            </div>
+            ${sel("defaultLayoutMode", cfg.defaultLayoutMode || "docked", [
+              { value: "docked", label: "Docked Left Vitals Sidebar" },
+              { value: "expanded", label: "Expanded Full-Screen Summary" }
+            ])}
+            ${sel("defaultColorMode", cfg.defaultColorMode || "theme", [
+              { value: "theme", label: "Theme Default" },
+              { value: "dark", label: "Force Dark Mode Across All Styles" },
+              { value: "light", label: "Force Light Mode Across All Styles" }
+            ])}
+            ${sel("sheetThemeScope", cfg.sheetThemeScope || "full_sheet", Object.entries(SHEET_THEME_SCOPES).map(([k, lbl]) => ({ value: k, label: lbl })))}
           </div>
           <div style="margin-top:8px;">
-            <label style="display:block; font-weight:700; margin-bottom:4px; font-size:0.86em;">Default World Visual Style</label>
+            <div class="d200-set-head" style="margin-bottom:4px;">
+              <label class="d200-set-label">Default World Visual Style</label>
+              ${hlp("visualTheme")}
+            </div>
             <div style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px;">
               ${Object.values(BODY_VISUAL_THEMES).map(th => {
                 const thumbSrc = ILLUSTRATED_THEME_PATHS[th.id] || "";
@@ -151,58 +168,59 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         <div class="va-gm-card">
           <h3>Overlapping Health Pools, Negative Floor &amp; Continuous Debuff Ramp</h3>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em;">
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Negative Floor Scale (% of Base Max)</label>
-              <input type="number" data-float-pct="negativeFloorMultiplier" value="${Math.round(Number(cfg.negativeFloorMultiplier ?? 1.0) * 100)}" min="20" max="300" step="5" style="width:100%;">
-              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 100% (-100% of full-health region HP + dying bonuses).</div>
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Gradual Minor Debuff Starts Below (%)</label>
-              <input type="number" data-int="gradualDebuffStartPct" value="${cfg.gradualDebuffStartPct ?? 100}" min="30" max="100" step="5" style="width:100%;">
-              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 100% (starts scaling as soon as limb is directly injured).</div>
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Minor Debuff Reaches Full Strength At (%)</label>
-              <input type="number" data-int="gradualDebuffPeakPct" value="${cfg.gradualDebuffPeakPct ?? 25}" min="5" max="75" step="5" style="width:100%;">
-              <div style="font-size:0.8em; opacity:0.75; margin-top:2px;">Default: 25% of current effective max HP.</div>
-            </div>
+            ${sld("negativeFloorMultiplier", Math.round(Number(cfg.negativeFloorMultiplier ?? 1.0) * 100), {
+              min: 20, max: 300, step: 5,
+              formatDisplay: v => `-${Math.round(v)}%`,
+              subText: "Default: -100% of Base Max HP (+ dying bonuses)."
+            })}
+            ${sld("gradualDebuffStartPct", cfg.gradualDebuffStartPct ?? 100, {
+              min: 30, max: 100, step: 5, unit: "%",
+              subText: "Minor debuff ramp begins below this limb HP %."
+            })}
+            ${sld("gradualDebuffPeakPct", cfg.gradualDebuffPeakPct ?? 25, {
+              min: 5, max: 75, step: 5, unit: "%",
+              subText: "Minor debuff hits 100% strength at this limb HP %."
+            })}
           </div>
         </div>
 
         <div class="va-gm-card">
           <h3>Targeted Strike (Called Shot) Action Economy &amp; Trauma Saves</h3>
           <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:10px; font-size:0.86em;">
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Called Shots Per Round Rule</label>
-              <select data-str="calledShotMode" style="width:100%;">
-                <option value="once_per_round" ${cfg.calledShotMode === "once_per_round" ? "selected" : ""}>Once Per Round (Usable inside Full Attack; +Extra via Feats/Items)</option>
-                <option value="stacking" ${cfg.calledShotMode === "stacking" ? "selected" : ""}>Multiple Allowed — Stacking Extra Penalty per Additional Shot</option>
-                <option value="unlimited" ${cfg.calledShotMode === "unlimited" ? "selected" : ""}>Unlimited Called Shots (Standard Region Penalty Only)</option>
-              </select>
+            ${sel("calledShotMode", cfg.calledShotMode || "once_per_round", [
+              { value: "once_per_round", label: "Once Per Round (Usable in Full Attack; +Extra via Feats/Items)" },
+              { value: "stacking", label: "Multiple Allowed — Stacking Extra Penalty per Additional Shot" },
+              { value: "unlimited", label: "Unlimited Called Shots (Standard Region Penalty Only)" }
+            ])}
+            ${sld("stackingCalledShotPenalty1x", cfg.stackingCalledShotPenalty1x ?? -2, {
+              min: -10, max: 0, step: 1,
+              formatDisplay: v => `${Math.round(v)} (${Math.round(v) * 10} D200)`
+            })}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em; margin-top:8px;">
+            ${sld("traumaSaveBaseDc1x", cfg.traumaSaveBaseDc1x ?? 10, {
+              min: 5, max: 25, step: 1,
+              formatDisplay: v => `${Math.round(v)} (${Math.round(v) * 10} D200)`
+            })}
+            <div class="d200-set-field">
+              <div class="d200-set-head">
+                <label class="d200-set-label" for="va-txt-fail-d200">Failed Save Limb Damage (D200 10x)</label>
+                ${hlp("traumaSaveFailDamageD200")}
+              </div>
+              <input type="text" id="va-txt-fail-d200" data-str="traumaSaveFailDamageD200" value="${escHtml(cfg.traumaSaveFailDamageD200 || "1d20")}" style="width:100%;">
             </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Extra Stacking Penalty (1x Scale · ×10 in D200)</label>
-              <input type="number" data-int="stackingCalledShotPenalty1x" value="${cfg.stackingCalledShotPenalty1x ?? -2}" min="-10" max="0" step="1" style="width:100%;">
+            <div class="d200-set-field">
+              <div class="d200-set-head">
+                <label class="d200-set-label" for="va-txt-fail-1x">Failed Save Limb Damage (Classic 1x)</label>
+                ${hlp("traumaSaveFailDamage1x")}
+              </div>
+              <input type="text" id="va-txt-fail-1x" data-str="traumaSaveFailDamage1x" value="${escHtml(cfg.traumaSaveFailDamage1x || "1d2")}" style="width:100%;">
             </div>
           </div>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em; margin-top:6px;">
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Trauma Save Base DC (1x · ×10 in D200)</label>
-              <input type="number" data-int="traumaSaveBaseDc1x" value="${cfg.traumaSaveBaseDc1x ?? 10}" min="5" max="25" style="width:100%;">
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Failed Save Limb Damage (D200 10x)</label>
-              <input type="text" data-str="traumaSaveFailDamageD200" value="${escHtml(cfg.traumaSaveFailDamageD200 || "1d20")}" style="width:100%;">
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:3px;">Failed Save Limb Damage (Classic 1x)</label>
-              <input type="text" data-str="traumaSaveFailDamage1x" value="${escHtml(cfg.traumaSaveFailDamage1x || "1d2")}" style="width:100%;">
-            </div>
-          </div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:6px; font-size:0.86em;">
-            <label><input type="checkbox" data-bool="autoPassTraumaOnHealOrStabilize" ${cfg.autoPassTraumaOnHealOrStabilize !== false ? "checked" : ""}> Healing or Stabilization Auto-Passes Trauma Save for Round</label>
-            <label><input type="checkbox" data-bool="traumaSaveStabilizesOnPass" ${cfg.traumaSaveStabilizesOnPass === true ? "checked" : ""}> Passing Trauma Save Permanently Stabilizes Limb</label>
-            <label><input type="checkbox" data-bool="autoRollTraumaOnTurnStart" ${cfg.autoRollTraumaOnTurnStart !== false ? "checked" : ""}> Auto-Roll Trauma Saves at Start of Combatant's Turn</label>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
+            ${tgl("autoPassTraumaOnHealOrStabilize", cfg.autoPassTraumaOnHealOrStabilize !== false)}
+            ${tgl("traumaSaveStabilizesOnPass", cfg.traumaSaveStabilizesOnPass === true)}
+            ${tgl("autoRollTraumaOnTurnStart", cfg.autoRollTraumaOnTurnStart !== false)}
           </div>
         </div>
       `;
@@ -211,24 +229,27 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         <div class="va-gm-card">
           <h3>Custom Art Alignment Template &amp; Full-Body Plate</h3>
           <p style="margin:0 0 6px; font-size:0.84em; opacity:0.85;">
-            Download the exact 600×900 (2:3) alignment template showing every clickable body region contour, paint or compose custom artwork inside those contours, and paste the image URL below (or per-actor via the Preset button) — all limb overlays will light up automatically!
+            Download the exact 600x900 (2:3) alignment template showing every clickable body region contour, paint or compose custom artwork inside those contours, and paste the image URL below (or per-actor via the Preset button) — all limb overlays will light up automatically.
           </p>
           <div style="display:flex; gap:8px; margin-bottom:8px;">
             <button type="button" id="va-gm-dl-png" class="va-btn-primary">Download PNG Template (600x900)</button>
             <button type="button" id="va-gm-dl-svg" class="va-btn-secondary">Download SVG Template</button>
           </div>
-          <div style="font-size:0.85em;">
-            <label style="display:block; font-weight:700; margin-bottom:3px;">World Default Custom Full-Body Plate URL (Optional — Leave Blank for Active Style Default)</label>
-            <input type="text" data-str="customFullPlateUrl" value="${escHtml(cfg.customFullPlateUrl || "")}" placeholder="e.g. worlds/my-world/art/custom-vitals-plate.webp" style="width:100%;" />
+          <div class="d200-set-field">
+            <div class="d200-set-head">
+              <label class="d200-set-label" for="va-txt-custom-plate">World Default Custom Full-Body Plate URL (Optional)</label>
+              ${hlp("customFullPlateUrl")}
+            </div>
+            <input type="text" id="va-txt-custom-plate" data-str="customFullPlateUrl" value="${escHtml(cfg.customFullPlateUrl || "")}" placeholder="e.g. worlds/my-world/art/custom-vitals-plate.webp" style="width:100%;" />
           </div>
         </div>
 
         <div class="va-gm-card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <h3 style="margin:0;">Full Color Palette Customization (Works on Any Style)</h3>
             <button type="button" id="va-gm-reset-colors" class="va-btn-secondary" style="font-size:0.8em; padding:3px 8px;">Reset Colors</button>
           </div>
-          <label style="font-size:0.88em; margin-bottom:4px;"><input type="checkbox" id="va-pal-enabled" ${pal.enabled === true ? "checked" : ""}> Enable Custom Color Overrides (OFF = Keep Built-in Style Defaults)</label>
+          <div style="margin-bottom:6px;">${tgl("customPaletteEnabled", pal.enabled === true, false, "va-pal-enabled")}</div>
           <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:8px; font-size:0.82em; opacity:${pal.enabled ? "1" : "0.55"};">
             ${[
               ["bg", "Background"],
@@ -250,11 +271,11 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         </div>
 
         <div class="va-gm-card">
-          <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
             <h3 style="margin:0;">Plate Lighting, Atmosphere &amp; Rim Glow (Works on Any Style)</h3>
             <button type="button" id="va-gm-reset-lighting" class="va-btn-secondary" style="font-size:0.8em; padding:3px 8px;">Reset Lighting</button>
           </div>
-          <label style="font-size:0.88em; margin-bottom:4px;"><input type="checkbox" id="va-lit-enabled" ${lit.enabled === true ? "checked" : ""}> Enable Custom Plate Lighting &amp; Glow (OFF = Keep Built-in Style Defaults)</label>
+          <div style="margin-bottom:6px;">${tgl("plateLightingEnabled", lit.enabled === true, false, "va-lit-enabled")}</div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.84em; opacity:${lit.enabled ? "1" : "0.55"};">
             <div>
               <label style="display:block; font-weight:700;">Brightness (<span id="va-lit-br-val">${lit.brightness ?? 100}%</span>)</label>
@@ -292,45 +313,32 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         <div class="va-gm-card">
           <h3>Localized Armor Trauma Styles (Optional — OFF by Default or Feat-Unlocked)</h3>
           <div style="font-size:0.86em;">
-            <label style="display:block; font-weight:700; margin-bottom:4px;">Active Armor Trauma Mode</label>
-            <select data-str="armorDamageMode" style="width:100%;">
-              <option value="off" ${(cfg.armorDamageMode || "off") === "off" ? "selected" : ""}>OFF (Default — Normal AC only; feats using vitalAnatomyArmorHardnessPct still work)</option>
-              <option value="sectional_hp" ${cfg.armorDamageMode === "sectional_hp" ? "selected" : ""}>Style B — Localized Armor HP Pools &amp; Sectional AC Loss</option>
-              <option value="hardness_dr" ${cfg.armorDamageMode === "hardness_dr" ? "selected" : ""}>Style C — Armor Hardness Limb DR (Armor HP ignored unless sundered)</option>
-            </select>
+            ${sel("armorDamageMode", cfg.armorDamageMode || "off", [
+              { value: "off", label: "OFF (Default — Normal AC only; feats using vitalAnatomyArmorHardnessPct still work)" },
+              { value: "sectional_hp", label: "Style B — Localized Armor HP Pools & Sectional AC Loss" },
+              { value: "hardness_dr", label: "Style C — Armor Hardness Limb DR (Armor HP ignored unless sundered)" }
+            ])}
           </div>
           <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; margin-top:8px; font-size:0.86em;">
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:2px;">Style B — Armor Section Absorption (% of Post-Hardness Hit)</label>
-              <input type="number" data-int="armorSectionAbsorbPct" value="${cfg.armorSectionAbsorbPct ?? 100}" min="10" max="100" step="5" style="width:100%;">
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:2px;">Style C — Armor Hardness Applied as Limb DR (%)</label>
-              <input type="number" data-int="armorHardnessLimbDrPct" value="${cfg.armorHardnessLimbDrPct ?? 100}" min="0" max="200" step="10" style="width:100%;">
-            </div>
+            ${sld("armorSectionAbsorbPct", cfg.armorSectionAbsorbPct ?? 100, { min: 10, max: 100, step: 5, unit: "%" })}
+            ${sld("armorHardnessLimbDrPct", cfg.armorHardnessLimbDrPct ?? 100, { min: 0, max: 200, step: 10, unit: "%" })}
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
-            <label><input type="checkbox" data-bool="armorHardnessReducesGeneralHp" ${cfg.armorHardnessReducesGeneralHp === true ? "checked" : ""}> Style C: Hardness DR Also Reduces General HP</label>
-            <label><input type="checkbox" data-bool="armorModeRequireFeat" ${cfg.armorModeRequireFeat === true ? "checked" : ""}> Gate Style B/C Behind Actor Feats</label>
+            ${tgl("armorHardnessReducesGeneralHp", cfg.armorHardnessReducesGeneralHp === true)}
+            ${tgl("armorModeRequireFeat", cfg.armorModeRequireFeat === true)}
           </div>
         </div>
 
         <div class="va-gm-card">
           <h3>Style A — Chance-Based Collateral Damage to Worn Magic / Slotted Items</h3>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.86em; margin-bottom:8px;">
-            <label><input type="checkbox" data-bool="itemDamageEnabled" ${cfg.itemDamageEnabled === true ? "checked" : ""}> Enable Chance-Based Worn Item Collateral Damage</label>
-            <label><input type="checkbox" data-bool="itemDamageOnlyBelowHalf" ${cfg.itemDamageOnlyBelowHalf === true ? "checked" : ""}> Only Roll Collateral Damage When Region Drops &lt;= 50% HP</label>
-            <label><input type="checkbox" data-bool="itemDamageRequireFeat" ${cfg.itemDamageRequireFeat === true ? "checked" : ""}> Require Attacker Feat ("Gear Breaker" / "Item Sunder")</label>
+            ${tgl("itemDamageEnabled", cfg.itemDamageEnabled === true, true)}
+            ${tgl("itemDamageOnlyBelowHalf", cfg.itemDamageOnlyBelowHalf !== false)}
+            ${tgl("itemDamageRequireFeat", cfg.itemDamageRequireFeat === true)}
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; font-size:0.86em;">
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:2px;">Base Collateral Hit Chance (%)</label>
-              <input type="number" data-int="itemDamageChancePct" value="${cfg.itemDamageChancePct ?? 25}" min="1" max="100" step="5" style="width:100%;">
-            </div>
-            <div>
-              <label style="display:block; font-weight:700; margin-bottom:2px;">Damage Dealt to Item (% of Hit Before Hardness)</label>
-              <input type="number" data-int="itemDamagePctOfHit" value="${cfg.itemDamagePctOfHit ?? 50}" min="10" max="100" step="5" style="width:100%;">
-            </div>
+            ${sld("itemDamageChancePct", cfg.itemDamageChancePct ?? 25, { min: 1, max: 100, step: 1, unit: "%" })}
+            ${sld("itemDamagePctOfHit", cfg.itemDamagePctOfHit ?? 50, { min: 10, max: 100, step: 5, unit: "%" })}
           </div>
         </div>
       `;
@@ -338,7 +346,7 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
       const regDef = getEffectiveRegionDef(selectedRegionId, cfg) || DEFAULT_REGION_DEFS.rightArm;
       const renderTierRow = (tierKey, tierLabel) => `
         <div style="background:#111520; border:1px solid #2a3348; border-radius:5px; padding:8px;">
-          <strong style="display:block; margin-bottom:5px; color:#f2cf84; font-size:0.84em;">${tierLabel} (1x Baseline — Auto-Scales ×10 in D200)</strong>
+          <strong style="display:block; margin-bottom:5px; color:#f2cf84; font-size:0.84em;">${tierLabel} (1x Baseline — Auto-Scales x10 in D200)</strong>
           <div style="display:grid; grid-template-columns: repeat(5, 1fr); gap:6px; font-size:0.8em;">
             ${DEBUFF_STAT_KEYS.map(sk => `
               <div>
@@ -360,16 +368,15 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
             </select>
           </div>
           <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:10px; font-size:0.86em;">
-            <div>
-              <label style="display:block; font-weight:700;">Max HP Percentage (%)</label>
-              <input type="number" id="va-reg-pct" value="${Math.round((regDef.pct || 0.30) * 100)}" min="5" max="100" step="5" style="width:100%;">
-            </div>
-            <div>
-              <label style="display:block; font-weight:700;">Called Shot Penalty (1x · ×10 in D200)</label>
-              <input type="number" id="va-reg-cspen" value="${Number(regDef.calledShotPenalty1x ?? -3)}" min="-15" max="0" step="1" style="width:100%;">
-            </div>
-            <div>
-              <label style="display:block; font-weight:700;">Display Label</label>
+            ${sld("regionMaxHpPct", Math.round((regDef.pct || 0.30) * 100), { id: "va-reg-pct", min: 5, max: 100, step: 5, unit: "%" })}
+            ${sld("regionCalledShotPenalty", Number(regDef.calledShotPenalty1x ?? -3), {
+              id: "va-reg-cspen", min: -15, max: 0, step: 1,
+              formatDisplay: v => `${Math.round(v)} (${Math.round(v) * 10} D200)`
+            })}
+            <div class="d200-set-field">
+              <div class="d200-set-head">
+                <label class="d200-set-label" for="va-reg-label">Display Label</label>
+              </div>
               <input type="text" id="va-reg-label" value="${escHtml(regDef.label)}" style="width:100%;">
             </div>
           </div>
@@ -444,13 +451,14 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
     }
 
     wrapper.innerHTML = `
-      <nav class="va-gm-tabs">
+      <nav class="va-gm-tabs" style="align-items:center;">
         <button type="button" class="va-gm-tab-btn ${activeTab === "rules" ? "active" : ""}" data-tab="rules">Rules &amp; Styles</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "appearance" ? "active" : ""}" data-tab="appearance">Colors &amp; Lighting</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "armor" ? "active" : ""}" data-tab="armor">Armor &amp; Items</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "regions" ? "active" : ""}" data-tab="regions">Regions &amp; Debuffs</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "triggers" ? "active" : ""}" data-tab="triggers">Triggers</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "immunities" ? "active" : ""}" data-tab="immunities">Immunities &amp; Targets</button>
+        <span style="margin-left:auto; font-size:0.76em; opacity:0.75;">Hover or click <strong>?</strong> for guides</span>
       </nav>
       <div class="va-gm-body">${bodyHtml}</div>
       <footer class="va-gm-footer">
@@ -490,6 +498,44 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
       this.activeTab = btn.dataset.tab;
       this.render();
     }));
+
+    // Unified standalone-safe VitalsHelpKit `?` popups & live slider readouts
+    VitalsHelpKit.bindSettingsHelpKit(root, VITALS_SETTING_DOCS, {
+      moduleTitle: "Vitals Setting Guide",
+      customFormatters: {
+        "va-cfg-negativeFloorMultiplier": (v) => `-${Math.round(v)}%`,
+        "va-cfg-stackingCalledShotPenalty1x": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
+        "va-cfg-traumaSaveBaseDc1x": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
+        "va-reg-cspen": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`
+      }
+    });
+
+    // Sync unified `#va-cfg-<key>` inputs into `this.cfg`
+    root.querySelectorAll('[id^="va-cfg-"]').forEach(el => {
+      const key = el.id.slice("va-cfg-".length);
+      if (!key) return;
+      if (el.type === "checkbox") {
+        el.addEventListener("change", () => {
+          this.cfg[key] = el.checked;
+        });
+      } else if (el.type === "range" || el.type === "number") {
+        const handler = () => {
+          const v = Number(el.value);
+          if (!Number.isFinite(v)) return;
+          if (key === "negativeFloorMultiplier") {
+            this.cfg[key] = Math.max(0.1, v / 100);
+          } else {
+            this.cfg[key] = Math.round(v);
+          }
+        };
+        el.addEventListener("input", handler);
+        el.addEventListener("change", handler);
+      } else if (el.tagName === "SELECT") {
+        el.addEventListener("change", () => {
+          this.cfg[key] = el.value;
+        });
+      }
+    });
 
     root.querySelectorAll("[data-bool]").forEach(cb => cb.addEventListener("change", () => {
       this.cfg[cb.dataset.bool] = cb.checked;
@@ -568,15 +614,20 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
       this.selectedRegionId = e.target.value;
       this.render();
     });
-    root.querySelector("#va-reg-pct")?.addEventListener("change", (e) => {
+    const syncRegPct = (e) => {
       const ov = this._ensureRegionOverride(this.selectedRegionId);
       const v = Math.max(5, Math.min(100, Number(e.target.value) || 30));
       ov.pct = v / 100;
-    });
-    root.querySelector("#va-reg-cspen")?.addEventListener("change", (e) => {
+    };
+    root.querySelector("#va-reg-pct")?.addEventListener("input", syncRegPct);
+    root.querySelector("#va-reg-pct")?.addEventListener("change", syncRegPct);
+
+    const syncRegPen = (e) => {
       const ov = this._ensureRegionOverride(this.selectedRegionId);
       ov.calledShotPenalty1x = parseInt(e.target.value, 10) || 0;
-    });
+    };
+    root.querySelector("#va-reg-cspen")?.addEventListener("input", syncRegPen);
+    root.querySelector("#va-reg-cspen")?.addEventListener("change", syncRegPen);
     root.querySelector("#va-reg-label")?.addEventListener("input", (e) => {
       const ov = this._ensureRegionOverride(this.selectedRegionId);
       ov.label = e.target.value;
