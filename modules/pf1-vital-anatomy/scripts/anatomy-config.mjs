@@ -237,6 +237,7 @@ export const CRITICAL_SUB_TARGETS = {
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "Half speed, -2 Acrobatics",
     summaryD200: "Half speed, -20 Acrobatics",
+    speedPct: -50,
     changes1x: [
       { target: "skill.acr", val: -2 }
     ]
@@ -255,11 +256,56 @@ export const CRITICAL_SUB_TARGETS = {
   }
 };
 
+/**
+ * Returns the effective map of Critical Affliction sub-targets, merging built-ins with GM overrides/custom entries.
+ */
+export function getEffectiveCriticalSubTargets(gmCfg = null, { includeDisabled = false } = {}) {
+  const cfg = gmCfg || getAnatomyGmConfig();
+  const disabledSet = new Set(Array.isArray(cfg.disabledSubTargets) ? cfg.disabledSubTargets : []);
+  const customMap = (cfg.customSubTargets && typeof cfg.customSubTargets === "object") ? cfg.customSubTargets : {};
+  const merged = {};
+
+  for (const [id, baseDef] of Object.entries(CRITICAL_SUB_TARGETS)) {
+    const ov = customMap[id];
+    const entry = ov ? { ...baseDef, ...ov, id, isBuiltin: true, disabled: disabledSet.has(id) } : { ...baseDef, isBuiltin: true, disabled: disabledSet.has(id) };
+    if (includeDisabled || !entry.disabled) merged[id] = entry;
+  }
+
+  for (const [id, cDef] of Object.entries(customMap)) {
+    if (CRITICAL_SUB_TARGETS[id] || !cDef || typeof cDef !== "object") continue;
+    const entry = {
+      id,
+      parentGroup: cDef.parentGroup || "head",
+      label: cDef.label || id,
+      afflictionName: cDef.afflictionName || cDef.label || id,
+      durationText: cDef.durationText || `${cDef.durationFormula || cfg.critAfflictionDurationFormula || "1d4"} rounds (Fort save: 1 round)`,
+      durationFormula: cDef.durationFormula || "",
+      summary1x: cDef.summary1x || cDef.summaryD200 || "Custom Critical Affliction",
+      summaryD200: cDef.summaryD200 || cDef.summary1x || "Custom Critical Affliction",
+      speedPct: Number(cDef.speedPct || 0),
+      changes1x: Array.isArray(cDef.changes1x) ? cDef.changes1x : [],
+      isBuiltin: false,
+      disabled: disabledSet.has(id)
+    };
+    if (includeDisabled || !entry.disabled) merged[id] = entry;
+  }
+
+  return merged;
+}
+
+export function getCriticalSubTargetById(subTargetId, gmCfg = null) {
+  if (!subTargetId) return null;
+  const all = getEffectiveCriticalSubTargets(gmCfg, { includeDisabled: false });
+  return all[subTargetId] || null;
+}
+
 export function getCriticalSubTargetsForRegion(regionId, gmCfg = null) {
-  const def = getEffectiveRegionDef(regionId, gmCfg || getAnatomyGmConfig());
+  const cfg = gmCfg || getAnatomyGmConfig();
+  const def = getEffectiveRegionDef(regionId, cfg);
   const grp = def?.group || "";
   if (!grp) return [];
-  return Object.values(CRITICAL_SUB_TARGETS).filter(st => st.parentGroup === grp);
+  const all = getEffectiveCriticalSubTargets(cfg, { includeDisabled: false });
+  return Object.values(all).filter(st => st.parentGroup === grp);
 }
 
 /**
@@ -598,6 +644,8 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   critWoundShockThreshold: 3,        // Total Critical Wounds -> Critical Shock (Fatigued & -10 Vitals saves)
   critWoundOverloadThreshold: 5,     // Total Critical Wounds -> Critical Overload (Exhausted & -20 Vitals saves)
   critWoundClearMode: "full_limb_heal", // "full_limb_heal" | "targeted_heal_or_rest" | "rest_only"
+  disabledSubTargets: [],            // Built-in or custom Critical Affliction sub-target IDs disabled by GM
+  customSubTargets: {},              // Custom or overridden Critical Affliction definitions keyed by id
   // Trauma saving throw rules (modeled after PF1e dying/stabilization check!)
   traumaSaveBaseDc1x: 10,           // 100 in D200 -> DC = baseDc + abs(limbHp)
   traumaSaveFailDamageD200: "1d20", // GM-tunable trauma damage on failed save (D200 mode)

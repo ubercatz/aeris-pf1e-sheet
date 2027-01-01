@@ -481,6 +481,15 @@ export const VITALS_SETTING_DOCS = {
     defaultLabel: "Full Limb Heal",
     category: "Critical Aim & Wounds"
   },
+  customAfflictionsManager: {
+    label: "Custom & Toggleable Critical Afflictions",
+    shortHint: "Enable or disable built-in Critical Aim afflictions, edit their penalties/text, or add your own custom afflictions per body region group.",
+    description: "Every active affliction shown here appears as a 1-click Critical Aim (-1x) button when an attacker confirms a Declared Called Shot Critical Hit on a matching body region. Disabled afflictions are hidden from chat cards; custom afflictions support custom names, duration formulas, descriptions, and PF1e stat penalties (1x base, auto-scaling x10 in D200).",
+    example: "Disable 'Wing Pinion' in a grounded campaign, or add 'Jaw — Shattered Jaw' under Head with -20 concentration/verbal fail.",
+    impact: "Changes take effect on Called Shot chat cards immediately after clicking Save Rules.",
+    defaultLabel: "8 Built-in Afflictions",
+    category: "Afflictions"
+  },
 
   // Tab 2: Colors & Lighting
   customFullPlateUrl: {

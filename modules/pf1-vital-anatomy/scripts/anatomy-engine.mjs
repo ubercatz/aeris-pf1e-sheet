@@ -15,7 +15,7 @@ import {
   VITAL_ANATOMY_CHANGE_TARGETS,
   ANATOMY_PRESETS,
   REGION_TO_EQUIP_SLOTS,
-  CRITICAL_SUB_TARGETS,
+  getCriticalSubTargetById,
   getAnatomyGmConfig,
   getEffectiveRegionDef
 } from "./anatomy-config.mjs";
@@ -1028,7 +1028,7 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
   // ── Optional Critical Aim (-1x Crit Multiplier on Declared Called Shot Crit) ──
   let addCritWound = 0;
   if (criticalAim?.subTargetId && gmCfg.enableCriticalAim !== false) {
-    const subDef = CRITICAL_SUB_TARGETS[criticalAim.subTargetId];
+    const subDef = getCriticalSubTargetById(criticalAim.subTargetId, gmCfg);
     if (subDef && subDef.parentGroup === targetRegion.group) {
       // Respect Smooth Fortification from D200 Core if active (100% blocks; partial grants Fort save bonus via fortificationSaveRatioPct)
       const fortCalc = computeFortificationSaveBonus(actor, beforeState.isD200, gmCfg);
@@ -1048,7 +1048,7 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
         const multFrom = Math.max(2, Math.round(Number(criticalAim.critMult || 2)));
         const multTo = Math.max(1, multFrom - 1);
         const effSummary = beforeState.isD200 ? subDef.summaryD200 : subDef.summary1x;
-        const durFormula = String(gmCfg.critAfflictionDurationFormula || "1d4").trim() || "1d4";
+        const durFormula = String(subDef.durationFormula || gmCfg.critAfflictionDurationFormula || "1d4").trim() || "1d4";
         criticalAimResult = {
           blockedByFortification: false,
           subTarget: subDef,
@@ -1592,9 +1592,10 @@ async function _applyTimedAfflictionBuff(actor, subDef, durationRounds, isD200) 
       priority: null
     });
   }
-  if (subDef.id === "tendon") {
+  const spdPct = Number(subDef.speedPct || 0);
+  if (spdPct < 0) {
     const baseLand = Number(actor.system?.attributes?.speed?.land?.base ?? 30);
-    const red = -Math.max(5, Math.floor((baseLand * 0.5) / 5) * 5);
+    const red = -Math.max(5, Math.floor((baseLand * Math.abs(spdPct) / 100) / 5) * 5);
     changes.push({
       _id: globalThis.foundry?.utils?.randomID ? foundry.utils.randomID(8) : Math.random().toString(36).slice(2, 10),
       formula: String(red),
@@ -1652,10 +1653,10 @@ async function _applyTimedAfflictionBuff(actor, subDef, durationRounds, isD200) 
  */
 export async function rollCriticalAfflictionSave(actor, regionId, subTargetId, { dc = null, postChat = true, rollFn = null } = {}) {
   if (!actor) return null;
-  const subDef = CRITICAL_SUB_TARGETS[subTargetId];
+  const gmCfg = getAnatomyGmConfig();
+  const subDef = getCriticalSubTargetById(subTargetId, gmCfg);
   if (!subDef) return null;
 
-  const gmCfg = getAnatomyGmConfig();
   const state = computeActorAnatomyState(actor, gmCfg);
   const reg = state.regionMap[regionId] || null;
   const fortTotal = Number(actor.system?.attributes?.savingThrows?.fort?.total ?? 0);
@@ -1680,7 +1681,7 @@ export async function rollCriticalAfflictionSave(actor, regionId, subTargetId, {
   const total = dieTotal + totalBonus;
   const passed = total >= targetDc;
 
-  const durFormula = String(gmCfg.critAfflictionDurationFormula || "1d4").trim() || "1d4";
+  const durFormula = String(subDef.durationFormula || gmCfg.critAfflictionDurationFormula || "1d4").trim() || "1d4";
   let durationRounds = 1;
   if (!passed) {
     if (typeof rollFn === "function") {

@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.4.0` · `D200 GM Tools 1.2.0` · `Vitals 1.8.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.4.0` · `D200 GM Tools 1.2.0` · `Vitals 1.9.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -233,7 +233,7 @@ No catch-all "Blacksmith" skill overrides specialists:
 | **Extra Arm/Leg/Head** | `30/35/25%` | `-3/-3/-5` | Follows matching limb table | Follows matching limb table | Follows matching limb table |
 
 - **Called Shot Action Economy:** Default `Once Per Round` (usable inside a Full Attack; extra shots via feats/items), or GM-selectable `Stacking` (`-2` / `-20` cumulative per extra shot) or `Unlimited`.
-- **Critical Aim (`-1x`) & Critical Wounds:** Strictly gated to **Declared Called Shot Critical Hits** (untargeted crits deal normal multiplied General HP damage only). Trading `-1x` Crit Multiplier lets the attacker strike a precision sub-target on that limb (**Eye, Ear, Neck, Hand, Abdomen, Heart, Tendon, Pinion**), applying its temporary **Critical Affliction** (`1d4` rds; Fort save -> `1` rd) and stamping **`+1 Critical Wound`** (default `+5%` incoming damage taken on that region, `-10` D200 / `-1` 1x Vitals saves, max `3`/region). Cumulative body-wide totals trigger **Critical Shock** (`3` wounds) and **Critical Overload** (`5` wounds).
+- **Critical Aim (`-1x`) & Critical Wounds:** Strictly gated to **Declared Called Shot Critical Hits** (untargeted crits deal normal multiplied General HP damage only). Trading `-1x` Crit Multiplier lets the attacker strike a precision sub-target on that limb (**Eye, Ear, Neck, Hand, Abdomen, Heart, Tendon, Pinion**, plus any GM-added custom afflictions; GMs can enable, disable, edit, add, or remove afflictions from **Vitals GM Control Center -> Afflictions**), applying its temporary **Critical Affliction** (`1d4` rds; 1-click Fort save -> `1` rd + optional auto timed Buff) and stamping **`+1 Critical Wound`** (default `+5%` incoming damage taken on that region, `-10` D200 / `-1` 1x Vitals saves, max `3`/region). Cumulative body-wide totals trigger **Critical Shock** (`3` wounds) and **Critical Overload** (`5` wounds).
 - **Trauma Saves:** Triggered below `0 HP`. `DC = Base 10 (100 D200) + |Negative Limb HP|`. Roll uses CON + death-save bonuses + `vitalAnatomyTraumaSave` + any active Critical Wound save penalties. Fail deals `1d20` (D200) / `1d2` (1x) limb damage toward Negative Floor (`-100%` of Base Max HP). Healing or stabilization auto-passes for the round.
 - **Equipment Trauma (All Optional, OFF by Default):**
   - **Style A:** Chance-based (`25%`) collateral damage (`50%` of hit before hardness) to worn slotted items in that region (optionally gated to `<= 50%` region HP or attacker feat).

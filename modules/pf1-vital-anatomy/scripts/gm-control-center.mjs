@@ -15,6 +15,8 @@ import {
   DEFAULT_ANATOMY_GM_CONFIG,
   DEFAULT_REGION_DEFS,
   BODY_VISUAL_THEMES,
+  CRITICAL_SUB_TARGETS,
+  getEffectiveCriticalSubTargets,
   normalizeThemeId,
   IMMUNE_CREATURE_TYPE_OPTIONS,
   VITAL_ANATOMY_CHANGE_TARGETS,
@@ -55,12 +57,37 @@ const DEBUFF_STAT_KEYS = [
   { key: "speedPct", label: "Spd%" }
 ];
 
+const AFFLICTION_CHANGE_FIELDS = [
+  { target: "attack", label: "Atk" },
+  { target: "damage", label: "Dmg" },
+  { target: "ac", label: "AC" },
+  { target: "cmd", label: "CMD" },
+  { target: "init", label: "Init" },
+  { target: "str", label: "STR" },
+  { target: "dex", label: "DEX" },
+  { target: "allSavingThrows", label: "Saves" },
+  { target: "skills", label: "Skills" },
+  { target: "skill.per", label: "Per" },
+  { target: "skill.acr", label: "Acr" },
+  { target: "skill.fly", label: "Fly" }
+];
+
+const AFFLICTION_GROUP_LABELS = {
+  head: "Head",
+  torso: "Torso",
+  arm: "Arms",
+  leg: "Legs",
+  wing: "Wings"
+};
+
 export class VitalAnatomyGmControlApp extends ApplicationV2 {
   constructor(options = {}) {
     super(options);
     this.cfg = foundry.utils.deepClone(getAnatomyGmConfig());
-    this.activeTab = options.tab || "rules"; // "rules" | "appearance" | "armor" | "regions" | "triggers" | "immunities"
+    this.activeTab = options.tab || "rules"; // "rules" | "appearance" | "armor" | "regions" | "afflictions" | "triggers" | "immunities"
     this.selectedRegionId = "rightArm";
+    this.afflictionGroupFilter = "all";
+    this.editingAfflictionId = null;
   }
 
   static DEFAULT_OPTIONS = {
@@ -430,6 +457,110 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
           ${renderTierRow("debilitated", "Debilitated / Lost Limb Penalty (Triggered at Negative Floor)")}
         </div>
       `;
+    } else if (activeTab === "afflictions") {
+      const allAffs = Object.values(getEffectiveCriticalSubTargets(cfg, { includeDisabled: true }));
+      const groupFilter = this.afflictionGroupFilter || "all";
+      const visibleAffs = groupFilter === "all" ? allAffs : allAffs.filter(a => a.parentGroup === groupFilter);
+      const editDef = this.editingAfflictionId ? (getEffectiveCriticalSubTargets(cfg, { includeDisabled: true })[this.editingAfflictionId] || null) : null;
+      const editChangesMap = Object.fromEntries((editDef?.changes1x || []).map(c => [c.target, Number(c.val || 0)]));
+
+      bodyHtml = `
+        <div class="va-gm-card">
+          <div class="d200-set-head" style="margin-bottom:6px;">
+            <h3 style="margin:0;">Critical Aim Afflictions (${allAffs.filter(a => !a.disabled).length} Active / ${allAffs.length} Total)</h3>
+            <span class="d200-set-head-right">
+              <button type="button" id="va-aff-reset-btn" class="va-btn-secondary" style="font-size:0.78em; padding:3px 8px;">Reset Built-ins</button>
+              ${hlp("customAfflictionsManager")}
+            </span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+            ${["all", "head", "torso", "arm", "leg", "wing"].map(g => `
+              <button type="button" class="va-aff-filter-btn ${groupFilter === g ? "va-btn-primary" : "va-btn-secondary"}" data-group="${g}" style="font-size:0.78em; padding:3px 9px;">
+                ${g === "all" ? "All Regions" : AFFLICTION_GROUP_LABELS[g]}
+              </button>
+            `).join("")}
+          </div>
+          <div style="display:flex; flex-direction:column; gap:5px; max-height:240px; overflow-y:auto; padding-right:2px;">
+            ${visibleAffs.map(a => `
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; background:#111520; border:1px solid ${a.disabled ? "#3a252a" : "#2b344a"}; border-radius:5px; opacity:${a.disabled ? "0.55" : "1"}; font-size:0.83em;">
+                <label style="display:flex; align-items:center; gap:7px; flex:1; min-width:0; cursor:pointer; margin:0;">
+                  <input type="checkbox" class="va-aff-enable-cb" data-aff-id="${escHtml(a.id)}" ${a.disabled ? "" : "checked"} />
+                  <span style="min-width:0;">
+                    <strong style="color:#f2cf84;">${escHtml(a.label)}</strong>
+                    <span> — ${escHtml(a.afflictionName)}</span>
+                    <span style="opacity:0.72; font-size:0.88em;"> (${escHtml(AFFLICTION_GROUP_LABELS[a.parentGroup] || a.parentGroup)}${a.isBuiltin ? "" : " · Custom"})</span>
+                    <div style="font-size:0.85em; opacity:0.82;">${escHtml(a.summaryD200)} · Dur: ${escHtml(a.durationFormula || cfg.critAfflictionDurationFormula || "1d4")} rds</div>
+                  </span>
+                </label>
+                <div style="display:flex; gap:4px; flex-shrink:0;">
+                  <button type="button" class="va-btn-secondary va-aff-edit-btn" data-aff-id="${escHtml(a.id)}" style="font-size:0.78em; padding:3px 8px;">Edit</button>
+                  ${!a.isBuiltin
+                    ? `<button type="button" class="va-btn-secondary va-aff-del-btn" data-aff-id="${escHtml(a.id)}" style="font-size:0.78em; padding:3px 8px; color:#ff9d9d;">Remove</button>`
+                    : (cfg.customSubTargets?.[a.id]
+                      ? `<button type="button" class="va-btn-secondary va-aff-del-btn" data-aff-id="${escHtml(a.id)}" style="font-size:0.78em; padding:3px 8px; color:#f5c542;">Revert</button>`
+                      : "")
+                  }
+                </div>
+              </div>
+            `).join("") || `<div style="opacity:0.75; font-size:0.84em; padding:8px;">No afflictions in this region group yet.</div>`}
+          </div>
+        </div>
+
+        <div class="va-gm-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <h3 style="margin:0;">${editDef ? `Edit Affliction: ${escHtml(editDef.label)} (${escHtml(editDef.afflictionName)})` : "Add New Critical Affliction"}</h3>
+            ${editDef ? `<button type="button" id="va-aff-cancel-edit-btn" class="va-btn-secondary" style="font-size:0.78em; padding:3px 8px;">New Blank</button>` : ""}
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 0.8fr; gap:8px; font-size:0.84em; margin-bottom:8px;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Target Spot Label</label>
+              <input type="text" id="va-aff-label" value="${escHtml(editDef?.label || "")}" placeholder="e.g. Jaw, Shoulder, Ribs" style="width:100%;" />
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Affliction Name</label>
+              <input type="text" id="va-aff-name" value="${escHtml(editDef?.afflictionName || "")}" placeholder="e.g. Shattered Jaw" style="width:100%;" />
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Parent Region Group</label>
+              <select id="va-aff-group" style="width:100%;">
+                ${Object.entries(AFFLICTION_GROUP_LABELS).map(([k, lbl]) => `<option value="${k}" ${(editDef?.parentGroup || "head") === k ? "selected" : ""}>${lbl}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Duration (Opt.)</label>
+              <input type="text" id="va-aff-dur" value="${escHtml(editDef?.durationFormula || "")}" placeholder="${escHtml(cfg.critAfflictionDurationFormula || "1d4")}" style="width:100%;" />
+            </div>
+          </div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.84em; margin-bottom:8px;">
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Effect Summary (D200 10x)</label>
+              <input type="text" id="va-aff-sum-d200" value="${escHtml(editDef?.summaryD200 || "")}" placeholder="e.g. -20 Concentration, 30% verbal fail" style="width:100%;" />
+            </div>
+            <div>
+              <label style="display:block; font-weight:700; margin-bottom:2px;">Effect Summary (Classic 1x)</label>
+              <input type="text" id="va-aff-sum-1x" value="${escHtml(editDef?.summary1x || "")}" placeholder="e.g. -2 Concentration, 30% verbal fail" style="width:100%;" />
+            </div>
+          </div>
+          <div style="background:#111520; border:1px solid #2a3348; border-radius:5px; padding:8px; margin-bottom:8px;">
+            <strong style="display:block; margin-bottom:5px; color:#f2cf84; font-size:0.82em;">Optional Auto-Buff Stat Penalties (1x Baseline — Auto-Scales x10 in D200)</strong>
+            <div style="display:grid; grid-template-columns: repeat(7, 1fr); gap:6px; font-size:0.78em;">
+              ${AFFLICTION_CHANGE_FIELDS.map(f => `
+                <div>
+                  <label style="display:block; opacity:0.82;">${f.label}</label>
+                  <input type="number" class="va-aff-change-inp" data-target="${f.target}" value="${editChangesMap[f.target] || 0}" style="width:100%;" />
+                </div>
+              `).join("")}
+              <div>
+                <label style="display:block; opacity:0.82;">Spd%</label>
+                <input type="number" id="va-aff-speed-pct" value="${Number(editDef?.speedPct || 0)}" min="-90" max="0" step="5" style="width:100%;" />
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; justify-content:flex-end;">
+            <button type="button" id="va-aff-save-entry-btn" class="va-btn-primary">${editDef ? "Update Affliction" : "+ Add Critical Affliction"}</button>
+          </div>
+        </div>
+      `;
     } else if (activeTab === "triggers") {
       const globalList = Array.isArray(cfg.globalTriggers) ? cfg.globalTriggers : [];
       bodyHtml = `
@@ -497,6 +628,7 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         <button type="button" class="va-gm-tab-btn ${activeTab === "appearance" ? "active" : ""}" data-tab="appearance">Colors &amp; Lighting</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "armor" ? "active" : ""}" data-tab="armor">Armor &amp; Items</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "regions" ? "active" : ""}" data-tab="regions">Regions &amp; Debuffs</button>
+        <button type="button" class="va-gm-tab-btn ${activeTab === "afflictions" ? "active" : ""}" data-tab="afflictions">Afflictions</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "triggers" ? "active" : ""}" data-tab="triggers">Triggers</button>
         <button type="button" class="va-gm-tab-btn ${activeTab === "immunities" ? "active" : ""}" data-tab="immunities">Immunities &amp; Targets</button>
         <span style="margin-left:auto; font-size:0.76em; opacity:0.75;">Hover or click <strong>?</strong> for guides</span>
@@ -644,6 +776,90 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
     // Triggers Manager Launcher
     root.querySelector("#va-gm-open-triggers")?.addEventListener("click", () => {
       openVitalsTriggersDialog(null);
+    });
+
+    // Critical Afflictions Manager Controls
+    root.querySelectorAll(".va-aff-filter-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.afflictionGroupFilter = btn.dataset.group || "all";
+      this.render();
+    }));
+    root.querySelectorAll(".va-aff-enable-cb").forEach(cb => cb.addEventListener("change", () => {
+      const id = cb.dataset.affId;
+      const set = new Set(Array.isArray(this.cfg.disabledSubTargets) ? this.cfg.disabledSubTargets : []);
+      if (cb.checked) set.delete(id);
+      else set.add(id);
+      this.cfg.disabledSubTargets = Array.from(set);
+      this.render();
+    }));
+    root.querySelectorAll(".va-aff-edit-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.editingAfflictionId = btn.dataset.affId;
+      this.render();
+    }));
+    root.querySelector("#va-aff-cancel-edit-btn")?.addEventListener("click", () => {
+      this.editingAfflictionId = null;
+      this.render();
+    });
+    root.querySelectorAll(".va-aff-del-btn").forEach(btn => btn.addEventListener("click", () => {
+      const id = btn.dataset.affId;
+      this.cfg.customSubTargets = this.cfg.customSubTargets || {};
+      delete this.cfg.customSubTargets[id];
+      if (!CRITICAL_SUB_TARGETS[id]) {
+        this.cfg.disabledSubTargets = (this.cfg.disabledSubTargets || []).filter(x => x !== id);
+      }
+      if (this.editingAfflictionId === id) this.editingAfflictionId = null;
+      this.render();
+    }));
+    root.querySelector("#va-aff-reset-btn")?.addEventListener("click", () => {
+      this.cfg.disabledSubTargets = [];
+      this.cfg.customSubTargets = this.cfg.customSubTargets || {};
+      for (const builtId of Object.keys(CRITICAL_SUB_TARGETS)) {
+        delete this.cfg.customSubTargets[builtId];
+      }
+      this.editingAfflictionId = null;
+      this.render();
+    });
+    root.querySelector("#va-aff-save-entry-btn")?.addEventListener("click", () => {
+      const label = String(root.querySelector("#va-aff-label")?.value || "").trim();
+      const afflictionName = String(root.querySelector("#va-aff-name")?.value || "").trim();
+      if (!label || !afflictionName) {
+        return ui.notifications?.warn?.("Enter both a Target Spot Label and an Affliction Name.");
+      }
+      const parentGroup = root.querySelector("#va-aff-group")?.value || "head";
+      const durationFormula = String(root.querySelector("#va-aff-dur")?.value || "").trim();
+      const summaryD200 = String(root.querySelector("#va-aff-sum-d200")?.value || "").trim();
+      const summary1x = String(root.querySelector("#va-aff-sum-1x")?.value || "").trim();
+      const speedPct = Math.min(0, Math.max(-90, parseInt(root.querySelector("#va-aff-speed-pct")?.value, 10) || 0));
+      const changes1x = [];
+      root.querySelectorAll(".va-aff-change-inp").forEach(inp => {
+        const v = parseInt(inp.value, 10) || 0;
+        if (v !== 0) changes1x.push({ target: inp.dataset.target, val: v });
+      });
+
+      const autoSum1x = summary1x || summaryD200 || (changes1x.length
+        ? changes1x.map(c => `${c.val > 0 ? "+" : ""}${c.val} ${c.target}`).join(", ")
+        : afflictionName);
+      const autoSumD200 = summaryD200 || summary1x || (changes1x.length
+        ? changes1x.map(c => `${c.val > 0 ? "+" : ""}${c.val * 10} ${c.target}`).join(", ")
+        : afflictionName);
+
+      this.cfg.customSubTargets = this.cfg.customSubTargets || {};
+      const slug = this.editingAfflictionId
+        || `${parentGroup}_${label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "custom"}_${Date.now().toString(36).slice(-4)}`;
+
+      this.cfg.customSubTargets[slug] = {
+        id: slug,
+        parentGroup,
+        label,
+        afflictionName,
+        durationFormula,
+        durationText: `${durationFormula || this.cfg.critAfflictionDurationFormula || "1d4"} rounds (Fort save: 1 round)`,
+        summary1x: autoSum1x,
+        summaryD200: autoSumD200,
+        speedPct,
+        changes1x
+      };
+      this.editingAfflictionId = null;
+      this.render();
     });
 
     // Region Overrides
