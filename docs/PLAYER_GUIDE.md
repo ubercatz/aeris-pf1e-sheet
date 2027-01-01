@@ -1,0 +1,198 @@
+# PF1e D200 — Player's Handbook & Keyword Guide
+
+Welcome to **Pathfinder 1e D200**! If you already know how to play Pathfinder 1e, you already know 90% of this system. This guide explains everything that works differently at our table — using **strict, locked keywords** (similar to Pathfinder 1e traits or Path of Exile 2 mechanics) so you always know exactly how abilities, gear, crafting, and injuries interact.
+
+---
+
+## 1. The D200 Scale in 60 Seconds
+
+Everything from Pathfinder 1e is multiplied by **10** so small, meaningful differences actually matter:
+
+- **Skill checks, attacks, and saves** roll **`1d200`** instead of `1d20`.
+- **Damage & Hit Dice** roll true granular dice (`1d8` becomes **`1d80`**, `1d10` becomes **`1d100`**, `2d6` becomes **`2d60`**).
+- **Classic bonuses scale by 10:** A `+1` sword is **`+10`**, a `DC 15` save is **`DC 150`**, and `STR 14` is **`STR 140`**.
+- **Granularity (No Rounding!):** Crafted items, character quirks, partial injuries, and special loot can grant *any* integer number — like **`+13` attack**, **`DR 17`**, or **`STR 154`**. Nothing gets rounded back to multiples of 10.
+- **Natural Threats (Crits):**
+  - Classic `20` -> **`191–200`**
+  - Classic `19–20` -> **`181–200`**
+  - Classic `18–20` -> **`171–200`**
+- **Natural Fumble:** Rolling **`1–10`** on `1d200` is a natural fumble (always misses, never triggers a Glancing Blow).
+- **Glancing Blow (Optional GM Rule):** Missing a target's AC by a narrow margin (default: within **`15`** below AC on `1d200`, and not a fumble) scores a **Glancing Blow** — dealing reduced base damage (default **`50%`**) with no critical bonus or extra rider effects.
+
+---
+
+## 2. Master Keyword Glossary
+
+Whenever you see these bolded terms on an item, buff, sheet section, or chat card, they **always** mean the exact rule below:
+
+### Combat & Damage Keywords
+- **Increased Damage (`%`)**
+  Adds a percentage bonus to your outgoing damage of a matching type **before** any Conversion happens. Multiple matching sources **add together** (`+15%` Fire + `+10%` Fire = `+25%` Fire).
+- **Converted to (`%`)**
+  Changes a percentage of your outgoing damage from one type into another (for example, *Convert 25% of Physical to Fire*).
+  - **Lossless:** Total damage never drops from conversion.
+  - **Single-Pass Only:** Converted damage **never** converts a second time (Physical -> Fire will *not* then convert Fire -> Cold).
+  - **Over 100% Rule:** If your conversions on one type add up to more than `100%` (e.g., `60%` Fire + `60%` Cold = `120%`), they scale down proportionally to `50%` Fire + `50%` Cold.
+- **Gain `%` as Extra**
+  Adds *bonus* damage of a new type without taking away from the original hit (for example, *Gain 10% of Physical damage as Extra Cold*).
+  - By default (**Pre-Conversion**), this calculates off your original Physical damage *before* conversion reduces it. *(Check with your GM if the table uses Post-Conversion instead.)*
+- **Damage Taken as (`%`)**
+  A defensive conversion on the defender (for example, *25% of Fire damage taken is converted to Cold*). Always happens **before** your Flat DR, Energy Resistance, or `% DR` are checked. Single-pass only.
+- **Flat DR / Energy Resistance**
+  Standard Pathfinder flat damage reduction (like `DR 50/adamantine` or `Fire Resistance 100`). Always applies **before** `% DR`.
+- **Percentage DR (`% DR`)**
+  Reduces remaining incoming damage by a percentage **after** Flat DR and Energy Resistance are subtracted.
+  - Can protect against `All`, `Physical`, `Elemental`, or a specific type (like `Fire`), and may list a **Bypass** (like `10% Physical DR / Magic` — bypassed by magic attacks).
+  - Stacks up to the table cap (default **`50%`** per damage type).
+  - Always leaves at least **`1` damage** unless `% DR` reaches `100%`.
+- **Penetration (`Flat` or `%`)**
+  Ignores a flat amount or percentage of the target's Flat DR/Energy Resistance **and** `% DR` for matching damage types.
+- **Smooth Fortification (`%`)**
+  Reduces **only the bonus critical hit damage** by a flat percentage instead of Pathfinder's all-or-nothing coin flip. Base weapon damage always lands normally.
+- **Life Leech (`%`) / Temp HP on Hit (`%`)**
+  Restores HP or grants Temporary HP equal to a percentage of matching typed damage you deal (click the button on your attack's damage card).
+- **Nonlethal**
+  Lives **alongside** any damage type (you can deal *Slashing [Nonlethal]* or *Fire [Nonlethal]*). Nonlethal conversion can add or strip the Nonlethal flag without erasing the base damage type.
+
+### Gear & Crafting Keywords
+- **Independent Facet Variance**
+  Every stat on a crafted or curio item (damage, crit, AC, hardness, HP, enchantment dice, wondrous values) rolls **independently**. A single sword can roll **Masterpiece** damage with **Flawed** durability — inspect every item!
+- **Variance Tier Pill**
+  Color-coded badge shown on your Inventory tab indicating overall roll percentile:
+  - `★` **Masterpiece** (`90–99%`)
+  - `◆` **Superior** (`75–89%`)
+  - `▲` **Fine** (`55–74%`)
+  - `•` **Standard** (`35–54%`)
+  - `▼` **Flawed** (`< 35%`)
+- **Boon / Eureka (`191–200`) & Flaw (`1–10`)**
+  Rolling `191–200` during a crafting shift triggers a **Eureka** surge (`1.5x` progress + bonus quality, and a chance for rare High-Power D200 modifiers if enabled). Rolling `1–10` risks a **Flaw** or **Arcane Backlash**.
+- **Backing Trade**
+  The physical Craft or Profession skill required to make or enchant an item (e.g., `Craft (Weapons)` for blades, `Craft (Calligraphy)` for scrolls, `Craft (Carpentry)` for wands & staves).
+- **Spellcraft Gate**
+  Minimum **Spellcraft** ranks required *alongside* your Backing Trade to craft magic gear. Spellcraft alone cannot craft items.
+- **Quick Harvest**
+  If your GM has enabled or granted you Quick Harvest, you can check a conditional modifier on an attack roll (default `-20` attack) for a small chance to carve a monster reagent mid-combat.
+
+### Vitals (Body Region) Keywords
+- **General HP**
+  Your normal Pathfinder Hit Points. Dropping General HP to `0` / negative follows normal Pathfinder dying rules.
+- **Vital Region**
+  An individual body part with its own **overlapping** HP pool (`Torso 60%`, `Each Leg 35%`, `Each Arm 30%`, `Head 25%`, plus `Wings 30%` if your character has them).
+- **Base Max HP (Region)**
+  A region's full-health capacity (`General Max HP × Region %`). This number **anchors your Negative Floor** so taking AoE damage never silently pushes an already-broken limb into amputation.
+- **Current Max HP (Region)**
+  A region's effective current maximum HP. Drops proportionally as General HP drops.
+- **Untargeted Damage**
+  Normal attacks and area spells (like *Fireball*). Lowers General HP and lowers every intact region's **Current Max HP** proportionally — softening your limbs without directly crippling them.
+- **Targeted Strike (Called Shot)**
+  An attack deliberately aimed at a specific Vital Region (taking that region's Called Shot attack penalty). Deals damage to **both** General HP and that specific region.
+- **Limb States**
+  1. **Intact:** At full Current Max HP (`0` penalties).
+  2. **Injured:** Below `100%` of Current Max down to `1 HP`. Minor penalties **ramp up smoothly** as the limb drops from `100%` toward `25%` of Current Max.
+  3. **Crippled (`0 HP`):** Severe penalty for that region kicks in immediately.
+  4. **Debilitated / Ruined (Negative Floor):** Permanent/severe loss penalty when the limb hits its **Negative Floor** (default `-100%` of **Base Max HP**).
+- **Trauma Save**
+  Rolled each round a region is below `0 HP` (`DC = 100 + |Negative Limb HP|`). Uses your CON + death-save bonuses. Passing prevents extra limb damage this round; failing deals limb trauma damage (default `1d20`) closer to the Negative Floor. Receiving healing or stabilization on that limb **auto-passes** the save for the round.
+- **Overflow Healing**
+  Healing aimed at a specific limb restores the limb up to its **Current Max HP**, and any leftover healing rolls straight into your **General HP**.
+
+---
+
+## 3. Combat Order of Operations (Worked Examples)
+
+When you land a hit, damage resolves in this exact sequence:
+
+1. **Roll Base Damage** (with type, e.g., `100 Slashing`).
+2. **Apply Outgoing `Increased Damage %`** (additive by type).
+3. **Apply Outgoing `Convert %`** (single-pass, lossless).
+4. **Apply Outgoing `Gain % as Extra`** (calculated from Pre-Conversion damage by default).
+5. **Apply Defender `Smooth Fortification`** (reduces *only* bonus crit damage).
+6. **Apply Defender `Damage Taken as %`** (single-pass incoming conversion).
+7. **Apply Defender `Flat DR / Energy Resistance`** (reduced by Attacker `Flat` & `% Penetration`).
+8. **Apply Defender `% DR`** (after Flat DR/ER, respecting Bypass & Penetration, up to cap, min `1` damage).
+9. **Apply Final Damage** -> trigger Attacker **`% Life Leech` / `% Temp HP on Hit`**.
+
+### Example A — Outgoing Conversion & Extra Damage
+> You swing a flaming runeblade dealing **`100 Slashing`** base damage. You have **`+20% Increased Slashing`**, **`Convert 25% Physical -> Fire`**, and **`Gain 10% Physical as Extra Cold`**.
+> 1. `+20% Increased Slashing` -> **`120 Slashing`**.
+> 2. `Convert 25% Physical -> Fire` -> **`90 Slashing` + `30 Fire`**.
+> 3. `Gain 10% Physical as Extra Cold` (Pre-Conversion on `120`) -> **`+12 Cold`**.
+> - **Result on Chat Card:** **`90 Slashing` + `30 Fire` + `12 Cold`** (`132` total).
+
+### Example B — Incoming Mitigation (Flat DR -> `% DR` -> Fortification)
+> An enemy crits you for **`100 Base + 100 Bonus Crit`** (`200 Slashing`). You have **`40% Smooth Fortification`**, **`DR 50/adamantine`** (weapon is steel), and **`20% Physical DR`** (unbypassable).
+> 1. `40% Smooth Fortification` cuts *only* the `100` bonus crit by `40%` (`-40`) -> **`160 Slashing`**.
+> 2. `DR 50/adamantine` subtracts `50` -> **`110 Slashing`**.
+> 3. `20% Physical DR` reduces `110` by `20%` (`-22`) -> **`88 Slashing`** taken.
+
+Where to see your active modifiers on your sheet:
+- **Defensive (`Damage Taken as`, `% DR`, `Smooth Fortification`):** Listed on your **Attributes** tab (and bottom Defenses strip).
+- **Offensive (`Increased %`, `Convert %`, `Gain Extra %`, `Penetration`, `Leech`):** Listed in dedicated sections on your **Combat** and **Spells** tabs, plus inline tags next to individual weapons and spells.
+
+---
+
+## 4. Character Creation & Leveling Up
+
+- **First Login:** If you don't have an assigned character yet, the **Character Creator** opens automatically (or click **Creator** on the bottom floating HUD).
+- **Tooltips Everywhere:** Hover over any race, class, archetype, feat, or trait to preview its full details before picking it.
+- **Granular Point Buy & Split ASIs:** In D200 mode, you can fine-tune Point Buy one point at a time (`154` instead of only `150`), split Level 4/8/12/16/20 `+10` ability score increases across multiple stats (e.g., `+7 DEX` and `+3 INT`), and allocate granular skill ranks.
+- **Archetype & Feat Rules:** Conflicting archetypes (replacing the same class feature) and unmet feat prerequisites are automatically flagged. If you have a table exception, click **"Ask GM"** right on the locked option.
+- **Character Quirks (If Enabled):** Pick or draft a grounded micro-granular natural aptitude (`+2` to `+8`) in Step 6.
+- **Leveling Up:** Open your character sheet and click **Level Up** to advance your current class, see exactly what your archetype modifies at that level, or multiclass. *(Hit Die rerolls and XP gates follow your GM's campaign rules.)*
+
+---
+
+## 5. Crafting, Enchanting, Harvesting & Shops
+
+### Opening the Workshop
+- Click **Workshop** on the bottom HUD, or click the small tool icon right next to any ranked **Craft** or **Profession** skill on your character sheet's **Skills** tab.
+- Only crafting tabs matching your trained skills appear so your screen stays uncluttered.
+
+### Trade Specialization & Magic Crafting
+- **Every trade has a clear niche:**
+  - `Craft (Weapons)` = weapons & general metalwares
+  - `Craft (Armor)` = armor, shields & general metalwares
+  - `Craft (Bows)` / `Craft (Firearms)` = ranged weapons & ammo
+  - `Craft (Alchemy)` = alchemical gear & **Potions**
+  - `Craft (Calligraphy)` = **Scrolls** & Illuminated Scrolls
+  - `Craft (Carpentry / Woodcraft)` = wooden gear, **Wands**, and **Staves**
+  - `Craft (Poison)` = all poisons & venoms
+  - `Craft (Leather / Clothing / Jewelry / Traps / Cooking)` = matching gear & wondrous slots
+- **Tools Matter:** Standard crafts require basic artisan tools; masterwork crafts require masterwork tools. **Every trade can craft its own basic and masterwork tools.**
+- **Magic Items:** Require both a matching **Backing Trade** AND enough **Spellcraft** ranks for the item's enhancement tier or Caster Level (plus the matching Item Creation Feat if your GM enables **Strict Feat Mode**).
+- **Costs:** Depending on your GM's setting, crafting uses physical **Materials**, **Materials + Gold**, or **Gold-Only Mode** (default `33%` GP for mundane, `50%` GP for magic).
+- **Wondrous & Enchantment Variance:** Both weapon enchantments (`Flaming`, `Frost`, etc.) and Wondrous Item effects (uses/day, durations, bonuses, save DCs, ranges) roll independent variance!
+
+### Harvesting, Salvage & Curio Shops
+- **Harvesting:** Target a defeated creature and click **Harvest** on the HUD. Choose **Careful Extraction** (slowest, best odds & chosen part), **Full Field Dress** (balanced), or **Rushed Grab** (fast, lower odds).
+- **Salvage & Disenchant:** Break unwanted mundane or magic gear down into crafting reagents right inside the Workshop (takes `15–30` minutes of downtime).
+- **Merchant Shops:** Click **Shops** on the HUD to browse local vendors. Curio stock is limited and pre-rolled with independent variance — inspect items to hunt for hidden **Superior** or **Masterpiece** rolls!
+
+---
+
+## 6. Vitals (Body Regions, Called Shots & Worn Gear)
+
+- **Worn Gear Panel:** Equipping armor, weapons, rings, cloaks, or slotted magic items moves them out of your standard Inventory list into your **Vitals** slots while keeping every PF1e bonus active. Use the **Quick Equip** button on any inventory row to equip in one click.
+- **Docked vs. Expanded View:** Toggle between the left-hand sidebar and the full-screen **Expanded Summary** dashboard using the header button — switching between Summary, Combat, and Inventory stays smooth with zero tab jumping.
+- **Visual Styles & Dark/Light Mode:** Click the palette/settings controls on your Vitals header to pick your preferred style (**Basic** PF1e mannequin, **Anatomical**, **Cyberpunk**, or **Gothic** chapel), toggle **Light/Dark Mode**, and set personal **Triggers** (e.g., automatically activate a Buff or Macro when an arm drops below 50% or is crippled).
+- **Making a Called Shot:** Select a target body region in the attack roll dialog before rolling. On a hit, click the **Apply to Region** button on the chat card to apply damage to both General HP and that region. *(By default, you can make **1 Called Shot per round**, even inside a Full Attack, unless a feat or item grants extra.)*
+- **Healing Your Limbs:**
+  - Normal healing (like a generic potion or Channel Energy) heals **General HP**, which restores your intact limbs' Current Max HP caps.
+  - **Targeted Limb Healing** (click Heal on a region) mends that limb first, and any extra spills into **General HP**.
+  - **Fast Healing, Regeneration, and Rest** heal General HP *and* steadily mend every damaged limb at the same rate (capped at each limb's Current Max HP).
+- **Direct HP Edits:** Click any region's current HP number (or General HP) on your Vitals panel to adjust it directly without posting a chat card.
+
+---
+
+## 7. At-a-Glance Table Cheat Sheet
+
+| Topic | Default Rule (D200 10x) |
+| :--- | :--- |
+| **Core Roll / Fumble / Threat** | `1d200` · Fumble `1–10` · Threat `191–200` (`20`), `181–200` (`19–20`), `171–200` (`18–20`) |
+| **Glancing Blow** | Miss within `15` below AC (not a fumble) -> `50%` base damage, no crit/riders |
+| **Damage Pipeline Order** | Base -> `Increased %` -> `Convert %` (1-pass) -> `Gain Extra %` -> `Fortification` -> `Taken as %` -> `Flat DR/ER` -> `% DR` (cap `50%`, min `1`) -> `Leech` |
+| **Variance Pills** | `★ 90%+` Masterpiece · `◆ 75%+` Superior · `▲ 55%+` Fine · `• 35%+` Standard · `▼ <35%` Flawed |
+| **Vital Region Pools** | Torso `60%` · Legs `35%` · Arms/Wings `30%` · Head `25%` (overlapping pools) |
+| **Called Shot Penalties** | Torso `-10` · Arms/Legs/Wings `-30` · Head `-50` (`1/round` default) |
+| **Limb Trauma Thresholds** | Minor ramps `100% -> 25%` Current Max · Crippled `0 HP` · Ruined `-100%` Base Max |
+| **Limb Trauma Save** | `DC 100 + |Negative Limb HP|` · Fail deals `1d20` limb damage · Healing auto-passes round |

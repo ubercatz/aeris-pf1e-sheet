@@ -4,6 +4,10 @@ Foundry VTT (`v14.371`) + Pathfinder 1e (`pf1 v12.1`) modular ruleset and campai
 
 Install **D200 Core** first, then add any combination of the D200 companion modules you want. **Vitals** is standalone and works with or without D200 Core.
 
+### Documentation
+- **[Master Design & Architecture Document](docs/DESIGN.md)** — Full rules specification, locked keyword dictionary, combat order of operations, module boundaries, data schemas, and engineering standards.
+- **[Player's Handbook & Keyword Guide](docs/PLAYER_GUIDE.md)** — Spoiler-free, table-ready player rulebook covering D200 math, strict keywords, worked combat examples, crafting, and Vitals.
+
 ---
 
 ## Modules & Manifest URLs
