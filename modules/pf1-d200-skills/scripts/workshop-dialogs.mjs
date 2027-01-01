@@ -15,6 +15,13 @@ import {
   ensureArtisanToolsCompendium
 } from "./artisan-tools-registry.mjs";
 import { REWORK_TRADE_META } from "./workshop-rework.mjs";
+import {
+  DEFAULT_TRADE_SKILL_RULES,
+  DEFAULT_SALVAGE_SKILL_RULES,
+  PF1E_STANDARD_SKILL_CHOICES,
+  getEffectiveSkillRule,
+  parseSkillKeyList
+} from "./skill-routing.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -515,6 +522,66 @@ export const WORKSHOP_SETTING_DOCS = {
     example: "Unraveling a +1 flaming sword into Arcane Residue and a Ruby Catalyst takes 30 minutes.",
     impact: "Adjust to match your table's arcane downtime pacing.",
     related: ["Salvage Time — Standard Gear (min)", "Salvage Time — Heavy Gear (min)"]
+  },
+  salvageBaseDc: {
+    label: "Physical Salvage Base DC (D200)",
+    category: "Pacing & DCs",
+    defaultLabel: "140",
+    shortHint: "Starting DC for breaking down gear before adding +20 per Enhancement Tier and +25 for Exotic Materials.",
+    description: "Calibrated for Pathfinder D200 skill totals so breaking down high-tier Mithral/Adamantine or +3/+5 gear stays a real craft check.",
+    example: "At 140 base, a steel sword is DC 140 and a +2 Mithral blade is DC 205 (140 + 40 + 25).",
+    impact: "Raise for tougher material recovery; lower if low-level smiths struggle to salvage.",
+    related: ["Arcane Disenchant Base DC (D200)", "Salvage / Disenchant Ruin Miss Margin"]
+  },
+  disenchantBaseDc: {
+    label: "Arcane Disenchant Base DC (D200)",
+    category: "Pacing & DCs",
+    defaultLabel: "170",
+    shortHint: "Starting DC for Arcane Disenchanting before adding +25 per Enhancement Tier / half Caster Level.",
+    description: "Calibrated for mid/high-level casters so unraveling powerful enchanted items into Arcane Residue and Catalyst Gems carries genuine skill stakes.",
+    example: "At 170 base, a +1 item is DC 195, a +3/CL 9 item is DC 295, and a +5/CL 15 item is DC 370.",
+    impact: "Raise for stricter arcane unraveling; lower to make Catalyst Gem extraction easier.",
+    related: ["Physical Salvage Base DC (D200)", "Salvage / Disenchant Ruin Miss Margin"]
+  },
+  salvageRuinMargin: {
+    label: "Salvage / Disenchant Ruin Miss Margin (D200)",
+    category: "Pacing & DCs",
+    defaultLabel: "50 (on d200)",
+    shortHint: "Missing the Salvage or Disenchant DC by this margin or more (or rolling a Fumble 1–10) destroys the item into worthless slag.",
+    description: "Prevents zero-risk dismantling of high-tier loot: a mild miss recovers 50% basic stock, while missing by this margin or rolling a Natural Fumble shatters the item with 0 materials recovered.",
+    example: "At 50 against DC 245, rolling 195 or lower (or Nat 1–10) destroys the item completely with zero residue.",
+    impact: "Raise to 80 for forgiving dismantling; lower to 35 for high-risk salvage.",
+    related: ["Require Trained Salvage / Disenchant Proficiency"]
+  },
+  requireSalvageProficiency: {
+    label: "Require Trained Salvage / Disenchant Proficiency",
+    category: "Pacing & DCs",
+    defaultLabel: "On",
+    shortHint: "Untrained characters (0 ranks in the governing Salvage/Disenchant skill) take -40, halved yield, and cannot recover Catalyst Gems or Refined stock.",
+    description: "Mirrors the Monster Harvesting proficiency gate so parties rely on trained crafters and arcanists to dismantle valuable gear cleanly.",
+    example: "A character with 0 ranks in Spellcraft/Arcana/UMD takes -40 on Disenchanting and cannot extract elemental Catalyst Gems.",
+    impact: "Turn OFF to allow any character to salvage or disenchant at full yield.",
+    related: ["Governing Skills — Salvage & Disenchant"]
+  },
+  tradeSkillOverrides: {
+    label: "Governing Skills — Workshop Trades & Professions",
+    category: "Stations & Trades",
+    defaultLabel: "PF1e Trade Defaults",
+    shortHint: "Customize which PF1e standard skills (e.g., Heal, Knowledge Engineering) and custom Craft/Profession keywords route to each of the 14 Workshop trades.",
+    description: "Lets the GM map any standard PF1e skill key (like hea, ken, sur, app) directly into a crafting trade OR customize which Profession/Craft names belong to each station.",
+    example: "Add 'hea' to Alchemy or Cooking to let trained Healers brew tonics, or add 'taxidermy' to Leatherworking.",
+    impact: "Takes effect immediately the next time any player opens the Artisan Workshop.",
+    related: ["Governing Skills — Salvage & Disenchant"]
+  },
+  salvageSkillOverrides: {
+    label: "Governing Skills — Salvage & Disenchant",
+    category: "Stations & Trades",
+    defaultLabel: "Craft/Eng/Appraise & Spellcraft/Arcana/UMD",
+    shortHint: "Choose which standard PF1e skills and custom Craft/Profession keywords govern Physical Salvage and Arcane Disenchant.",
+    description: "Determines which skills on a character sheet count as trained and are rolled for Physical Salvage vs. Arcane Disenchanting inside the Workshop.",
+    example: "Add 'ddv' (Disable Device) to Physical Salvage or 'kre' (Knowledge Religion) to Arcane Disenchant for divine campaigns.",
+    impact: "Immediately updates both the Salvage/Disenchant UI and trained proficiency checks.",
+    related: ["Governing Skills — Workshop Trades & Professions", "Require Trained Salvage / Disenchant Proficiency"]
   },
   simpleMundaneDc: {
     label: "Simple Item Base DC",
@@ -1163,6 +1230,14 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
               ${num("gm-salv-heavy", "salvageMinutesHeavy", gmSettings.salvageMinutesHeavy ?? 30, { min: 1, max: 240 })}
               ${num("gm-disench-min", "disenchantMinutes", gmSettings.disenchantMinutes ?? 30, { min: 1, max: 240 })}
             </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:8px;">
+              ${num("gm-salv-dc", "salvageBaseDc", gmSettings.salvageBaseDc ?? 140, { min: 80, max: 300 })}
+              ${num("gm-disench-dc", "disenchantBaseDc", gmSettings.disenchantBaseDc ?? 170, { min: 100, max: 350 })}
+              ${slider("gm-salv-ruin", "salvageRuinMargin", gmSettings.salvageRuinMargin ?? 50, { min: 20, max: 100, step: 5 })}
+            </div>
+            <div style="margin-bottom:10px;">
+              ${toggle("gm-salv-req-prof", "requireSalvageProficiency", gmSettings.requireSalvageProficiency !== false, true)}
+            </div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; padding-top:8px; border-top:1px solid var(--aeris-border); align-items:center;">
               ${toggle("gm-en-quickcraft", "enableQuickCraft", gmSettings.enableQuickCraft !== false, true)}
               ${slider("gm-quickcraft-hrs", "quickCraftMaxHours", gmSettings.quickCraftMaxHours ?? 4, {
@@ -1226,7 +1301,7 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             })}
           </div>
 
-          <div class="aeris-card">
+          <div class="aeris-card" style="margin-bottom:10px;">
             <div class="aeris-section-title" style="margin-bottom:8px;">PF1e Class / Feat / Trait Stacking Caps</div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap;">
               <div style="flex:1; min-width:260px;">
@@ -1251,6 +1326,50 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
               <summary>Individual PF1e Ability Rules (${PF1E_CRAFTING_ABILITY_RULES.length} — Uncheck any to disable)</summary>
               <div class="aeris-pack-grid" style="margin-top:6px;">
                 ${abilityTogglesHtml}
+              </div>
+            </details>
+          </div>
+
+          <div class="aeris-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <div class="aeris-section-title" style="margin:0;">Governing Skills — Workshop Trades (14) &amp; Salvage / Disenchant (2)</div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                ${SettingsHelpKit.renderHelpButton("tradeSkillOverrides", D.tradeSkillOverrides)}
+                ${SettingsHelpKit.renderHelpButton("salvageSkillOverrides", D.salvageSkillOverrides)}
+                <button type="button" id="gm-reset-trade-skills-btn" class="aeris-btn-mini">Reset Skill Mappings</button>
+              </div>
+            </div>
+            <div style="font-size:0.75em; color:var(--aeris-text-muted); margin-bottom:8px;">
+              PF1e Standard Skill Keys: <code>${PF1E_STANDARD_SKILL_CHOICES.map(s => `${s.key}=${s.label}`).join(" · ")}</code>
+            </div>
+            <details class="aeris-details" style="margin-bottom:8px;">
+              <summary><strong>Physical Salvage &amp; Arcane Disenchant Governing Skills (2 Modes)</strong></summary>
+              <div style="display:flex; flex-direction:column; gap:5px; margin-top:6px;">
+                ${Object.entries(DEFAULT_SALVAGE_SKILL_RULES).map(([mKey, baseRule]) => {
+                  const eff = getEffectiveSkillRule(DEFAULT_SALVAGE_SKILL_RULES, mKey, gmSettings.salvageSkillOverrides);
+                  return `
+                    <div style="display:grid; grid-template-columns: 145px 150px 1fr; gap:6px; align-items:center; font-size:0.8em;">
+                      <strong>${baseRule.label}</strong>
+                      <input type="text" class="gm-salv-sk-keys" data-mode="${mKey}" value="${eff.keys.join(", ")}" placeholder="spl, kar, umd" title="Comma-separated PF1e standard skill keys" />
+                      <input type="text" class="gm-salv-sk-kw" data-mode="${mKey}" value="${eff.keywords.replace(/"/g, "&quot;")}" placeholder="Craft/Prof keywords..." title="Comma-separated Craft/Profession keywords" />
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            </details>
+            <details class="aeris-details">
+              <summary><strong>Workshop Craft / Profession Trade Routing (14 Disciplines)</strong></summary>
+              <div style="display:flex; flex-direction:column; gap:5px; margin-top:6px;">
+                ${Object.entries(DEFAULT_TRADE_SKILL_RULES).map(([tKey, baseRule]) => {
+                  const eff = getEffectiveSkillRule(DEFAULT_TRADE_SKILL_RULES, tKey, gmSettings.tradeSkillOverrides);
+                  return `
+                    <div style="display:grid; grid-template-columns: 170px 120px 1fr; gap:6px; align-items:center; font-size:0.8em;">
+                      <strong>${baseRule.label}</strong>
+                      <input type="text" class="gm-trade-sk-keys" data-trade="${tKey}" value="${eff.keys.join(", ")}" placeholder="Optional keys (hea, ken)" title="Optional standard PF1e skill keys that can govern this trade" />
+                      <input type="text" class="gm-trade-sk-kw" data-trade="${tKey}" value="${eff.keywords.replace(/"/g, "&quot;")}" placeholder="Craft/Prof keywords..." title="Comma-separated Craft/Profession name keywords" />
+                    </div>
+                  `;
+                }).join("")}
               </div>
             </details>
           </div>
@@ -1326,6 +1445,25 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             if (tk) nextReworkMinFacets[tk] = Math.max(1, Math.min(4, parseInt(inp.value, 10) || 1));
           });
 
+          const nextTradeSkillOverrides = {};
+          for (const tKey of Object.keys(DEFAULT_TRADE_SKILL_RULES)) {
+            const kVal = parseSkillKeyList(el.querySelector(`.gm-trade-sk-keys[data-trade="${tKey}"]`)?.value || "");
+            const kwVal = String(el.querySelector(`.gm-trade-sk-kw[data-trade="${tKey}"]`)?.value || "").trim();
+            const def = DEFAULT_TRADE_SKILL_RULES[tKey];
+            if (kVal.join(",") !== def.keys.join(",") || kwVal !== def.keywords) {
+              nextTradeSkillOverrides[tKey] = { keys: kVal, keywords: kwVal };
+            }
+          }
+          const nextSalvageSkillOverrides = {};
+          for (const mKey of Object.keys(DEFAULT_SALVAGE_SKILL_RULES)) {
+            const kVal = parseSkillKeyList(el.querySelector(`.gm-salv-sk-keys[data-mode="${mKey}"]`)?.value || "");
+            const kwVal = String(el.querySelector(`.gm-salv-sk-kw[data-mode="${mKey}"]`)?.value || "").trim();
+            const def = DEFAULT_SALVAGE_SKILL_RULES[mKey];
+            if (kVal.join(",") !== def.keys.join(",") || kwVal !== def.keywords) {
+              nextSalvageSkillOverrides[mKey] = { keys: kVal, keywords: kwVal };
+            }
+          }
+
           const nextMundaneMult = numFloat("#gm-mundane-speed", 1.0);
           const nextMagicMult = numFloat("#gm-magic-speed", 1.0);
 
@@ -1369,6 +1507,10 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             salvageMinutesLight: Math.max(1, numInt("#gm-salv-light", 15)),
             salvageMinutesHeavy: Math.max(1, numInt("#gm-salv-heavy", 30)),
             disenchantMinutes: Math.max(1, numInt("#gm-disench-min", 30)),
+            salvageBaseDc: Math.max(80, numInt("#gm-salv-dc", 140)),
+            disenchantBaseDc: Math.max(100, numInt("#gm-disench-dc", 170)),
+            salvageRuinMargin: Math.max(20, numInt("#gm-salv-ruin", 50)),
+            requireSalvageProficiency: checked("#gm-salv-req-prof"),
             mundaneSpeedDivisor: speedMultToDivisor(nextMundaneMult, 1500, 200),
             magicSpeedDivisor: speedMultToDivisor(nextMagicMult, 300, 50),
             maxRankMasteryMult: numFloat("#gm-max-mastery", 3.0),
@@ -1409,7 +1551,9 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             reworkMaxPerItem: Math.max(1, Math.min(10, numInt("#gm-rw-max", 2))),
             reworkCostPct: Math.max(5, Math.min(100, numInt("#gm-rw-cost", 30))),
             reworkExtraFacetMode: el.querySelector("#gm-rw-mode")?.value === "random_coupled" ? "random_coupled" : "player_picks",
-            reworkMinFacetsByTrade: nextReworkMinFacets
+            reworkMinFacetsByTrade: nextReworkMinFacets,
+            tradeSkillOverrides: nextTradeSkillOverrides,
+            salvageSkillOverrides: nextSalvageSkillOverrides
           });
 
           await setSafeSetting("requireTradeTools", checked("#gm-require-tools"));
@@ -1503,6 +1647,21 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
     });
     el.querySelector("#gm-open-craft-effects-btn")?.addEventListener("click", () => {
       openGmHomebrewImporter({ tab: "craftRules", onChanged: () => workshopApp.render() });
+    });
+    el.querySelector("#gm-reset-trade-skills-btn")?.addEventListener("click", () => {
+      for (const [mKey, def] of Object.entries(DEFAULT_SALVAGE_SKILL_RULES)) {
+        const kEl = el.querySelector(`.gm-salv-sk-keys[data-mode="${mKey}"]`);
+        const kwEl = el.querySelector(`.gm-salv-sk-kw[data-mode="${mKey}"]`);
+        if (kEl) kEl.value = def.keys.join(", ");
+        if (kwEl) kwEl.value = def.keywords;
+      }
+      for (const [tKey, def] of Object.entries(DEFAULT_TRADE_SKILL_RULES)) {
+        const kEl = el.querySelector(`.gm-trade-sk-keys[data-trade="${tKey}"]`);
+        const kwEl = el.querySelector(`.gm-trade-sk-kw[data-trade="${tKey}"]`);
+        if (kEl) kEl.value = def.keys.join(", ");
+        if (kwEl) kwEl.value = def.keywords;
+      }
+      ui.notifications.info("Reset Workshop Trade & Salvage/Disenchant skill mappings to defaults (click Save to apply).");
     });
   });
 

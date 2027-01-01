@@ -67,8 +67,13 @@ import {
   classifyMeaningfulWondrousCategory,
   HEARTH_BUFF_MEAL_RECIPES
 } from "./wand-venom-registry.mjs";
-import { evaluateItemSalvagePreview, executeItemSalvageOrDisenchant } from "./harvest-salvage.mjs";
+import {
+  evaluateItemSalvagePreview,
+  executeItemSalvageOrDisenchant,
+  getBestSalvageOrDisenchantSkill
+} from "./harvest-salvage.mjs";
 import { REWORK_TRADE_META, evaluateItemReworkPlan, executeItemRework } from "./workshop-rework.mjs";
+import { DEFAULT_TRADE_SKILL_RULES, getEffectiveSkillRule } from "./skill-routing.mjs";
 import {
   SMART_DISCIPLINE_CATEGORIES,
   resolveSmartDisciplineType,
@@ -333,6 +338,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           wands: gmConfig.enableWandStaffBuilder !== false && hasCarpentry && hasBaseSpellcraft && (!strictFeats || hasWandFeat),
           wondrous: gmConfig.enableWondrousCrafting !== false && hasAnyCraftRank && hasBaseSpellcraft && (!strictFeats || hasWondrousFeat),
           repair: hasAnyCraftRank,
+          rework: gmConfig.enableRework !== false && hasAnyCraftRank,
           salvage: hasAnyCraftRank || hasSpellcraft,
           active: true
         }
@@ -700,8 +706,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
   _getAvailableCraftDisciplines() {
     const disciplines = [];
     const seenKeys = new Set();
+    const gmConfig = getWorkshopGmConfig();
+    const tradeOverrides = gmConfig?.tradeSkillOverrides || {};
 
-    const pushDiscipline = ({ key, subKey, rawName, groupLabel, rank, mod }) => {
+    const pushDiscipline = ({ key, subKey, rawName, groupLabel, rank, mod, forcedType = null }) => {
       const dedupeKey = String(key).toLowerCase();
       if (seenKeys.has(dedupeKey)) return;
       seenKeys.add(dedupeKey);
@@ -711,11 +719,13 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         .replace(/\)\s*$/, "")
         .trim();
 
-      const matchedType = resolveSmartDisciplineType(cleanSub, subKey);
+      const matchedType = forcedType || resolveSmartDisciplineType(cleanSub, subKey, tradeOverrides);
       const catLabel = SMART_DISCIPLINE_CATEGORIES[matchedType]?.label || "General";
-      const displayName = cleanSub
-        ? `${groupLabel} (${cleanSub})`
-        : `${groupLabel} (${String(subKey || "General").toUpperCase()})`;
+      const displayName = forcedType
+        ? `${rawName || subKey}`
+        : cleanSub
+          ? `${groupLabel} (${cleanSub})`
+          : `${groupLabel} (${String(subKey || "General").toUpperCase()})`;
 
       const numRank = Number(rank) || 0;
       const numMod = Number(mod) || 0;
@@ -788,6 +798,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           groupLabel: grp.label,
           rank: sub.rank ?? sub.ranks ?? 0,
           mod: sub.mod ?? 0
+        });
+      }
+    }
+
+    // 3. GM-Mapped Standard PF1e Skills per Trade (e.g., mapping Heal -> Alchemy, Knowledge Engineering -> Traps)
+    for (const tradeType of Object.keys(DEFAULT_TRADE_SKILL_RULES)) {
+      const rule = getEffectiveSkillRule(DEFAULT_TRADE_SKILL_RULES, tradeType, tradeOverrides);
+      for (const stdKey of (rule.keys || [])) {
+        const stdSkill = this.actor.system?.skills?.[stdKey];
+        if (!stdSkill) continue;
+        const stdRank = Number(stdSkill.rank ?? stdSkill.ranks ?? 0);
+        if (stdRank <= 0) continue;
+        pushDiscipline({
+          key: `std:${stdKey}:${tradeType}`,
+          subKey: stdKey,
+          rawName: `${stdSkill.name || stdKey.toUpperCase()} [${SMART_DISCIPLINE_CATEGORIES[tradeType]?.label || tradeType}]`,
+          groupLabel: "Skill",
+          rank: stdRank,
+          mod: Number(stdSkill.mod ?? 0),
+          forcedType: tradeType
         });
       }
     }
@@ -1782,7 +1812,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     if (this.selectedSalvageItem) {
       this.selectedSalvageItem = salvageableInventoryItems.find(i => i.id === this.selectedSalvageItem.id) || null;
     }
-    const salvagePreview = this.selectedSalvageItem ? evaluateItemSalvagePreview(this.selectedSalvageItem) : null;
+    const salvagePreview = this.selectedSalvageItem ? evaluateItemSalvagePreview(this.selectedSalvageItem, gmConfig) : null;
 
     const reworkableInventoryItems = playerInventory.filter(i => {
       if (i.flags?.[MODULE_ID]?.isCraftingProjectItem) return false;
@@ -3955,8 +3985,17 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             <div class="aeris-section-title" style="color:#2ecc71;">Physical Salvage &amp; Arcane Disenchant</div>
             ${data.selectedSalvageItem && data.salvagePreview ? (() => {
               const prev = data.salvagePreview;
-              const craftMod = (data.currentDiscipline?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
-              const scMod = (data.spellcraftSkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
+              const is10x = Boolean(data.is10xActor);
+              const scale = is10x ? 1 : 0.1;
+              const salvSkill = getBestSalvageOrDisenchantSkill(data.actor, "salvage", { is10x, gmConfig: data.gmConfig });
+              const disSkill = getBestSalvageOrDisenchantSkill(data.actor, "disenchant", { is10x, gmConfig: data.gmConfig });
+              const salvBuff = this._getActorBuffModifiers(data.currentDiscipline?.type || "general");
+              const disBuff = this._getActorBuffModifiers("magic");
+              const craftMod = salvSkill.effectiveMod + (salvBuff?.totalCheckMod || 0);
+              const scMod = disSkill.effectiveMod + (disBuff?.totalCheckMod || 0);
+              const salvDc = Math.max(is10x ? 80 : 8, Math.round(prev.salvageDc * scale));
+              const disDc = Math.max(is10x ? 80 : 8, Math.round(prev.disenchantDc * scale));
+              const ruinMargin = Math.max(is10x ? 20 : 2, Math.round(prev.ruinMargin * scale));
               const isHeavyItem = Number(prev.item.system?.weight?.value || 0) >= 15 || String(prev.item.system?.subType || "").toLowerCase() === "heavy";
               const salvageMins = isHeavyItem ? Number(data.gmConfig.salvageMinutesHeavy ?? 30) : Number(data.gmConfig.salvageMinutesLight ?? 15);
               const disenchantMins = Number(data.gmConfig.disenchantMinutes ?? 30);
@@ -3966,7 +4005,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     <img src="${prev.item.img || "icons/svg/item-bag.svg"}" width="38" height="38" style="border-radius:5px; border:1px solid ${prev.isMagic ? "var(--aeris-magic)" : "var(--aeris-accent)"};" />
                     <div style="flex:1; min-width:0;">
                       <strong style="font-size:1.06em; color:var(--aeris-accent-strong); display:block;">${prev.item.name}</strong>
-                      <span style="color:var(--aeris-text-muted);">Value: ${formatGp(prev.priceGp)} GP · ${prev.isMagic ? `Magical (Enh +${prev.enhTier || 0}${prev.cl ? `, CL ${prev.cl}` : ""})` : "Mundane / Masterwork"}</span>
+                      <span style="color:var(--aeris-text-muted);">Value: ${formatGp(prev.priceGp)} GP · ${prev.isMagic ? `Magical (Enh +${prev.enhTier || 0}${prev.cl ? `, CL ${prev.cl}` : ""})` : "Mundane / Masterwork"}${prev.isExoticMat ? " · Exotic Material (+25 DC)" : ""}</span>
                     </div>
                   </div>
 
@@ -3975,21 +4014,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                       <strong style="color:var(--aeris-warn); font-size:0.96em;">Physical Salvage <span style="font-size:0.82em; color:var(--aeris-text-muted); font-weight:500;">(${salvageMins} min)</span></strong>
                       <div style="font-size:0.82em; color:var(--aeris-text-muted);">Break down metal, hide, or timber into raw crafting stock.</div>
                       <div class="aeris-req-row ok">
-                        <span>Base Yield: <strong>${prev.physical.qty}× ${prev.physical.name}</strong></span>
+                        <span>Base Yield: <strong>${prev.physical.qty}x ${prev.physical.name}</strong></span>
                       </div>
                       ${prev.isMagic ? `
                         <div class="aeris-req-row ok">
-                          <span>Bonus Spillover: <strong>~${Math.max(1, Math.floor(prev.arcane.residueQty * 0.5))}× Arcane Residue</strong></span>
+                          <span>Bonus Spillover: <strong>~${Math.max(1, Math.floor(prev.arcane.residueQty * 0.5))}x Arcane Residue</strong></span>
+                        </div>
+                      ` : ""}
+                      ${!salvSkill.trained && salvSkill.enforceProf ? `
+                        <div class="aeris-req-row missing">
+                          <span>Untrained (${salvSkill.untrainedPenalty}) — Halved Yield, No Refined/Spillover</span>
                         </div>
                       ` : ""}
                       <div style="font-size:0.78em; color:var(--aeris-text-muted);">
-                        • <strong>Time Allotment:</strong> ${salvageMins} minutes (${isHeavyItem ? "Heavy Gear" : "Standard Gear"})<br/>
-                        • <strong>Check:</strong> ${data.currentDiscipline?.label || "Craft"} (${craftMod >= 0 ? "+" : ""}${craftMod}) vs <strong>DC ${prev.salvageDc}</strong><br/>
-                        • <strong>MoS +50 / Nat 191+:</strong> 1.5× yield<br/>
-                        • <strong>MoS +60 / Nat 191+:</strong> Upgrades to <strong>Refined</strong> stock!
+                        • <strong>Governing Skill:</strong> ${salvSkill.label} (${craftMod >= 0 ? "+" : ""}${craftMod}) vs <strong>DC ${salvDc}</strong><br/>
+                        • <strong>Allowed:</strong> ${salvSkill.requiredSkillHint}<br/>
+                        • <strong>Pristine (MoS +${Math.round(50 * scale)} / Nat ${is10x ? "191+" : "20"}):</strong> 1.5x yield &amp; <strong>Refined</strong> stock!<br/>
+                        • <strong>Ruin Risk:</strong> Miss &gt;= ${ruinMargin} or Fumble = <strong>0 recovered (destroyed)</strong>
                       </div>
                       <button type="button" id="execute-salvage-btn" class="aeris-btn-repair" style="margin-top:auto;">
-                        Break Down (${salvageMins} min)
+                        Break Down (${salvageMins} min · DC ${salvDc})
                       </button>
                     </div>
 
@@ -3998,24 +4042,29 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                       <div style="font-size:0.82em; color:var(--aeris-text-muted);">Unravel arcane matrices into Arcane Residue &amp; Elemental Catalyst Gems.</div>
                       ${prev.isMagic ? `
                         <div class="aeris-req-row ok">
-                          <span>Base Yield: <strong>${prev.arcane.residueQty}× Arcane Residue</strong></span>
+                          <span>Base Yield: <strong>${prev.arcane.residueQty}x Arcane Residue</strong></span>
                         </div>
                         ${prev.arcane.catalyst ? `
                           <div class="aeris-req-row ok">
-                            <span>Catalyst Gem: <strong>1× ${prev.arcane.catalyst.name}</strong></span>
+                            <span>Catalyst Gem: <strong>1x ${prev.arcane.catalyst.name}</strong></span>
+                          </div>
+                        ` : ""}
+                        ${!disSkill.trained && disSkill.enforceProf ? `
+                          <div class="aeris-req-row missing">
+                            <span>Untrained (${disSkill.untrainedPenalty}) — Halved Yield, No Catalyst Gems</span>
                           </div>
                         ` : ""}
                         <div style="font-size:0.78em; color:var(--aeris-text-muted);">
-                          • <strong>Time Allotment:</strong> ${disenchantMins} minutes (Arcane Unraveling)<br/>
-                          • <strong>Check:</strong> Spellcraft (${scMod >= 0 ? "+" : ""}${scMod}) vs <strong>DC ${prev.disenchantDc}</strong><br/>
-                          • <strong>MoS +50 / Nat 191+:</strong> 1.5× Arcane Residue<br/>
-                          • <strong>MoS +40+:</strong> Also recovers 1× ${prev.physical.name}
+                          • <strong>Governing Skill:</strong> ${disSkill.label} (${scMod >= 0 ? "+" : ""}${scMod}) vs <strong>DC ${disDc}</strong><br/>
+                          • <strong>Allowed:</strong> ${disSkill.requiredSkillHint}<br/>
+                          • <strong>Pristine (MoS +${Math.round(50 * scale)} / Nat ${is10x ? "191+" : "20"}):</strong> 1.5x Residue + 1x ${prev.physical.name}<br/>
+                          • <strong>Arcane Collapse:</strong> Miss &gt;= ${ruinMargin} or Fumble = <strong>0 recovered (slag)</strong>
                         </div>
                       ` : `
                         <div class="aeris-empty-state" style="padding:18px 8px;">Not a magical item — use Physical Salvage instead.</div>
                       `}
                       <button type="button" id="execute-disenchant-btn" class="aeris-btn-magic" ${!prev.isMagic ? "disabled" : ""} style="margin-top:auto;">
-                        Disenchant (${disenchantMins} min)
+                        Disenchant (${disenchantMins} min · DC ${disDc})
                       </button>
                     </div>
                   </div>
@@ -4187,12 +4236,18 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       });
       if (!ok) return;
       const disc = this._getAvailableCraftDisciplines().find(d => d.key === this.selectedDiscipline) || this._getAvailableCraftDisciplines()[0];
-      const sc = this._getSpellcraftSkill();
       const buffInfo = this._getActorBuffModifiers(isDis ? "magic" : (disc?.type || "general"));
-      const skillMod = (isDis ? sc.mod : (disc?.mod || 0)) + (buffInfo?.totalCheckMod || 0);
-      const skillLabel = isDis ? "Spellcraft" : (disc?.label || "Craft");
-      const res = await executeItemSalvageOrDisenchant(this.actor, targetItem, { mode, skillMod, skillLabel, timeMinutes });
-      if (res?.rewards?.length) {
+      const is10x = getSafeSetting("enable10xGranularity", true) !== false && !this.actor.flags?.[MODULE_ID]?.disable10x;
+      const res = await executeItemSalvageOrDisenchant(this.actor, targetItem, {
+        mode,
+        bonusMod: buffInfo?.totalCheckMod || 0,
+        timeMinutes,
+        is10x,
+        gmConfig: gmCfgSalv
+      });
+      if (res?.ruined) {
+        ui.notifications.warn(`${isDis ? "Arcane Disenchant collapsed" : "Salvage ruined"}! ${targetItem.name} was destroyed with no usable yield.`);
+      } else if (res?.rewards?.length) {
         ui.notifications.info(`${isDis ? "Disenchanted" : "Salvaged"} ${targetItem.name}: ${res.rewards.join(", ")}`);
       }
       if (!this.actor.items.get(targetItem.id)) this.selectedSalvageItem = null;

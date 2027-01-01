@@ -15,6 +15,12 @@
  */
 
 import { getHarvestGmConfig } from "./harvest-salvage.mjs";
+import {
+  DEFAULT_NODE_SKILL_RULES,
+  getEffectiveSkillRule,
+  formatSkillRuleSummary,
+  resolveActorSkillFromRule
+} from "./skill-routing.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2 } = foundry.applications.api;
@@ -248,70 +254,20 @@ function _getActorItems(actor) {
  * Evaluates the gatherer's best matching PF1e skill & rank for a Resource Node archetype,
  * plus whether they carry an appropriate gathering tool.
  */
-export function evaluateGathererForNode(actor, nodeTypeId) {
+export function evaluateGathererForNode(actor, nodeTypeId, gmConfig = null) {
   const def = RESOURCE_NODE_TYPES[nodeTypeId] || RESOURCE_NODE_TYPES.ore;
-  const candidates = [];
-
-  const skillsObj = actor?.system?.skills || {};
-  for (const key of (def.skillKeys || [])) {
-    const sk = skillsObj[key];
-    if (sk && Number.isFinite(Number(sk.mod))) {
-      candidates.push({
-        key,
-        label: sk.name || key.toUpperCase(),
-        mod: Number(sk.mod),
-        rank: Number(sk.rank ?? 0)
-      });
-    }
-  }
-  // Also scan Craft / Profession sub-skills on PF1e v12 actors
-  for (const parentKey of ["crf", "pro"]) {
-    const subMap = skillsObj[parentKey]?.subSkills || {};
-    for (const [subId, sub] of Object.entries(subMap)) {
-      const lbl = String(sub?.name || subId || "");
-      if (def.skillNamePattern.test(lbl)) {
-        candidates.push({
-          key: `${parentKey}.${subId}`,
-          label: `${parentKey === "crf" ? "Craft" : "Profession"} (${lbl})`,
-          mod: Number(sub?.mod ?? 0),
-          rank: Number(sub?.rank ?? 0)
-        });
-      }
-    }
-  }
-  // Also scan embedded skill items if present
-  for (const sk of (actor?.itemTypes?.skill || [])) {
-    const hay = `${sk.system?.identifier || ""} ${sk.name || ""}`;
-    if (def.skillNamePattern.test(hay)) {
-      candidates.push({
-        key: sk.id,
-        label: sk.name || "Skill",
-        mod: Number(sk.system?.mod ?? 0),
-        rank: Number(sk.system?.rank ?? 0)
-      });
-    }
-  }
-
-  // Prefer trained skills first, then highest modifier
-  candidates.sort((a, b) => {
-    const aTr = a.rank > 0 ? 1 : 0;
-    const bTr = b.rank > 0 ? 1 : 0;
-    if (aTr !== bTr) return bTr - aTr;
-    return b.mod - a.mod;
+  const cfg = gmConfig || getHarvestGmConfig();
+  const rule = getEffectiveSkillRule(DEFAULT_NODE_SKILL_RULES, def.id, cfg?.nodeSkillOverrides);
+  const best = resolveActorSkillFromRule(actor, rule, {
+    fallbackAbility: "wis",
+    fallbackLabel: "Untrained Check"
   });
-
-  const best = candidates[0] || {
-    key: "untrained",
-    label: "Untrained Check",
-    mod: Number(actor?.system?.abilities?.wis?.mod ?? 0),
-    rank: 0
-  };
-
   const hasTool = _getActorItems(actor).some(i => def.toolPattern.test(String(i.name || "")));
   return {
     skill: best,
     isTrained: best.rank > 0,
-    hasTool
+    hasTool,
+    requiredSkillHint: formatSkillRuleSummary(rule)
   };
 }
 
@@ -339,7 +295,7 @@ export async function executeResourceNodeGather(gathererActor, nodeData, {
     return { ok: false, depleted: true, reason: "This resource node is completely depleted or ruined." };
   }
 
-  const evalInfo = evaluateGathererForNode(gathererActor, def.id);
+  const evalInfo = evaluateGathererForNode(gathererActor, def.id, cfg);
   const scale = is10x ? 1 : 0.1;
   const requireProf = cfg.requireHarvestProficiency !== false;
   const untrainedPen = (requireProf && !evalInfo.isTrained) ? Math.round(-40 * scale) : 0;

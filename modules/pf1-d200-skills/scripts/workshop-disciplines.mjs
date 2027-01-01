@@ -4,6 +4,8 @@
  * extracted from player-workshop.mjs for cleaner maintainability.
  */
 
+import { parseKeywordListToRegex } from "./skill-routing.mjs";
+
 export const SMART_DISCIPLINE_CATEGORIES = {
   weapon: {
     label: "Weaponsmith & Ironwork",
@@ -82,8 +84,18 @@ export const SMART_DISCIPLINE_CATEGORIES = {
   }
 };
 
-export function resolveSmartDisciplineType(name, identifier = "") {
+export function resolveSmartDisciplineType(name, identifier = "", tradeSkillOverrides = null) {
   const hay = `${name || ""} ${identifier || ""}`.toLowerCase();
+
+  // 1. Honor GM custom Trade Skill keyword overrides FIRST!
+  if (tradeSkillOverrides && typeof tradeSkillOverrides === "object") {
+    for (const [typeKey, ov] of Object.entries(tradeSkillOverrides)) {
+      if (!ov || !ov.keywords || !SMART_DISCIPLINE_CATEGORIES[typeKey]) continue;
+      const rx = parseKeywordListToRegex(ov.keywords);
+      if (rx && rx.test(hay)) return typeKey;
+    }
+  }
+
   const shortKeyMap = {
     cw: "weapon",
     wea: "weapon",

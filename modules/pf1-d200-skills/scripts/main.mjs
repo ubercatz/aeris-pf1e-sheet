@@ -26,6 +26,7 @@ import {
   evaluateMonsterHarvestOutcome,
   evaluateItemSalvagePreview,
   executeItemSalvageOrDisenchant,
+  getBestSalvageOrDisenchantSkill,
   injectCombatQuickHarvestModifier,
   handleCombatQuickHarvestChatMessage
 } from "./harvest-salvage.mjs";
@@ -426,6 +427,7 @@ Hooks.once("ready", () => {
     evaluateMonsterHarvestOutcome,
     evaluateItemSalvagePreview,
     executeItemSalvageOrDisenchant,
+    getBestSalvageOrDisenchantSkill,
     RESOURCE_NODE_TIERS,
     RESOURCE_NODE_RICHNESS,
     RESOURCE_NODE_TYPES,

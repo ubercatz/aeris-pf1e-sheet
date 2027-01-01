@@ -41,10 +41,14 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   enable4HourShift: true,
   enable8HourShift: true,
   enableWeeklyShift: true,
-  // Salvage & Disenchant Time Allotment (minutes)
+  // Salvage & Disenchant Time Allotment, Calibrated DCs & Proficiency Gate
   salvageMinutesLight: 15,
   salvageMinutesHeavy: 30,
   disenchantMinutes: 30,
+  salvageBaseDc: 140,
+  disenchantBaseDc: 170,
+  salvageRuinMargin: 50,
+  requireSalvageProficiency: true,
   // Speed & Variance Tuning
   mundaneSpeedDivisor: 1500,
   magicSpeedDivisor: 300,
@@ -119,7 +123,10 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
     alchemy: 1,
     calligraphy: 1,
     poison: 1
-  }
+  },
+  // GM Governing Skill Overrides (Workshop Trades + Salvage / Disenchant)
+  tradeSkillOverrides: {},
+  salvageSkillOverrides: {}
 };
 
 export function getWorkshopGmConfig() {
@@ -130,6 +137,12 @@ export function getWorkshopGmConfig() {
       ...saved,
       disabledAbilities: { ...(saved.disabledAbilities || {}) },
       customAbilityRules: Array.isArray(saved.customAbilityRules) ? saved.customAbilityRules : [],
+      reworkMinFacetsByTrade: {
+        ...DEFAULT_WORKSHOP_GM_CONFIG.reworkMinFacetsByTrade,
+        ...(saved.reworkMinFacetsByTrade || {})
+      },
+      tradeSkillOverrides: { ...(saved.tradeSkillOverrides || {}) },
+      salvageSkillOverrides: { ...(saved.salvageSkillOverrides || {}) },
       rankEnhancementCaps: {
         ...DEFAULT_WORKSHOP_GM_CONFIG.rankEnhancementCaps,
         ...(saved.rankEnhancementCaps || {})

@@ -5,6 +5,17 @@
  */
 
 import { applyGranularRollVarianceToItem, getVarianceVisualMeta, SettingsHelpKit } from "./core-bridge.mjs";
+import { getWorkshopGmConfig } from "./artisan-tools-registry.mjs";
+import {
+  DEFAULT_HARVEST_SKILL_RULES,
+  DEFAULT_NODE_SKILL_RULES,
+  DEFAULT_SALVAGE_SKILL_RULES,
+  PF1E_STANDARD_SKILL_CHOICES,
+  getEffectiveSkillRule,
+  formatSkillRuleSummary,
+  resolveActorSkillFromRule,
+  parseSkillKeyList
+} from "./skill-routing.mjs";
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2, DialogV2 } = foundry.applications.api;
@@ -27,7 +38,9 @@ export const DEFAULT_HARVEST_GM_CONFIG = {
   combatQuickHarvestBaseChancePct: 20,
   combatQuickHarvestCritBonusPct: 15,
   combatQuickHarvestMaxPerTarget: 2,
-  allocatedActorIds: []
+  allocatedActorIds: [],
+  harvestSkillOverrides: {},
+  nodeSkillOverrides: {}
 };
 
 export const CREATURE_SIZE_HARVEST_CAPACITY = {
@@ -67,10 +80,17 @@ export function getHarvestGmConfig() {
     return {
       ...DEFAULT_HARVEST_GM_CONFIG,
       ...saved,
-      allocatedActorIds: Array.isArray(saved.allocatedActorIds) ? saved.allocatedActorIds : []
+      allocatedActorIds: Array.isArray(saved.allocatedActorIds) ? saved.allocatedActorIds : [],
+      harvestSkillOverrides: { ...(saved.harvestSkillOverrides || {}) },
+      nodeSkillOverrides: { ...(saved.nodeSkillOverrides || {}) }
     };
   } catch (e) {
-    return { ...DEFAULT_HARVEST_GM_CONFIG, allocatedActorIds: [] };
+    return {
+      ...DEFAULT_HARVEST_GM_CONFIG,
+      allocatedActorIds: [],
+      harvestSkillOverrides: {},
+      nodeSkillOverrides: {}
+    };
   }
 }
 
@@ -239,7 +259,7 @@ export function detectCreatureHarvestTable(targetActor, cfg = getHarvestGmConfig
   const dcPerCr = Number(cfg?.harvestDcPerCr ?? 12);
   const baseDc = Math.round(dcBase + (Math.min(25, cr) * dcPerCr));
   const { sizeKey, sizeLabel, maxPortions } = getCreatureHarvestCapacity(targetActor);
-  const skillMeta = HARVEST_CATEGORY_SKILL_MAP[category] || HARVEST_CATEGORY_SKILL_MAP.magicalBeast;
+  const skillRule = getEffectiveSkillRule(DEFAULT_HARVEST_SKILL_RULES, category, cfg?.harvestSkillOverrides);
 
   return {
     category,
@@ -249,72 +269,21 @@ export function detectCreatureHarvestTable(targetActor, cfg = getHarvestGmConfig
     sizeKey,
     sizeLabel,
     maxPortions,
-    requiredSkillHint: skillMeta.label,
+    requiredSkillHint: formatSkillRuleSummary(skillRule),
     entries: baseEntries
   };
 }
 
 /**
  * Resolves the harvester's best matching skill for a specific creature category,
- * enforcing trained skill proficiency (`rank > 0`) when `requireHarvestProficiency` is enabled.
+ * honoring GM `harvestSkillOverrides` and enforcing trained skill proficiency (`rank > 0`).
  */
 export function getBestHarvestSkillForCategory(harvesterActor, category = "magicalBeast", { is10x = true, cfg = getHarvestGmConfig() } = {}) {
-  const map = HARVEST_CATEGORY_SKILL_MAP[category] || HARVEST_CATEGORY_SKILL_MAP.magicalBeast;
-  const candidates = [];
-  const skillsObj = harvesterActor?.system?.skills || {};
-
-  // 1. Standard PF1e skills (keyed directly under system.skills)
-  for (const key of map.keys) {
-    const s = skillsObj[key];
-    if (s && Number.isFinite(Number(s.mod))) {
-      candidates.push({
-        key,
-        label: s.name || key.toUpperCase(),
-        mod: Number(s.mod),
-        rank: Number(s.rank ?? 0)
-      });
-    }
-  }
-
-  // 2. Sub-skills under crf (Craft) and pro (Profession)
-  for (const parentKey of ["crf", "pro"]) {
-    const subSkills = skillsObj[parentKey]?.subSkills || {};
-    for (const [subKey, sub] of Object.entries(subSkills)) {
-      const lbl = String(sub?.name || subKey || "");
-      if (map.rx.test(lbl)) {
-        candidates.push({
-          key: `${parentKey}.${subKey}`,
-          label: `${parentKey === "crf" ? "Craft" : "Profession"} (${lbl})`,
-          mod: Number(sub.mod ?? 0),
-          rank: Number(sub.rank ?? 0)
-        });
-      }
-    }
-  }
-
-  // 3. Skill items if present on sheet
-  for (const sk of (harvesterActor?.itemTypes?.skill || [])) {
-    const hay = `${sk.system?.identifier || ""} ${sk.name || ""}`;
-    if (map.rx.test(hay)) {
-      candidates.push({
-        key: sk.system?.identifier || sk.name,
-        label: sk.name || "Harvest Skill",
-        mod: Number(sk.system?.mod ?? 0),
-        rank: Number(sk.system?.rank ?? 0)
-      });
-    }
-  }
-
-  // Prefer trained candidates (rank > 0) over untrained!
-  const trainedList = candidates.filter(c => c.rank > 0).sort((a, b) => b.mod - a.mod);
-  const allSorted = candidates.sort((a, b) => b.mod - a.mod);
-
-  const chosen = trainedList[0] || allSorted[0] || {
-    key: map.keys[0] || "sur",
-    label: map.label.split("/")[0].trim(),
-    mod: Number(harvesterActor?.system?.abilities?.wis?.mod ?? 0),
-    rank: 0
-  };
+  const rule = getEffectiveSkillRule(DEFAULT_HARVEST_SKILL_RULES, category, cfg?.harvestSkillOverrides);
+  const chosen = resolveActorSkillFromRule(harvesterActor, rule, {
+    fallbackAbility: "wis",
+    fallbackLabel: "Survival"
+  });
 
   const enforceProf = cfg?.requireHarvestProficiency !== false;
   const trained = chosen.rank > 0;
@@ -333,7 +302,7 @@ export function getBestHarvestSkillForCategory(harvesterActor, category = "magic
     canCareful: !enforceProf || (trained && chosen.rank >= carefulReq),
     canFullDress: !enforceProf || trained,
     canRare: !enforceProf || trained,
-    requiredSkillHint: map.label
+    requiredSkillHint: formatSkillRuleSummary(rule)
   };
 }
 
@@ -860,12 +829,39 @@ export function openMonsterHarvestDialog() {
 // ─── WORKSHOP PHYSICAL SALVAGE & ARCANE DISENCHANT ENGINE ───────────────────
 
 /**
- * Computes expected material & arcane residue returns for Salvaging or Disenchanting an item.
+ * Resolves the actor's best governing skill for Physical Salvage (`mode: "salvage"`)
+ * or Arcane Disenchant (`mode: "disenchant"`), honoring GM `salvageSkillOverrides`
+ * and `requireSalvageProficiency`.
  */
-export function evaluateItemSalvagePreview(item) {
+export function getBestSalvageOrDisenchantSkill(actor, mode = "salvage", { is10x = true, gmConfig = null } = {}) {
+  const cfg = gmConfig || getWorkshopGmConfig();
+  const keyMode = mode === "disenchant" ? "disenchant" : "salvage";
+  const rule = getEffectiveSkillRule(DEFAULT_SALVAGE_SKILL_RULES, keyMode, cfg?.salvageSkillOverrides);
+  const chosen = resolveActorSkillFromRule(actor, rule, {
+    fallbackAbility: "int",
+    fallbackLabel: keyMode === "disenchant" ? "Spellcraft" : "Craft"
+  });
+  const enforceProf = cfg?.requireSalvageProficiency !== false;
+  const trained = chosen.rank > 0;
+  const untrainedPenalty = (!trained && enforceProf) ? (is10x ? -40 : -4) : 0;
+  return {
+    ...chosen,
+    trained,
+    enforceProf,
+    untrainedPenalty,
+    effectiveMod: chosen.mod + untrainedPenalty,
+    canRecoverRare: !enforceProf || trained,
+    requiredSkillHint: formatSkillRuleSummary(rule)
+  };
+}
+
+/**
+ * Computes expected material & arcane residue returns and calibrated DCs for Salvaging or Disenchanting an item.
+ */
+export function evaluateItemSalvagePreview(item, gmConfig = null) {
   if (!item) return null;
+  const cfg = gmConfig || getWorkshopGmConfig();
   const name = String(item.name || "").toLowerCase();
-  const type = String(item.type || "").toLowerCase();
   const enh = Number(item.system?.enh ?? item.system?.armor?.enh ?? 0);
   const enhTier = enh >= 10 ? Math.floor(enh / 10) : enh;
   const cl = Number(item.system?.cl || 0);
@@ -877,11 +873,12 @@ export function evaluateItemSalvagePreview(item) {
   let matName = "Steel Ingot";
   let matPrice = 5;
   let matImg = "icons/commodities/metal/ingot-iron.webp";
-  if (/adamantine/.test(name)) { matName = "Adamantine Ingot"; matPrice = 1500; }
-  else if (/mithral/.test(name)) { matName = "Mithral Ingot"; matPrice = 500; matImg = "icons/commodities/metal/ingot-silver.webp"; }
+  let isExoticMat = false;
+  if (/adamantine/.test(name)) { matName = "Adamantine Ingot"; matPrice = 1500; isExoticMat = true; }
+  else if (/mithral/.test(name)) { matName = "Mithral Ingot"; matPrice = 500; matImg = "icons/commodities/metal/ingot-silver.webp"; isExoticMat = true; }
   else if (/cold\s*iron/.test(name)) { matName = "Cold Iron Ingot"; matPrice = 50; }
   else if (/silver/.test(name)) { matName = "Alchemical Silver Bar"; matPrice = 25; matImg = "icons/commodities/metal/ingot-silver.webp"; }
-  else if (/dragonhide|dragon\s*scale/.test(name)) { matName = "Dragon Scales / Hide"; matPrice = 250; matImg = "icons/svg/shield.svg"; }
+  else if (/dragonhide|dragon\s*scale/.test(name)) { matName = "Dragon Scales / Hide"; matPrice = 250; matImg = "icons/svg/shield.svg"; isExoticMat = true; }
   else if (/darkwood/.test(name)) { matName = "Darkwood Plank"; matPrice = 50; matImg = "icons/svg/chest.svg"; }
   else if (/\b(leather|hide|boot|glove|belt|bag|cloak|robe|cloth|silk)\b/.test(name)) { matName = "Treated Leather"; matPrice = 4; matImg = "icons/svg/item-bag.svg"; }
   else if (/\b(bow|crossbow|club|staff|wood|spear|lute|harp|chest)\b/.test(name)) { matName = "Crafting Timber"; matPrice = 3; matImg = "icons/svg/chest.svg"; }
@@ -899,36 +896,88 @@ export function evaluateItemSalvagePreview(item) {
     else if (priceGp >= 6000 || cl >= 9 || enhTier >= 3) catalystItem = { name: "Pure Mana Crystal", price: 250, img: "icons/svg/aura.svg" };
   }
 
+  const salvBase = Math.max(80, Number(cfg?.salvageBaseDc ?? 140));
+  const disBase = Math.max(100, Number(cfg?.disenchantBaseDc ?? 170));
+  const salvageDc = salvBase + (enhTier * 20) + (isExoticMat ? 25 : 0);
+  const disenchantDc = disBase + (Math.max(enhTier, Math.ceil(cl / 2)) * 25);
+
   return {
     item,
     isMagic,
+    isExoticMat,
     enhTier,
     cl,
     priceGp,
-    salvageDc: 130 + (enhTier * 15),
-    disenchantDc: 150 + (Math.max(enhTier, Math.ceil(cl / 2)) * 20),
+    salvageDc,
+    disenchantDc,
+    ruinMargin: Math.max(20, Number(cfg?.salvageRuinMargin ?? 50)),
     physical: { name: matName, qty: basePhysQty, price: matPrice, img: matImg },
     arcane: { residueQty, catalyst: catalystItem }
   };
 }
 
-export async function executeItemSalvageOrDisenchant(actor, item, { mode = "salvage", skillMod = 0, skillLabel = "Craft", timeMinutes = 15 } = {}) {
-  const prev = evaluateItemSalvagePreview(item);
+export async function executeItemSalvageOrDisenchant(actor, item, {
+  mode = "salvage",
+  skillMod = null,
+  bonusMod = 0,
+  skillLabel = null,
+  timeMinutes = 15,
+  is10x = true,
+  gmConfig = null,
+  rollFn = null,
+  postChat = true
+} = {}) {
+  const cfg = gmConfig || getWorkshopGmConfig();
+  const prev = evaluateItemSalvagePreview(item, cfg);
   if (!prev) return null;
-  const dc = mode === "disenchant" ? prev.disenchantDc : prev.salvageDc;
-  const roll = await new Roll("1d200 + @mod", { mod: skillMod }).evaluate();
-  const dieRes = roll.terms[0]?.results?.[0]?.result ?? (roll.total - skillMod);
-  const mos = roll.total - dc;
-  const yieldMult = (mos >= 50 || dieRes >= 191) ? 1.5 : mos >= 0 ? 1.0 : 0.5;
-  const isRefinedBonus = mos >= 60 || dieRes >= 191;
+
+  const scale = is10x ? 1 : 0.1;
+  const resolvedSkill = getBestSalvageOrDisenchantSkill(actor, mode, { is10x, gmConfig: cfg });
+  const effMod = skillMod != null
+    ? Math.round(Number(skillMod) + Number(bonusMod || 0))
+    : Math.round(resolvedSkill.effectiveMod + Number(bonusMod || 0));
+  const effLabel = skillLabel || resolvedSkill.label;
+  const dc = Math.max(is10x ? 80 : 8, Math.round((mode === "disenchant" ? prev.disenchantDc : prev.salvageDc) * scale));
+
+  const dieFormula = is10x ? "1d200" : "1d20";
+  let dieRes = 0;
+  if (typeof rollFn === "function") {
+    dieRes = Math.round(Number(await rollFn(dieFormula)));
+  } else {
+    const r = await new Roll(dieFormula).evaluate();
+    dieRes = Math.round(r.total);
+  }
+  const total = dieRes + effMod;
+  const mos = total - dc;
+  const isFumble = is10x ? dieRes <= 10 : dieRes === 1;
+  const isCrit = is10x ? dieRes >= 191 : dieRes === 20;
+  const ruinMargin = Math.max(is10x ? 20 : 2, Math.round(prev.ruinMargin * scale));
+
+  let verdict = "clean";
+  let yieldMult = 1.0;
+  if (isFumble || mos <= -ruinMargin) {
+    verdict = "ruined";
+    yieldMult = 0;
+  } else if (mos < 0) {
+    verdict = "partial";
+    yieldMult = 0.5;
+  } else if (mos >= Math.round(50 * scale) || isCrit) {
+    verdict = "pristine";
+    yieldMult = 1.5;
+  }
+
+  if (!resolvedSkill.trained && resolvedSkill.enforceProf && yieldMult > 0) {
+    yieldMult = Math.max(0.25, yieldMult * 0.5);
+  }
+  const isRefinedBonus = verdict === "pristine" && resolvedSkill.canRecoverRare && (mos >= Math.round(60 * scale) || isCrit);
 
   const rewards = [];
   const grantLoot = async (name, qty, price, img) => {
     if (qty <= 0) return;
-    const existing = actor.items.find(i => i.name.toLowerCase() === name.toLowerCase() && i.type === "loot");
-    if (existing) {
+    const existing = actor.items?.find?.(i => i.name.toLowerCase() === name.toLowerCase() && i.type === "loot");
+    if (existing && typeof existing.update === "function") {
       await existing.update({ "system.quantity": (existing.system?.quantity ?? 1) + qty });
-    } else {
+    } else if (typeof actor.createEmbeddedDocuments === "function") {
       await actor.createEmbeddedDocuments("Item", [{
         name,
         type: "loot",
@@ -936,45 +985,59 @@ export async function executeItemSalvageOrDisenchant(actor, item, { mode = "salv
         system: { subType: "tradeGoods", quantity: qty, price: { base: price, unit: "gp" }, weight: { value: 0.5 }, identified: true }
       }]);
     }
-    rewards.push(`${qty}× ${name}`);
+    rewards.push(`${qty}x ${name}`);
   };
 
-  if (mode === "disenchant" && prev.isMagic) {
-    const resQty = Math.max(1, Math.round(prev.arcane.residueQty * yieldMult));
-    await grantLoot("Arcane Residue", resQty, 5, "icons/svg/aura.svg");
-    if (prev.arcane.catalyst && mos >= 0) {
-      await grantLoot(prev.arcane.catalyst.name, 1, prev.arcane.catalyst.price, prev.arcane.catalyst.img);
-    }
-    if (mos >= 40) {
-      await grantLoot(prev.physical.name, 1, prev.physical.price, prev.physical.img);
-    }
-  } else {
-    const physQty = Math.max(1, Math.round(prev.physical.qty * yieldMult));
-    const matLabel = (isRefinedBonus && /^(Steel|Mithral|Adamantine|Cold Iron|Crafting Timber|Treated Leather)/i.test(prev.physical.name))
-      ? `Refined ${prev.physical.name}`
-      : prev.physical.name;
-    await grantLoot(matLabel, physQty, isRefinedBonus ? prev.physical.price * 2 : prev.physical.price, prev.physical.img);
-    if (prev.isMagic && mos >= 0) {
-      await grantLoot("Arcane Residue", Math.max(1, Math.floor(prev.arcane.residueQty * 0.5)), 5, "icons/svg/aura.svg");
+  if (yieldMult > 0) {
+    if (mode === "disenchant" && prev.isMagic) {
+      const resQty = Math.max(1, Math.round(prev.arcane.residueQty * yieldMult));
+      await grantLoot("Arcane Residue", resQty, 5, "icons/svg/aura.svg");
+      if (prev.arcane.catalyst && mos >= 0 && resolvedSkill.canRecoverRare) {
+        await grantLoot(prev.arcane.catalyst.name, 1, prev.arcane.catalyst.price, prev.arcane.catalyst.img);
+      }
+      if (mos >= Math.round(40 * scale) && resolvedSkill.canRecoverRare) {
+        await grantLoot(prev.physical.name, 1, prev.physical.price, prev.physical.img);
+      }
+    } else {
+      const physQty = Math.max(1, Math.round(prev.physical.qty * yieldMult));
+      const matLabel = (isRefinedBonus && /^(Steel|Mithral|Adamantine|Cold Iron|Crafting Timber|Treated Leather)/i.test(prev.physical.name))
+        ? `Refined ${prev.physical.name}`
+        : prev.physical.name;
+      await grantLoot(matLabel, physQty, isRefinedBonus ? prev.physical.price * 2 : prev.physical.price, prev.physical.img);
+      if (prev.isMagic && mos >= 0 && resolvedSkill.canRecoverRare) {
+        await grantLoot("Arcane Residue", Math.max(1, Math.floor(prev.arcane.residueQty * 0.5)), 5, "icons/svg/aura.svg");
+      }
     }
   }
 
   const curQty = Number(item.system?.quantity ?? 1);
-  if (curQty <= 1) await item.delete();
-  else await item.update({ "system.quantity": curQty - 1 });
+  if (curQty <= 1 && typeof item.delete === "function") await item.delete();
+  else if (typeof item.update === "function") await item.update({ "system.quantity": curQty - 1 });
 
-  await ChatMessage.create({
-    speaker: ChatMessage.getSpeaker({ actor }),
-    content: `
-      <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${mode === "disenchant" ? "#9b59b6" : "#e67e22"};">
-        <strong>${mode === "disenchant" ? "Arcane Disenchant" : "Physical Salvage"}: ${escHtml(item.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(${formatDurationMinutes(timeMinutes)})</span></strong>
-        <div style="font-size:0.84em; margin:3px 0;">${escHtml(actor.name)} rolled ${escHtml(skillLabel)} <code>1d200(${dieRes}) + ${skillMod} = ${roll.total}</code> vs DC ${dc}</div>
-        <div style="font-size:0.85em;"><strong>Recovered:</strong> ${rewards.map(escHtml).join(", ")}</div>
-      </div>
-    `
-  });
+  if (postChat && typeof ChatMessage !== "undefined") {
+    const borderCol = verdict === "ruined" ? "#e74c3c" : verdict === "pristine" ? "#f5c542" : (mode === "disenchant" ? "#9b59b6" : "#e67e22");
+    const verdictLabel = verdict === "ruined"
+      ? (mode === "disenchant" ? "Arcane Collapse — Item Shattered into Worthless Slag!" : "Ruined Salvage — Item Destroyed with No Usable Stock!")
+      : verdict === "pristine"
+        ? "Pristine Recovery (1.5x Yield)"
+        : verdict === "partial"
+          ? "Rough Recovery (Reduced Yield)"
+          : "Clean Recovery";
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `
+        <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${borderCol};">
+          <strong>${mode === "disenchant" ? "Arcane Disenchant" : "Physical Salvage"}: ${escHtml(item.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(${formatDurationMinutes(timeMinutes)})</span></strong>
+          <div style="font-size:0.84em; margin:3px 0;">${escHtml(actor.name)} rolled ${escHtml(effLabel)} <code>${dieFormula}(${dieRes}) ${effMod >= 0 ? "+" : ""}${effMod} = ${total}</code> vs DC ${dc} — <strong>${escHtml(verdictLabel)}</strong></div>
+          ${rewards.length
+            ? `<div style="font-size:0.85em;"><strong>Recovered:</strong> ${rewards.map(escHtml).join(", ")}</div>`
+            : `<div style="font-size:0.85em; color:#c0392b;">Nothing usable could be salvaged from the destroyed remains.</div>`}
+        </div>
+      `
+    });
+  }
 
-  return { rewards, roll, mos, timeMinutes };
+  return { rewards, total, dieRes, dc, mos, verdict, ruined: verdict === "ruined", skill: resolvedSkill, timeMinutes };
 }
 
 // ─── GM HARVEST & COMBAT QUICK-HARVEST TUNING DIALOG ────────────────────────
@@ -1146,6 +1209,26 @@ export const HARVEST_SETTING_DOCS = {
     example: "With 20% base and +15% crit bonus, critting jumps the baseline chance to 35% and can drop rare cores.",
     impact: "Raise to +30% to make critical carves feel dramatic.",
     related: ["Base Drop Chance %"]
+  },
+  harvestSkillOverrides: {
+    label: "Governing Skills — Monster Harvesting (By Creature Type)",
+    category: "Governing Skills",
+    defaultLabel: "PF1e Creature Defaults",
+    shortHint: "Customize which standard PF1e skills and custom Craft/Profession keywords govern harvesting for each of the 11 creature types.",
+    description: "Lets the GM remap any creature category to use different standard PF1e skill keys (such as sur, hea, kar, kna, kre, kpl, kdu, ken, spl, umd) and/or custom Craft or Profession sub-skill keywords (such as hunter, butcher, skinner, taxidermy).",
+    example: "Add 'taxidermy, hunter' to Dragon so Profession (Monster Hunter) or Craft (Taxidermy) counts as trained proficiency for dragon harvesting.",
+    impact: "Updates both the Trained Proficiency Gate and the best skill rolled in the Monster Harvest dialog.",
+    related: ["Governing Skills — World Resource Nodes"]
+  },
+  nodeSkillOverrides: {
+    label: "Governing Skills — World Resource Nodes",
+    category: "Governing Skills",
+    defaultLabel: "PF1e Node Defaults",
+    shortHint: "Customize which standard PF1e skills and custom Craft/Profession keywords govern each of the 6 Resource Node archetypes.",
+    description: "Controls which standard skills and custom Profession/Craft names count as trained when gathering from Ore Veins, Herb Patches, Ancient Timber Groves, Arcane Ley-Crystals, Venomous Nests, and Ruin Salvage Caches.",
+    example: "Add 'prospector' to Ore Vein or 'forager' to Herb Patch so custom player professions work seamlessly.",
+    impact: "Immediately updates both trained checks and the required skill hint on all spawned Resource Nodes.",
+    related: ["Governing Skills — Monster Harvesting (By Creature Type)"]
   }
 };
 
@@ -1214,7 +1297,7 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
           </div>
         </div>
 
-        <div class="aeris-card">
+        <div class="aeris-card" style="margin-bottom:10px;">
           <div class="aeris-section-title" style="margin-bottom:6px;">4. Allocate Combat Quick Harvest to Specific Characters</div>
           <div style="font-size:0.8em; color:var(--aeris-text-muted); margin-bottom:6px;">Check any PC to grant them the <strong>Quick Harvest / Carve Flesh</strong> conditional toggle on their PF1e attack roll dialogs:</div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
@@ -1226,6 +1309,50 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
             `).join("") || '<span style="color:var(--aeris-text-muted);">No player characters found in world.</span>'}
           </div>
         </div>
+
+        <div class="aeris-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <div class="aeris-section-title" style="margin:0;">5. Governing Skills — Monster Harvesting &amp; Resource Nodes</div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              ${SettingsHelpKit.renderHelpButton("harvestSkillOverrides", D.harvestSkillOverrides)}
+              ${SettingsHelpKit.renderHelpButton("nodeSkillOverrides", D.nodeSkillOverrides)}
+              <button type="button" id="hgm-reset-skills-btn" class="aeris-btn-mini">Reset Skill Mappings</button>
+            </div>
+          </div>
+          <div style="font-size:0.76em; color:var(--aeris-text-muted); margin-bottom:8px;">
+            PF1e Skill Keys: <code>${PF1E_STANDARD_SKILL_CHOICES.map(s => `${s.key}=${s.label}`).join(" · ")}</code>
+          </div>
+          <details class="aeris-details" style="margin-bottom:8px;">
+            <summary><strong>Monster Harvesting Governing Skills (11 Creature Types)</strong></summary>
+            <div style="display:flex; flex-direction:column; gap:5px; margin-top:6px;">
+              ${Object.entries(DEFAULT_HARVEST_SKILL_RULES).map(([catId, baseRule]) => {
+                const eff = getEffectiveSkillRule(DEFAULT_HARVEST_SKILL_RULES, catId, cfg.harvestSkillOverrides);
+                return `
+                  <div style="display:grid; grid-template-columns: 115px 150px 1fr; gap:6px; align-items:center; font-size:0.8em;">
+                    <strong>${escHtml(baseRule.label)}</strong>
+                    <input type="text" class="hgm-harv-keys" data-cat="${catId}" value="${escHtml(eff.keys.join(", "))}" placeholder="sur, hea, kar" title="Comma-separated PF1e standard skill keys" />
+                    <input type="text" class="hgm-harv-kw" data-cat="${catId}" value="${escHtml(eff.keywords)}" placeholder="Craft/Prof keywords..." title="Comma-separated Craft/Profession sub-skill keywords" />
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </details>
+          <details class="aeris-details">
+            <summary><strong>World Resource Node Governing Skills (6 Node Archetypes)</strong></summary>
+            <div style="display:flex; flex-direction:column; gap:5px; margin-top:6px;">
+              ${Object.entries(DEFAULT_NODE_SKILL_RULES).map(([nodeId, baseRule]) => {
+                const eff = getEffectiveSkillRule(DEFAULT_NODE_SKILL_RULES, nodeId, cfg.nodeSkillOverrides);
+                return `
+                  <div style="display:grid; grid-template-columns: 145px 140px 1fr; gap:6px; align-items:center; font-size:0.8em;">
+                    <strong>${escHtml(baseRule.label)}</strong>
+                    <input type="text" class="hgm-node-keys" data-node="${nodeId}" value="${escHtml(eff.keys.join(", "))}" placeholder="kdu, sur" title="Comma-separated PF1e standard skill keys" />
+                    <input type="text" class="hgm-node-kw" data-node="${nodeId}" value="${escHtml(eff.keywords)}" placeholder="Craft/Prof keywords..." title="Comma-separated Craft/Profession sub-skill keywords" />
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </details>
+        </div>
       </form>
     `,
     buttons: [
@@ -1235,6 +1362,24 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
         default: true,
         callback: async (_ev, _btn, dialog) => {
           const el = dialog.element;
+          const nextHarvestSkills = {};
+          for (const catId of Object.keys(DEFAULT_HARVEST_SKILL_RULES)) {
+            const kVal = parseSkillKeyList(el.querySelector(`.hgm-harv-keys[data-cat="${catId}"]`)?.value || "");
+            const kwVal = String(el.querySelector(`.hgm-harv-kw[data-cat="${catId}"]`)?.value || "").trim();
+            const def = DEFAULT_HARVEST_SKILL_RULES[catId];
+            if (kVal.join(",") !== def.keys.join(",") || kwVal !== def.keywords) {
+              nextHarvestSkills[catId] = { keys: kVal, keywords: kwVal };
+            }
+          }
+          const nextNodeSkills = {};
+          for (const nodeId of Object.keys(DEFAULT_NODE_SKILL_RULES)) {
+            const kVal = parseSkillKeyList(el.querySelector(`.hgm-node-keys[data-node="${nodeId}"]`)?.value || "");
+            const kwVal = String(el.querySelector(`.hgm-node-kw[data-node="${nodeId}"]`)?.value || "").trim();
+            const def = DEFAULT_NODE_SKILL_RULES[nodeId];
+            if (kVal.join(",") !== def.keys.join(",") || kwVal !== def.keywords) {
+              nextNodeSkills[nodeId] = { keys: kVal, keywords: kwVal };
+            }
+          }
           const next = {
             requireDeadCreature: Boolean(el.querySelector("#hgm-req-dead")?.checked),
             requireHarvestProficiency: Boolean(el.querySelector("#hgm-req-prof")?.checked),
@@ -1253,7 +1398,9 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
             combatQuickHarvestAttackPenalty: Math.min(0, parseInt(el.querySelector("#hgm-quick-pen")?.value, 10) ?? -20),
             combatQuickHarvestBaseChancePct: Math.max(1, Math.min(100, parseInt(el.querySelector("#hgm-quick-chance")?.value, 10) || 20)),
             combatQuickHarvestCritBonusPct: Math.max(0, Math.min(100, parseInt(el.querySelector("#hgm-quick-crit")?.value, 10) ?? 15)),
-            allocatedActorIds: Array.from(el.querySelectorAll(".hgm-alloc-cb:checked")).map(cb => cb.value)
+            allocatedActorIds: Array.from(el.querySelectorAll(".hgm-alloc-cb:checked")).map(cb => cb.value),
+            harvestSkillOverrides: nextHarvestSkills,
+            nodeSkillOverrides: nextNodeSkills
           };
           await game.settings.set(MODULE_ID, "harvestGmConfig", next);
           ui.notifications.info("Saved Harvesting, Resource Node & Quick Harvest settings.");
@@ -1272,6 +1419,21 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
           subHtml: `(${Math.round(v / 10)} in 1x mode)`
         })
       }
+    });
+    dlg.element?.querySelector("#hgm-reset-skills-btn")?.addEventListener("click", () => {
+      for (const [catId, def] of Object.entries(DEFAULT_HARVEST_SKILL_RULES)) {
+        const kEl = dlg.element.querySelector(`.hgm-harv-keys[data-cat="${catId}"]`);
+        const kwEl = dlg.element.querySelector(`.hgm-harv-kw[data-cat="${catId}"]`);
+        if (kEl) kEl.value = def.keys.join(", ");
+        if (kwEl) kwEl.value = def.keywords;
+      }
+      for (const [nodeId, def] of Object.entries(DEFAULT_NODE_SKILL_RULES)) {
+        const kEl = dlg.element.querySelector(`.hgm-node-keys[data-node="${nodeId}"]`);
+        const kwEl = dlg.element.querySelector(`.hgm-node-kw[data-node="${nodeId}"]`);
+        if (kEl) kEl.value = def.keys.join(", ");
+        if (kwEl) kwEl.value = def.keywords;
+      }
+      ui.notifications.info("Reset Harvest & Resource Node skill mappings to defaults (click Save to apply).");
     });
   });
 

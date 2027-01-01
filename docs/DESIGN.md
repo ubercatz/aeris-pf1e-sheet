@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.5.0` · `D200 GM Tools 1.2.0` · `Vitals 1.9.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.6.0` · `D200 GM Tools 1.2.0` · `Vitals 1.9.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -211,7 +211,19 @@ No catch-all "Blacksmith" skill overrides specialists:
   - **Richness Charge Pools:** `Scant (2)` · `Standard (4)` · `Rich (6)` · `Motherlode (10)`.
   - **Tool, Proficiency & Collapse Rules:** Missing gathering tool `-20`, untrained `-40` & rare drops blocked, severe fail ruins half charges, fumble (`1–10`) collapses the entire node.
 - **Combat Quick Harvest:** Conditional attack modifier (`-20` attack in D200) for authorized actors (`20%` base chance, `+15%` on crit, max `2` per target).
-- **Salvage & Disenchant:** `15 min` light gear, `30 min` heavy gear, `30 min` arcane disenchanting.
+- **Physical Salvage & Arcane Disenchant (`harvest-salvage.mjs`):**
+  - **Downtime:** `15 min` light gear, `30 min` heavy gear, `30 min` arcane disenchanting.
+  - **Calibrated DCs (GM-Tunable):** Physical Salvage = `salvageBaseDc (140) + EnhTier * 20` (`+25` for Mithral, Adamantine, or Dragonhide); Arcane Disenchant = `disenchantBaseDc (170) + max(EnhTier, ceil(CL / 2)) * 25`.
+  - **Trained Proficiency Gate (`requireSalvageProficiency: true`):** Untrained characters (`0` ranks in the governing Salvage/Disenchant skill) suffer `-40` penalty (`-4` in 1x), halved yield, and cannot recover **Elemental Catalyst Gems**, **Arcane Spillover**, or **Refined** material upgrades.
+  - **Ruin Risk (`salvageRuinMargin: 50`):** Mild failure recovers `50%` basic stock; severe failure (`>= 50` below DC) or Natural Fumble (`1–10`) shatters/destabilizes the item into **worthless slag (`0` materials recovered)** while still consuming the item.
+
+#### GM-Configurable Governing Skill Routing (`skill-routing.mjs`)
+Every skill-governed subsystem in `D200 Skills` reads from a unified `{ keys, keywords }` rule table so GMs can adapt the suite to any homebrew campaign or custom Profession/Craft list without editing code:
+1. **Monster Harvesting (`harvestSkillOverrides` — 11 Creature Types):** Edited under **GM Suite -> Harvest & Quick-Carve Tuning -> Governing Skills**. Each creature type accepts comma-separated PF1e standard skill keys (`sur`, `hea`, `kar`, `kna`, `kre`, `kpl`, `kdu`, `ken`, `spl`, `umd`, etc.) plus custom Craft/Profession sub-skill keywords (e.g., adding `taxiderm, hunter` lets `Profession (Taxidermist)` count as trained for Dragons).
+2. **World Resource Nodes (`nodeSkillOverrides` — 6 Node Types):** Edited in the same **Harvest & Quick-Carve Tuning** panel (e.g., add `prospector` to Ore Veins or `forager` to Herb Patches).
+3. **Physical Salvage & Arcane Disenchant (`salvageSkillOverrides` — 2 Modes):** Edited under **Workshop Settings -> Stations & Trades -> Governing Skills**. Defaults to `ken, app` + crafting keywords for Physical Salvage and `spl, kar, umd` + arcane keywords for Arcane Disenchant (e.g., add `ddv` to Salvage or `kre` to Disenchant for divine campaigns).
+4. **Workshop Craft / Profession Trades (`tradeSkillOverrides` — 14 Disciplines):** Edited in the same **Workshop Settings -> Stations & Trades** panel. Mapping a standard PF1e skill key (e.g., `hea` into Alchemy or `ken` into Traps) automatically surfaces that ranked skill as a selectable discipline inside the Workshop; custom keywords override default `Craft (...)` / `Profession (...)` routing.
+- Both dialogs include a **Reset Skill Mappings** button and `?` plain-English Setting Guides.
 - **Merchant Shops:** Stock limited variance-rolled curios (`Common`, `Masterwork`, `+1`, etc.) so players can intentionally hunt standout variance rolls.
 
 ---
