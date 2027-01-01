@@ -228,15 +228,27 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
           <h3>Critical Aim (-1x on Called Shot Crits) &amp; Critical Wounds</h3>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.86em; margin-bottom:8px;">
             ${tgl("enableCriticalAim", cfg.enableCriticalAim !== false, true)}
+            ${tgl("autoApplyAfflictionBuff", cfg.autoApplyAfflictionBuff !== false)}
             ${tgl("critWoundEnableThresholds", cfg.critWoundEnableThresholds !== false)}
           </div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em;">
+            ${sld("fortificationSaveRatioPct", cfg.fortificationSaveRatioPct ?? 50, {
+              min: 0, max: 100, step: 10,
+              formatDisplay: v => `${Math.round(v)}% (${(v / 100).toFixed(1)}x)`
+            })}
+            <div class="d200-set-field">
+              <div class="d200-set-head">
+                <label class="d200-set-label" for="va-txt-affliction-dur">Failed Affliction Duration</label>
+                ${hlp("critAfflictionDurationFormula")}
+              </div>
+              <input type="text" id="va-txt-affliction-dur" data-str="critAfflictionDurationFormula" value="${escHtml(cfg.critAfflictionDurationFormula || "1d4")}" style="width:100%;">
+            </div>
+            ${sld("critWoundMaxPerRegion", cfg.critWoundMaxPerRegion ?? 3, { min: 1, max: 5, step: 1, unit: " max" })}
             ${sld("critWoundDmgTakenPct", cfg.critWoundDmgTakenPct ?? 5, { min: 0, max: 25, step: 1, prefix: "+", unit: "%" })}
             ${sld("critWoundSavePenalty1x", cfg.critWoundSavePenalty1x ?? 1, {
               min: 0, max: 5, step: 1,
               formatDisplay: v => v <= 0 ? "0" : `-${Math.round(v)} (-${Math.round(v) * 10} D200)`
             })}
-            ${sld("critWoundMaxPerRegion", cfg.critWoundMaxPerRegion ?? 3, { min: 1, max: 5, step: 1, unit: " max" })}
           </div>
           <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; font-size:0.86em; margin-top:8px;">
             ${sld("critWoundShockThreshold", cfg.critWoundShockThreshold ?? 3, { min: 2, max: 6, step: 1, unit: " wounds" })}
@@ -535,6 +547,7 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         "va-cfg-negativeFloorMultiplier": (v) => `-${Math.round(v)}%`,
         "va-cfg-stackingCalledShotPenalty1x": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
         "va-cfg-traumaSaveBaseDc1x": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
+        "va-cfg-fortificationSaveRatioPct": (v) => `${Math.round(v)}% (${(v / 100).toFixed(1)}x)`,
         "va-cfg-critWoundSavePenalty1x": (v) => v <= 0 ? "0" : `-${Math.round(v)} (-${Math.round(v) * 10} D200)`,
         "va-reg-cspen": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`
       }

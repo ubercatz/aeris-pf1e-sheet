@@ -2,7 +2,7 @@
   "id": "pf1-vital-anatomy",
   "title": "Vitals",
   "description": "Localized body-region health pools, worn gear container, full-screen themed summary views, continuous granular debuffs, limb trauma saving throws, custom event triggers, optional armor/item trauma, and integrated Called Shots for Pathfinder 1e (Classic 1x & D200 10x).",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "socket": true,
   "authors": [
     {

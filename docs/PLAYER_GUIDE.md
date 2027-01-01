@@ -48,7 +48,7 @@ Whenever you see these bolded terms on an item, buff, sheet section, or chat car
 - **Penetration (`Flat` or `%`)**
   Ignores a flat amount or percentage of the target's Flat DR/Energy Resistance **and** `% DR` for matching damage types.
 - **Smooth Fortification (`%`)**
-  Reduces **only the bonus critical hit damage** by a flat percentage instead of Pathfinder's all-or-nothing coin flip. Base weapon damage always lands normally.
+  Reduces **only the bonus critical hit damage** by a flat percentage instead of Pathfinder's all-or-nothing coin flip (base weapon damage always lands normally). Against **Critical Aim**, `100%` Fortification grants full immunity to Critical Afflictions and Critical Wounds, while partial Fortification also adds a bonus to your Fortitude save against **Critical Afflictions** (default **`0.5x` Fortification** — e.g., `50%` Fortification gives **`+25`** Fort save in D200).
 - **Life Leech (`%`) / Temp HP on Hit (`%`)**
   Restores HP or grants Temporary HP equal to a percentage of matching typed damage you deal (click the button on your attack's damage card).
 - **Nonlethal**
@@ -96,7 +96,7 @@ Whenever you see these bolded terms on an item, buff, sheet section, or chat car
 - **Critical Aim (`-1x`)**
   Available **only** when a **Targeted Strike (Called Shot)** confirms a Critical Hit (`x2+`). Right on the chat card, you choose either full critical damage *or* trade **`-1x` Critical Multiplier** (`x2 -> x1`, `x3 -> x2`, `x4 -> x3`) to strike a precision sub-target on that limb (**Head:** Eye, Ear, Neck · **Arm:** Hand · **Torso:** Abdomen, Heart · **Leg:** Tendon · **Wing:** Pinion). Untargeted crits never trigger Critical Aim.
 - **Critical Affliction**
-  The short-term debuff applied by **Critical Aim** (`1d4` rounds; a successful Fortitude save reduces it to `1` round):
+  The short-term debuff applied by **Critical Aim**. Click the **Roll Critical Affliction Save** button right on the chat card (`1d200 + Fortitude + Fortification Bonus - Critical Wound Penalties`): passing reduces the duration to **`1` round**; failing rolls full duration (default **`1d4` rounds**) and can automatically apply a timed Buff on your sheet:
   - **Eye:** *Dazzled* (`-10` Atk & Perception)
   - **Ear:** *Deafened* (`-40` Init & Perception, `20%` spell failure)
   - **Neck:** *Struck Windpipe* (`20%` verbal spell failure + `1d20` bleed)

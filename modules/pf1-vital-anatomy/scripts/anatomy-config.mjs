@@ -159,7 +159,11 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Dazzled",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "-1 Atk & Perception",
-    summaryD200: "-10 Atk & Perception"
+    summaryD200: "-10 Atk & Perception",
+    changes1x: [
+      { target: "attack", val: -1 },
+      { target: "skill.per", val: -1 }
+    ]
   },
   ear: {
     id: "ear",
@@ -168,7 +172,11 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Deafened",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "-4 Initiative, -4 Perception, 20% spell failure",
-    summaryD200: "-40 Initiative, -40 Perception, 20% spell failure"
+    summaryD200: "-40 Initiative, -40 Perception, 20% spell failure",
+    changes1x: [
+      { target: "init", val: -4 },
+      { target: "skill.per", val: -4 }
+    ]
   },
   neck: {
     id: "neck",
@@ -177,7 +185,8 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Struck Windpipe",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "Hoarse whisper (20% verbal spell fail) + 1d4 bleed",
-    summaryD200: "Hoarse whisper (20% verbal spell fail) + 1d20 bleed"
+    summaryD200: "Hoarse whisper (20% verbal spell fail) + 1d20 bleed",
+    changes1x: []
   },
   hand: {
     id: "hand",
@@ -186,7 +195,11 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Stung Grip",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "-2 CMD vs Disarm, -1 attack with that hand",
-    summaryD200: "-20 CMD vs Disarm, -10 attack with that hand"
+    summaryD200: "-20 CMD vs Disarm, -10 attack with that hand",
+    changes1x: [
+      { target: "attack", val: -1 },
+      { target: "cmd", val: -2 }
+    ]
   },
   abdomen: {
     id: "abdomen",
@@ -195,7 +208,13 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Sickened",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "-2 Atk/Dmg/Saves/Skills, cannot run or charge",
-    summaryD200: "-20 Atk/Dmg/Saves/Skills, cannot run or charge"
+    summaryD200: "-20 Atk/Dmg/Saves/Skills, cannot run or charge",
+    changes1x: [
+      { target: "attack", val: -2 },
+      { target: "damage", val: -2 },
+      { target: "allSavingThrows", val: -2 },
+      { target: "skills", val: -2 }
+    ]
   },
   heart: {
     id: "heart",
@@ -204,7 +223,11 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Winded / Fatigued",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "Fatigued (-2 STR/DEX, cannot run or charge)",
-    summaryD200: "Fatigued (-20 STR/DEX, cannot run or charge)"
+    summaryD200: "Fatigued (-20 STR/DEX, cannot run or charge)",
+    changes1x: [
+      { target: "str", val: -2 },
+      { target: "dex", val: -2 }
+    ]
   },
   tendon: {
     id: "tendon",
@@ -213,7 +236,10 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Hamstrung",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "Half speed, -2 Acrobatics",
-    summaryD200: "Half speed, -20 Acrobatics"
+    summaryD200: "Half speed, -20 Acrobatics",
+    changes1x: [
+      { target: "skill.acr", val: -2 }
+    ]
   },
   pinion: {
     id: "pinion",
@@ -222,7 +248,10 @@ export const CRITICAL_SUB_TARGETS = {
     afflictionName: "Clipped Pinion",
     durationText: "1d4 rounds (Fort save: 1 round)",
     summary1x: "-4 Fly, cannot hover or ascend",
-    summaryD200: "-40 Fly, cannot hover or ascend"
+    summaryD200: "-40 Fly, cannot hover or ascend",
+    changes1x: [
+      { target: "skill.fly", val: -4 }
+    ]
   }
 };
 
@@ -558,6 +587,9 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   stackingCalledShotPenalty1x: -2,  // -20 in D200 per additional targeted strike in the same round
   // Critical Aim (-1x Crit Multiplier on Declared Called Shot Crits) & Critical Wounds
   enableCriticalAim: true,
+  fortificationSaveRatioPct: 50,     // % of Smooth Fortification converted into Fortitude Save bonus vs Critical Afflictions (50% -> +25 at 50% Fort in D200)
+  critAfflictionDurationFormula: "1d4", // Duration in rounds on failed Critical Affliction Fortitude save (Pass always reduces to 1 round)
+  autoApplyAfflictionBuff: true,     // Automatically apply a timed PF1e Buff on the defender when a Critical Affliction save resolves
   critWoundDmgTakenPct: 5,           // +5% incoming damage per Critical Wound on that region
   critWoundDmgScope: "region",       // "region" (targeted limb hits only) | "all" (both limb & general HP on targeted hit)
   critWoundSavePenalty1x: 1,         // -1 (-10 in D200) Vitals Trauma & Affliction Save penalty per Critical Wound

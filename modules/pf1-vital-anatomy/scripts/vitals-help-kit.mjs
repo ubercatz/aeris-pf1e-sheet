@@ -382,6 +382,33 @@ export const VITALS_SETTING_DOCS = {
     defaultLabel: "On",
     category: "Critical Aim & Wounds"
   },
+  fortificationSaveRatioPct: {
+    label: "Fortification Save Bonus Scaling (%)",
+    shortHint: "Percentage of the target's Smooth Fortification converted into a Fortitude save bonus against Critical Afflictions (100% Fortification still grants full immunity).",
+    description: "Makes Smooth Fortification act as both Critical Damage Reduction AND resistance against critical rider effects. At 50% (default), a defender with 50% Smooth Fortification receives +25 to Critical Affliction Fortitude saves in D200 (+3 in 1x). At 100%, 50% Fortification grants +50.",
+    example: "At 50% scaling: 25% Fortification -> +13 Fort save, 50% -> +25, 75% -> +38 (100% = full immunity).",
+    impact: "Set to 0% if you want Smooth Fortification to reduce only bonus crit damage without boosting affliction saves.",
+    defaultLabel: "50% (0.5x Fortification)",
+    category: "Critical Aim & Wounds"
+  },
+  autoApplyAfflictionBuff: {
+    label: "Auto-Apply Timed Critical Affliction Buff",
+    shortHint: "Automatically adds a timed PF1e Buff (in rounds) onto the defender when they click Roll Critical Affliction Save.",
+    description: "When enabled, rolling the 1-click Critical Affliction Save from chat automatically applies a clean temporary PF1e Buff (e.g., 'Critical Affliction: Dazzled (Eye)') with the resolved duration (1 round on Pass, rolled duration on Fail) and matching PF1e stat penalties.",
+    example: "Turn OFF if you prefer tracking Critical Afflictions strictly in chat without adding temporary buffs to actor sheets.",
+    impact: "Re-applying the same affliction cleanly refreshes its duration without creating duplicate buffs.",
+    defaultLabel: "On",
+    category: "Critical Aim & Wounds"
+  },
+  critAfflictionDurationFormula: {
+    label: "Failed Affliction Duration (Rounds)",
+    shortHint: "Dice formula rolled for the duration in rounds when a defender fails their Critical Affliction Fortitude save (Passing always reduces to 1 round).",
+    description: "Evaluated cleanly without 10x scaling when a Critical Affliction Fortitude save fails. Passing the save always cuts the duration down to 1 round.",
+    example: "Default '1d4' lasts 1-4 rounds on fail (1 round on pass); change to '1d3' or '2' for shorter tactical debuffs.",
+    impact: "Used directly by the 1-click chat save button and auto-applied timed buffs.",
+    defaultLabel: "1d4",
+    category: "Critical Aim & Wounds"
+  },
   critWoundDmgTakenPct: {
     label: "Critical Wound Damage Vulnerability (% per Wound)",
     shortHint: "Extra percentage damage taken by a wounded region for each Critical Wound stacked on it.",

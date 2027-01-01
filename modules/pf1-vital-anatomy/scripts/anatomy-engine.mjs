@@ -1030,15 +1030,9 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
   if (criticalAim?.subTargetId && gmCfg.enableCriticalAim !== false) {
     const subDef = CRITICAL_SUB_TARGETS[criticalAim.subTargetId];
     if (subDef && subDef.parentGroup === targetRegion.group) {
-      // Respect Smooth Fortification from D200 Core if active
-      let fortPct = 0;
-      try {
-        const dcApi = globalThis.D200Core?.DamageConversion;
-        if (typeof dcApi?.collectActorModifiers === "function") {
-          const dMods = dcApi.collectActorModifiers(actor);
-          fortPct = Math.max(0, Math.min(100, Number(dMods?.fortificationPct || 0)));
-        }
-      } catch (_e) {}
+      // Respect Smooth Fortification from D200 Core if active (100% blocks; partial grants Fort save bonus via fortificationSaveRatioPct)
+      const fortCalc = computeFortificationSaveBonus(actor, beforeState.isD200, gmCfg);
+      const fortPct = fortCalc.fortPct;
 
       if (fortPct >= 100) {
         criticalAimResult = { blockedByFortification: true, fortPct, subTarget: subDef };
@@ -1049,17 +1043,19 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
         addCritWound = 1;
         const maxCw = Math.max(1, Math.min(5, Math.round(Number(gmCfg.critWoundMaxPerRegion ?? 3))));
         const nextCwCount = Math.min(maxCw, (targetRegion.critWounds || 0) + 1);
-        const fortBonus = fortPct > 0 ? Math.round(beforeState.isD200 ? fortPct : (fortPct / 10)) : 0;
+        const fortBonus = fortCalc.bonus;
         const afflictionDc = beforeState.traumaSave.baseDc + Math.max(beforeState.scale, Math.round(limbDmg / 4));
         const multFrom = Math.max(2, Math.round(Number(criticalAim.critMult || 2)));
         const multTo = Math.max(1, multFrom - 1);
         const effSummary = beforeState.isD200 ? subDef.summaryD200 : subDef.summary1x;
+        const durFormula = String(gmCfg.critAfflictionDurationFormula || "1d4").trim() || "1d4";
         criticalAimResult = {
           blockedByFortification: false,
           subTarget: subDef,
           multFrom,
           multTo,
           afflictionDc,
+          fortPct,
           fortBonus,
           nextCritWounds: nextCwCount,
           regionSavePenalty: targetRegion.critWoundSavePenalty
@@ -1067,8 +1063,12 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
         extraChatNotes.push(
           `<div style="font-size:0.83em; margin-top:4px; padding:5px 7px; border-radius:4px; background:rgba(242,207,132,0.12); border:1px solid rgba(242,207,132,0.45); color:#f2cf84;">
             <strong>Critical Aim (-1x: x${multFrom} -> x${multTo}) — ${subDef.label}: ${subDef.afflictionName}</strong>
-            <div style="color:#e6ecf7; margin-top:2px;">${effSummary} · <em>${subDef.durationText}</em> (Fort DC <strong>${afflictionDc}</strong>${targetRegion.critWoundSavePenalty ? `, Vitals Save Penalty ${targetRegion.critWoundSavePenalty}` : ""}${fortBonus ? `, +${fortBonus} Fortification` : ""}).</div>
+            <div style="color:#e6ecf7; margin-top:2px;">${effSummary} · <em>${durFormula} rounds (Fort save: 1 round)</em></div>
+            <div style="color:#cfd8e6; margin-top:2px;">Fort DC <strong>${afflictionDc}</strong>${targetRegion.critWoundSavePenalty ? ` · Crit Wounds ${targetRegion.critWoundSavePenalty}` : ""}${fortBonus ? ` · Fortification +${fortBonus} (${fortPct}%)` : ""}</div>
             <div style="color:#ff9e80; margin-top:2px;">Stamped <strong>+1 Critical Wound</strong> on ${targetRegion.label} (Now <strong>${nextCwCount}/${maxCw}</strong>).</div>
+            <button type="button" class="va-chat-affliction-btn" data-actor-uuid="${actor.uuid}" data-region-id="${regionId}" data-sub-target="${subDef.id}" data-dc="${afflictionDc}" style="margin-top:5px; width:100%; padding:4px 8px; cursor:pointer; background:#7d5a12; color:#fff; border:1px solid #f2cf84; border-radius:4px; font-weight:700;">
+              Roll Critical Affliction Save (${subDef.label} · Fort DC ${afflictionDc})
+            </button>
           </div>`
         );
       }
@@ -1531,6 +1531,31 @@ export async function handleExternalActorHpUpdate(actor, changes) {
 }
 
 /**
+ * Reads Smooth Fortification % from D200 Core (if active) and computes the Fortitude save bonus
+ * against Critical Afflictions using the GM-configurable `fortificationSaveRatioPct` (default 50%).
+ */
+export function getActorSmoothFortificationPct(actor) {
+  try {
+    const dcApi = globalThis.D200Core?.DamageConversion;
+    if (typeof dcApi?.collectActorModifiers === "function") {
+      const dMods = dcApi.collectActorModifiers(actor);
+      return Math.max(0, Math.min(100, Number(dMods?.fortificationPct || 0)));
+    }
+  } catch (_e) {}
+  return 0;
+}
+
+export function computeFortificationSaveBonus(actor, isD200 = true, gmCfg = null) {
+  const cfg = gmCfg || getAnatomyGmConfig();
+  const fortPct = getActorSmoothFortificationPct(actor);
+  const ratio = Math.max(0, Math.min(100, Number(cfg.fortificationSaveRatioPct ?? 50))) / 100;
+  if (fortPct <= 0 || ratio <= 0) return { fortPct, bonus: 0, ratioPct: Math.round(ratio * 100) };
+  const raw = fortPct * ratio;
+  const bonus = isD200 ? Math.round(raw) : Math.round(raw / 10);
+  return { fortPct, bonus, ratioPct: Math.round(ratio * 100) };
+}
+
+/**
  * Clears Critical Wounds from a single region (`regionId`) or from all regions (`regionId = null`).
  */
 export async function clearRegionCriticalWounds(actor, regionId = null) {
@@ -1548,4 +1573,171 @@ export async function clearRegionCriticalWounds(actor, regionId = null) {
     };
   }
   return await saveActorAnatomyRegions(actor, nextMap);
+}
+
+/**
+ * Applies (or refreshes) a temporary timed PF1e Buff for a resolved Critical Affliction.
+ */
+async function _applyTimedAfflictionBuff(actor, subDef, durationRounds, isD200) {
+  if (!actor || typeof actor.createEmbeddedDocuments !== "function") return null;
+  const scale = isD200 ? 10 : 1;
+  const changes = [];
+  for (const ch of (subDef.changes1x || [])) {
+    changes.push({
+      _id: globalThis.foundry?.utils?.randomID ? foundry.utils.randomID(8) : Math.random().toString(36).slice(2, 10),
+      formula: String(Math.round(Number(ch.val) * scale)),
+      target: ch.target,
+      type: "untyped",
+      operator: "add",
+      priority: null
+    });
+  }
+  if (subDef.id === "tendon") {
+    const baseLand = Number(actor.system?.attributes?.speed?.land?.base ?? 30);
+    const red = -Math.max(5, Math.floor((baseLand * 0.5) / 5) * 5);
+    changes.push({
+      _id: globalThis.foundry?.utils?.randomID ? foundry.utils.randomID(8) : Math.random().toString(36).slice(2, 10),
+      formula: String(red),
+      target: "landSpeed",
+      type: "untyped",
+      operator: "add",
+      priority: null
+    });
+  }
+  const buffName = `Critical Affliction: ${subDef.afflictionName} (${subDef.label})`;
+  const descText = isD200 ? subDef.summaryD200 : subDef.summary1x;
+  const existing = getItemsArray(actor).find(
+    i => i.type === "buff" && i.flags?.[MODULE_ID]?.isCriticalAfflictionBuff && i.flags?.[MODULE_ID]?.subTargetId === subDef.id
+  );
+  if (existing && typeof existing.update === "function") {
+    try {
+      await existing.update({
+        name: buffName,
+        "system.active": true,
+        "system.duration.value": String(durationRounds),
+        "system.duration.units": "round",
+        "system.changes": changes,
+        "system.description.value": `<p><strong>${subDef.afflictionName} (${subDef.label}):</strong> ${descText} (${durationRounds} round${durationRounds === 1 ? "" : "s"}).</p>`,
+        [`flags.${D200_MODULE_ID}.is10xScaled`]: isD200
+      });
+      return existing;
+    } catch (_e) {}
+  }
+  const created = await actor.createEmbeddedDocuments("Item", [{
+    name: buffName,
+    type: "buff",
+    img: "icons/svg/blood.svg",
+    system: {
+      subType: "temp",
+      active: true,
+      level: 1,
+      duration: { value: String(durationRounds), units: "round" },
+      description: { value: `<p><strong>${subDef.afflictionName} (${subDef.label}):</strong> ${descText} (${durationRounds} round${durationRounds === 1 ? "" : "s"}).</p>` },
+      changes
+    },
+    flags: {
+      [MODULE_ID]: { isCriticalAfflictionBuff: true, subTargetId: subDef.id },
+      [D200_MODULE_ID]: { is10xScaled: isD200 }
+    }
+  }]);
+  return created?.[0] || null;
+}
+
+/**
+ * 1-click Critical Affliction Fortitude Saving Throw (from Critical Aim chat card):
+ * - Rolls 1d200 (D200) or 1d20 (1x) + Fortitude + Smooth Fortification Save Bonus + Critical Wound Vitals Save Penalty
+ * - Pass: Affliction duration reduced to 1 round
+ * - Fail: Evaluates GM duration formula (default `1d4` rounds, never multiplied by 10x!)
+ * - Optionally creates/updates a timed PF1e Buff on the defender (`autoApplyAfflictionBuff`).
+ */
+export async function rollCriticalAfflictionSave(actor, regionId, subTargetId, { dc = null, postChat = true, rollFn = null } = {}) {
+  if (!actor) return null;
+  const subDef = CRITICAL_SUB_TARGETS[subTargetId];
+  if (!subDef) return null;
+
+  const gmCfg = getAnatomyGmConfig();
+  const state = computeActorAnatomyState(actor, gmCfg);
+  const reg = state.regionMap[regionId] || null;
+  const fortTotal = Number(actor.system?.attributes?.savingThrows?.fort?.total ?? 0);
+  const cwSavePen = Number(reg?.critWoundSavePenalty ?? state.traumaSave.globalCritSavePenalty ?? 0);
+  const fortCalc = computeFortificationSaveBonus(actor, state.isD200, gmCfg);
+  const totalBonus = fortTotal + cwSavePen + fortCalc.bonus;
+  const targetDc = Number.isFinite(Number(dc)) && Number(dc) > 0
+    ? Math.round(Number(dc))
+    : (state.traumaSave.baseDc + state.scale * 2);
+
+  const noScaleData = { flags: { [D200_MODULE_ID]: { disable10x: true } } };
+  const dieFormula = state.isD200 ? "1d200" : "1d20";
+  let dieTotal = 0;
+  if (typeof rollFn === "function") {
+    dieTotal = Math.round(Number(await rollFn(dieFormula)));
+  } else {
+    const r = new Roll(dieFormula, noScaleData);
+    for (const t of (r.terms || [])) { t.options = t.options || {}; t.options._pf1arScaled = true; }
+    await r.evaluate();
+    dieTotal = Math.round(r.total);
+  }
+  const total = dieTotal + totalBonus;
+  const passed = total >= targetDc;
+
+  const durFormula = String(gmCfg.critAfflictionDurationFormula || "1d4").trim() || "1d4";
+  let durationRounds = 1;
+  if (!passed) {
+    if (typeof rollFn === "function") {
+      durationRounds = Math.max(1, Math.round(Number(await rollFn(durFormula))));
+    } else {
+      const dr = new Roll(durFormula, noScaleData);
+      for (const t of (dr.terms || [])) { t.options = t.options || {}; t.options._pf1arScaled = true; }
+      await dr.evaluate();
+      durationRounds = Math.max(1, Math.round(dr.total));
+    }
+  }
+
+  let appliedBuff = null;
+  if (gmCfg.autoApplyAfflictionBuff !== false) {
+    try {
+      appliedBuff = await _applyTimedAfflictionBuff(actor, subDef, durationRounds, state.isD200);
+    } catch (_e) {}
+  }
+
+  const effSummary = state.isD200 ? subDef.summaryD200 : subDef.summary1x;
+  if (postChat && typeof ChatMessage !== "undefined") {
+    const bonusSign = totalBonus >= 0 ? "+" : "";
+    await ChatMessage.create({
+      speaker: ChatMessage.getSpeaker({ actor }),
+      content: `
+        <div class="pf1 chat-card va-chat-card" style="padding:8px 10px; border-left:4px solid ${passed ? "#2ecc71" : "#e67e22"};">
+          <strong>Critical Affliction Save: ${actor.name} (${subDef.label} — ${subDef.afflictionName})</strong>
+          <div style="font-size:0.85em; margin-top:3px;">
+            Rolled <code>${dieFormula}(${dieTotal}) ${bonusSign}${totalBonus} = ${total}</code> vs Fort DC <strong>${targetDc}</strong>
+            <span style="color:#8a99b2;"> (Fort ${fortTotal >= 0 ? "+" : ""}${fortTotal}${fortCalc.bonus ? `, Fortification +${fortCalc.bonus} (${fortCalc.fortPct}%)` : ""}${cwSavePen ? `, Crit Wounds ${cwSavePen}` : ""})</span>
+          </div>
+          <div style="font-size:0.86em; margin-top:3px; font-weight:700; color:${passed ? "#27ae60" : "#e67e22"};">
+            ${passed
+              ? `Passed — ${subDef.afflictionName} reduced to <strong>1 round</strong>.`
+              : `Failed — ${subDef.afflictionName} lasts <strong>${durationRounds} rounds</strong> (${durFormula}).`
+            }
+          </div>
+          <div style="font-size:0.82em; margin-top:2px; opacity:0.9;">
+            Effect: ${effSummary}${appliedBuff ? ` · <em>Timed Buff applied (${durationRounds} rd${durationRounds === 1 ? "" : "s"}).</em>` : ""}
+          </div>
+        </div>
+      `
+    });
+  }
+
+  return {
+    passed,
+    dieTotal,
+    total,
+    totalBonus,
+    dc: targetDc,
+    fortTotal,
+    fortificationPct: fortCalc.fortPct,
+    fortificationSaveBonus: fortCalc.bonus,
+    critWoundSavePenalty: cwSavePen,
+    durationRounds,
+    subTarget: subDef,
+    appliedBuff
+  };
 }

@@ -14,6 +14,7 @@ import {
   evaluateActorAnatomyModifiers,
   applyTargetedLimbDamage,
   rollLimbTraumaSave,
+  rollCriticalAfflictionSave,
   getScaleForActor
 } from "./anatomy-engine.mjs";
 
@@ -318,6 +319,21 @@ export function handleRenderAnatomyChatMessage(message, html) {
       if (!actor.isOwner && !game.user?.isGM) return ui.notifications?.warn("Only the actor's owner or GM can roll this trauma save.");
       btn.disabled = true;
       await rollLimbTraumaSave(actor, btn.dataset.regionId);
+    });
+  });
+
+  // 1b. Bind 1-click Critical Affliction Fortitude Save button if present
+  html.querySelectorAll(".va-chat-affliction-btn").forEach(btn => {
+    if (btn._vaBound) return;
+    btn._vaBound = true;
+    btn.addEventListener("click", async () => {
+      const doc = await fromUuid(btn.dataset.actorUuid);
+      const actor = doc?.actor || doc;
+      if (!actor) return ui.notifications?.warn("Could not resolve actor for Critical Affliction save.");
+      if (!actor.isOwner && !game.user?.isGM) return ui.notifications?.warn("Only the actor's owner or GM can roll this Critical Affliction save.");
+      btn.disabled = true;
+      const dc = parseInt(btn.dataset.dc, 10) || null;
+      await rollCriticalAfflictionSave(actor, btn.dataset.regionId, btn.dataset.subTarget, { dc });
     });
   });
 
