@@ -223,7 +223,8 @@ export function detectCreatureHarvestTable(targetActor, cfg = getHarvestGmConfig
   const name = String(targetActor?.name || "").toLowerCase();
   const racialCls = targetActor?.items?.find?.(i => i.type === "class" && i.system?.subType === "racial");
   const rawType = String(racialCls?.system?.creatureType || sys.traits?.creatureType || "").toLowerCase();
-  const cr = Math.max(0.5, Number(sys.details?.cr?.total ?? sys.details?.cr?.base ?? 1));
+  const rawCr = Number(sys.details?.cr?.total ?? sys.details?.cr?.base ?? 1);
+  const cr = Number.isFinite(rawCr) ? Math.max(0.5, rawCr) : 1;
 
   let category = "magicalBeast";
   if (/dragon|wyvern|drake|wyrm/.test(`${rawType} ${name}`)) category = "dragon";

@@ -205,10 +205,11 @@ export function evaluateItemReworkPlan(actor, item, {
   const dc = Math.max(10, Math.round((itemBaseDc10x + baseBonus10x + escalation10x + extraFacetDc10x) * scale));
 
   // Validate Backing Trade & Spellcraft Gate for magical reworks
+  const isArmorOrShieldItem = item?.type === "armor" || item?.type === "shield" || item?.system?.armor !== undefined;
   const magicMode = tradeKey === "alchemy" ? "potions"
     : tradeKey === "calligraphy" ? "scrolls"
     : tradeKey === "carpentry" ? "wands"
-    : (tradeKey === "weapon" || tradeKey === "armor" || tradeKey === "bow" || tradeKey === "firearm") ? "magic"
+    : (isArmorOrShieldItem || tradeKey === "weapon" || tradeKey === "armor" || tradeKey === "bow" || tradeKey === "firearm") ? "magic"
     : "wondrous";
 
   const magicCheck = isMagic

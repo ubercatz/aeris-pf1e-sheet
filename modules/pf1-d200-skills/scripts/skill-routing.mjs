@@ -24,40 +24,42 @@ export const PF1E_STANDARD_SKILL_CHOICES = [
   { key: "khi", label: "Knowledge (History)" },
   { key: "kno", label: "Knowledge (Nobility)" },
   { key: "umd", label: "Use Magic Device" },
-  { key: "app", label: "Appraise" },
-  { key: "ddv", label: "Disable Device" },
+  { key: "apr", label: "Appraise" },
+  { key: "dev", label: "Disable Device" },
+  { key: "lin", label: "Linguistics" },
   { key: "per", label: "Perception" },
   { key: "slt", label: "Sleight of Hand" },
   { key: "han", label: "Handle Animal" }
 ];
 
+const SKILL_KEY_ALIASES = { app: "apr", ddv: "dev" };
 const SKILL_LABEL_BY_KEY = Object.fromEntries(PF1E_STANDARD_SKILL_CHOICES.map(s => [s.key, s.label]));
 
 export const DEFAULT_HARVEST_SKILL_RULES = {
-  animal:       { label: "Animal",        keys: ["sur", "hea", "kna"], keywords: "survival, heal, nature, leather, butcher, hunter, trapper, skinner" },
-  magicalBeast: { label: "Magical Beast", keys: ["sur", "kar", "hea"], keywords: "survival, arcana, heal, hunter, trapper, leather" },
-  dragon:       { label: "Dragon",        keys: ["kar", "sur", "hea"], keywords: "arcana, survival, heal, armor, weapon" },
-  vermin:       { label: "Vermin",        keys: ["kna", "sur", "hea"], keywords: "nature, survival, poison, alchem, heal" },
-  plant:        { label: "Plant",         keys: ["kna", "sur"],        keywords: "nature, herbal, alchem, survival, carpentry, wood" },
+  animal:       { label: "Animal",        keys: ["sur", "hea", "kna"], keywords: "survival, heal, nature, leather, butcher, hunter, trapper, skinner, taxiderm" },
+  magicalBeast: { label: "Magical Beast", keys: ["sur", "kar", "hea"], keywords: "survival, arcana, heal, hunter, trapper, leather, taxiderm" },
+  dragon:       { label: "Dragon",        keys: ["kar", "sur", "hea"], keywords: "arcana, survival, heal, armor, weapon, hunter, taxiderm" },
+  vermin:       { label: "Vermin",        keys: ["kna", "sur", "hea"], keywords: "nature, survival, poison, alchem, heal, trapper, hunter" },
+  plant:        { label: "Plant",         keys: ["kna", "sur"],        keywords: "nature, herbal, alchem, survival, carpentry, wood, forager, botan" },
   undead:       { label: "Undead",        keys: ["kre", "hea"],        keywords: "religion, heal, alchem, arcana" },
-  construct:    { label: "Construct",     keys: ["kar", "ken", "kdu"], keywords: "arcana, engineering, smith, weapon, armor, clockwork, craft" },
+  construct:    { label: "Construct",     keys: ["kar", "ken", "kdu"], keywords: "arcana, engineering, smith, weapon, armor, clockwork, craft, scavenger" },
   outsider:     { label: "Outsider",      keys: ["kpl", "kar", "kre"], keywords: "planes, arcana, religion, alchem" },
   elemental:    { label: "Elemental",     keys: ["kpl", "kar"],        keywords: "planes, arcana, alchem" },
-  fey:          { label: "Fey",           keys: ["kna", "kar"],        keywords: "nature, arcana, herbal, wood" },
+  fey:          { label: "Fey",           keys: ["kna", "kar"],        keywords: "nature, arcana, herbal, wood, forager" },
   ooze:         { label: "Ooze",          keys: ["kdu", "kar"],        keywords: "dungeoneering, alchem, arcana" }
 };
 
 export const DEFAULT_NODE_SKILL_RULES = {
-  ore:     { label: "Ore Vein (Mining)",         keys: ["kdu"],               keywords: "miner, mining, weapons, armor, metal, smith, dungeoneering" },
-  herbs:   { label: "Herb & Botanical Patch",    keys: ["kna", "sur", "hea"], keywords: "herbal, alchem, nature, survival, heal, botan, gardener, farmer" },
-  timber:  { label: "Ancient Timber Grove",      keys: ["kna", "sur"],        keywords: "wood, lumber, carpent, logger, logging, bow, fletcher, nature, survival" },
-  arcane:  { label: "Arcane Ley-Crystal",        keys: ["spl", "kar", "kpl"], keywords: "spellcraft, arcana, planes, crystal, jewel, rune, enchant" },
-  venom:   { label: "Venomous Nest / Fungi",     keys: ["kna", "sur", "kdu"], keywords: "poison, venom, alchem, nature, survival, dungeoneering, trapper" },
-  ruins:   { label: "Ruin Salvage / Relic Cache",keys: ["app", "ddv", "per", "klo"], keywords: "appraise, disable, scavenger, salvag, tailor, leather, calligraph, jewel, engineer" }
+  ore:           { label: "Ore Vein (Mining)",          keys: ["kdu"],               keywords: "miner, mining, prospector, weapons, armor, metal, smith, dungeoneering" },
+  herbs:         { label: "Herb & Botanical Patch",     keys: ["kna", "sur", "hea"], keywords: "herbal, forager, alchem, nature, survival, heal, botan, gardener, farmer" },
+  timber:        { label: "Ancient Timber Grove",       keys: ["kna", "sur"],        keywords: "wood, lumber, carpent, logger, logging, bow, fletcher, nature, survival" },
+  leycrystal:    { label: "Arcane Ley-Crystal",         keys: ["spl", "kar", "kpl"], keywords: "spellcraft, arcana, planes, crystal, jewel, rune, enchant, calligraph, scribe" },
+  venom:         { label: "Venomous Nest / Fungi",      keys: ["kna", "sur", "kdu"], keywords: "poison, venom, alchem, nature, survival, dungeoneering, trapper" },
+  salvage_cache: { label: "Ruin Salvage / Relic Cache", keys: ["apr", "dev", "per", "klo"], keywords: "appraise, disable, scavenger, salvag, tailor, leather, calligraph, jewel, engineer" }
 };
 
 export const DEFAULT_SALVAGE_SKILL_RULES = {
-  salvage:    { label: "Physical Salvage",   keys: ["ken", "app"],        keywords: "weapon, armor, smith, leather, tailor, carpent, wood, bow, firearm, jewel, engineer, trap, salvage" },
+  salvage:    { label: "Physical Salvage",   keys: ["ken", "apr"],        keywords: "weapon, armor, smith, leather, tailor, carpent, wood, bow, firearm, jewel, engineer, trap, salvag, scavenger" },
   disenchant: { label: "Arcane Disenchant",  keys: ["spl", "kar", "umd"], keywords: "spellcraft, arcana, enchant, rune, alchem, calligraph, wand" }
 };
 
@@ -68,27 +70,31 @@ export const DEFAULT_TRADE_SKILL_RULES = {
   firearm:     { label: "Gunsmith & Firearms",          keys: [], keywords: "firearm, firearms, gun, guns, gunsmith, black powder, munition, bombardier, musket, pistol" },
   alchemy:     { label: "Alchemy, Potions & Brewing",   keys: [], keywords: "alchem, apothecary, chemist, herbal, distill, brewer, brewing, vintner, winemaker, elixir, potion" },
   poison:      { label: "Poison, Venom & Blightcraft",  keys: [], keywords: "poison, toxin, toxicolog, venom, assassin, blight, antivenom" },
-  calligraphy: { label: "Calligraphy, Scrolls & Runes", keys: [], keywords: "calligraph, scroll, glyph, runescrib, illuminat, vellum, spellbook, sigil" },
-  leather:     { label: "Leather, Cobbler & Saddler",   keys: [], keywords: "leather, leatherwork, tanner, tanning, cobbler, shoemaker, cordwainer, bootmaker, saddler, harness, furrier, skinner, hide, pelt" },
+  calligraphy: { label: "Calligraphy, Scrolls & Runes", keys: [], keywords: "calligraph, scribe, clerk, barrister, scroll, glyph, runescrib, illuminat, vellum, spellbook, sigil" },
+  leather:     { label: "Leather, Cobbler & Saddler",   keys: [], keywords: "leather, leatherwork, tanner, tanning, cobbler, shoe, shoes, shoemaker, cordwainer, bootmaker, saddler, harness, furrier, skinner, taxiderm, hide, pelt" },
   clothing:    { label: "Tailor, Clothier & Weaver",    keys: [], keywords: "cloth, clothing, tailor, weaver, weaving, seamstress, dressmaker, clothier, milliner, hatter, draper, dyer, silk, textile, upholster, rope, sailmaker" },
-  carpentry:   { label: "Carpentry, Woodcraft & Wands", keys: [], keywords: "carpent, woodwork, woodcraft, woodcut, lumber, timber, cabinet, cooper, shipwright, wainwright, cartwright, wheelwright, basket, joiner, luthier, fiddle, instrument, carving, whittl, wand, wandcraft, wandmak, staffwright, staffmak, rodsmith, rodmak, scepter" },
-  jewelry:     { label: "Jewelry, Clockwork & Glass",   keys: [], keywords: "jewel, goldsmith, silversmith, gemcut, lapidary, clockwork, watchmaker, tinker, locksmith, glass, glassblow, optics, lens, sculpt" },
-  traps:       { label: "Traps, Siege & Engineering",   keys: [], keywords: "trap, siege, engineer, mechanic, architect, miner, mining, mason, stonemason, stonework, sapper, demolition" },
-  scribe:      { label: "Pottery, Sculpture & Ceramics",keys: [], keywords: "potter, pottery, ceramic, clay, sculpt, statue, stonework, porcelain, kiln, paint, artist, bookbind, librarian, cartograph" },
-  cooking:     { label: "Provisioner, Healer & Trade",  keys: [], keywords: "cook, chef, baker, baking, butcher, fisherman, angler, farmer, gardener, shepherd, innkeeper, miller, midwife, healer, doctor, surgeon, sailor, soldier, mercenary, merchant, trader, stable, driver, porter, gambler, guide, courtesan, executioner, trapper, hunter, woodsman" }
+  carpentry:   { label: "Carpentry, Woodcraft & Wands", keys: [], keywords: "carpent, woodwork, woodcraft, woodcut, logger, logging, lumber, timber, cabinet, cooper, ship, ships, shipwright, wainwright, cartwright, wheelwright, basket, joiner, luthier, fiddle, instrument, carving, whittl, wand, wandcraft, wandmak, staffwright, staffmak, rodsmith, rodmak, scepter" },
+  jewelry:     { label: "Jewelry, Clockwork & Glass",   keys: [], keywords: "jewel, goldsmith, silversmith, gemcut, lapidary, clockwork, watchmaker, tinker, lock, locks, locksmith, glass, glassblow, optics, lens, sculpt" },
+  traps:       { label: "Traps, Siege & Engineering",   keys: [], keywords: "trap, siege, engineer, mechanic, architect, miner, mining, prospector, scavenger, salvag, mason, stonemason, stonework, sapper, demolition" },
+  scribe:      { label: "Pottery, Sculpture & Books",   keys: [], keywords: "potter, pottery, ceramic, clay, sculpt, statue, stonework, porcelain, kiln, paint, artist, book, books, bookbind, librarian, cartograph" },
+  cooking:     { label: "Provisioner, Healer & Trade",  keys: [], keywords: "cook, chef, baker, baking, butcher, fisherman, angler, farmer, gardener, forager, shepherd, innkeeper, miller, midwife, healer, doctor, surgeon, sailor, soldier, mercenary, merchant, trader, stable, driver, porter, gambler, guide, courtesan, executioner, trapper, hunter, woodsman" }
 };
 
 /**
  * Parses a comma-separated string of PF1e skill keys (e.g., "sur, hea, kar") into clean lowercase keys.
  */
 export function parseSkillKeyList(input) {
+  const norm = (k) => {
+    const clean = String(k || "").trim().toLowerCase();
+    return SKILL_KEY_ALIASES[clean] || clean;
+  };
   if (Array.isArray(input)) {
-    return Array.from(new Set(input.map(k => String(k || "").trim().toLowerCase()).filter(Boolean)));
+    return Array.from(new Set(input.map(norm).filter(Boolean)));
   }
   return Array.from(new Set(
     String(input || "")
       .split(/[,;\s]+/)
-      .map(s => s.trim().toLowerCase())
+      .map(norm)
       .filter(Boolean)
   ));
 }

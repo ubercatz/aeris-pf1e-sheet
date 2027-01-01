@@ -2,7 +2,7 @@
   "id": "pf1-d200-skills",
   "title": "D200 Skills",
   "description": "Artisan Workshop, Universal Item Rework / Reforge, 1-Shift Quick Craft, Craft and Profession disciplines, Artisan Tools, Alchemy, Calligraphy, Wands, Venomcraft, Monster Harvesting, World Resource Nodes, Quick Harvest, Salvage, and Merchant Shops for D200 Core.",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "socket": true,
   "authors": [
     {

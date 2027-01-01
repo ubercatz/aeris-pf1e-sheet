@@ -40,12 +40,12 @@ export const SMART_DISCIPLINE_CATEGORIES = {
   calligraphy: {
     label: "Calligraphy, Scrolls & Runes",
     packs: ["pf1.items"],
-    pattern: /\b(calligraph|scroll|glyph|runescrib|illuminat|vellum|spellbook|sigil)/i
+    pattern: /\b(calligraph|scribe|clerk|barrister|scroll|glyph|runescrib|illuminat|vellum|spellbook|sigil)/i
   },
   leather: {
     label: "Leather, Cobbler & Saddler",
     packs: ["pf1.armors-and-shields", "pf1.items", "pf1.weapons-and-ammo"],
-    pattern: /\b(leather|leatherwork|tanner|tanning|cobbler|shoemaker|cordwainer|bootmaker|saddler|harness|furrier|skinner|hide|pelt)/i
+    pattern: /\b(leather|leatherwork|tanner|tanning|cobbler|shoes?\b|shoemaker|cordwainer|bootmaker|saddler|harness|furrier|skinner|taxiderm|hide|pelt)/i
   },
   clothing: {
     label: "Tailor, Clothier & Weaver",
@@ -55,27 +55,27 @@ export const SMART_DISCIPLINE_CATEGORIES = {
   carpentry: {
     label: "Carpentry, Woodcraft & Staffwright",
     packs: ["pf1.weapons-and-ammo", "pf1.armors-and-shields", "pf1.items"],
-    pattern: /\b(carpent|woodwork|woodcraft|woodcut|lumber|timber|cabinet|cooper|shipwright|wainwright|cartwright|wheelwright|basket|joiner|luthier|fiddle|instrument|carving|whittl|wand|wandcraft|wandmak|staffwright|staffmak|rodsmith|rodmak|scepter)/i
+    pattern: /\b(carpent|woodwork|woodcraft|woodcut|logger|logging|lumber|timber|cabinet|cooper|ships?\b|shipwright|wainwright|cartwright|wheelwright|basket|joiner|luthier|fiddle|instrument|carving|whittl|wand|wandcraft|wandmak|staffwright|staffmak|rodsmith|rodmak|scepter)/i
   },
   jewelry: {
     label: "Jewelry, Clockwork & Glass",
     packs: ["pf1.items"],
-    pattern: /\b(jewel|goldsmith|silversmith|gemcut|lapidary|clockwork|watchmaker|tinker|locksmith|glass|glassblow|optics|lens|sculpt)/i
+    pattern: /\b(jewel|goldsmith|silversmith|gemcut|lapidary|clockwork|watchmaker|tinker|locks?\b|locksmith|glass|glassblow|optics|lens|sculpt)/i
   },
   traps: {
     label: "Traps, Siege & Engineering",
     packs: ["pf1.weapons-and-ammo", "pf1.items"],
-    pattern: /\b(trap|siege|engineer|mechanic|architect|miner|mining|mason|stonemason|stonework|sapper|demolition)/i
+    pattern: /\b(trap|siege|engineer|mechanic|architect|miner|mining|prospector|scavenger|salvag|mason|stonemason|stonework|sapper|demolition)/i
   },
   scribe: {
-    label: "Pottery, Sculpture & Ceramics",
+    label: "Pottery, Sculpture & Books",
     packs: ["pf1.items"],
-    pattern: /\b(potter|pottery|ceramic|clay|sculpt|statue|stonework|porcelain|kiln|paint|artist|bookbind|librarian|cartograph)/i
+    pattern: /\b(potter|pottery|ceramic|clay|sculpt|statue|stonework|porcelain|kiln|paint|artist|books?\b|bookbind|librarian|cartograph)/i
   },
   cooking: {
     label: "Provisioner, Healer & Trade",
     packs: ["pf1.items"],
-    pattern: /\b(cook|chef|baker|baking|butcher|fisherman|angler|farmer|gardener|shepherd|innkeeper|miller|midwife|healer|doctor|surgeon|sailor|soldier|mercenary|merchant|trader|stable|driver|porter|gambler|guide|courtesan|executioner|trapper|hunter|woodsman)/i
+    pattern: /\b(cook|chef|baker|baking|butcher|fisherman|angler|farmer|gardener|forager|shepherd|innkeeper|miller|midwife|healer|doctor|surgeon|sailor|soldier|mercenary|merchant|trader|stable|driver|porter|gambler|guide|courtesan|executioner|trapper|hunter|woodsman)/i
   },
   general: {
     label: "All Craftable Gear",

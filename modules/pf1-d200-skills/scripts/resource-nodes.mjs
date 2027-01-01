@@ -255,9 +255,11 @@ function _getActorItems(actor) {
  * plus whether they carry an appropriate gathering tool.
  */
 export function evaluateGathererForNode(actor, nodeTypeId, gmConfig = null) {
-  const def = RESOURCE_NODE_TYPES[nodeTypeId] || RESOURCE_NODE_TYPES.ore;
+  const normId = nodeTypeId === "arcane" ? "leycrystal" : nodeTypeId === "ruins" ? "salvage_cache" : nodeTypeId;
+  const def = RESOURCE_NODE_TYPES[normId] || RESOURCE_NODE_TYPES.ore;
   const cfg = gmConfig || getHarvestGmConfig();
-  const rule = getEffectiveSkillRule(DEFAULT_NODE_SKILL_RULES, def.id, cfg?.nodeSkillOverrides);
+  const overrides = cfg?.nodeSkillOverrides || {};
+  const rule = getEffectiveSkillRule(DEFAULT_NODE_SKILL_RULES, def.id, overrides);
   const best = resolveActorSkillFromRule(actor, rule, {
     fallbackAbility: "wis",
     fallbackLabel: "Untrained Check"
