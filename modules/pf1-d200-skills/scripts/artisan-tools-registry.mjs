@@ -94,7 +94,32 @@ export const DEFAULT_WORKSHOP_GM_CONFIG = {
   spellcraftMinRankBase: 10,
   spellcraftRankPerEnh: 20,
   spellcraftRankPerCl: 10,
-  rankEnhancementCaps: { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 }
+  rankEnhancementCaps: { 50: 1, 80: 2, 110: 3, 140: 4, 170: 5, 200: 10 },
+  // Quick Craft (1-Shift Instant Resolution With Full Variance)
+  enableQuickCraft: true,
+  quickCraftMaxHours: 4,
+  // Universal Item Rework / Reforge System (Hard DCs + Per-Trade Coupled Facet Risk)
+  enableRework: true,
+  reworkBaseDcBonus: 60,        // Added on top of item's base craft DC (D200; /10 in 1x)
+  reworkDcEscalation: 35,       // Additional DC per prior rework on the same item
+  reworkExtraFacetDcStep: 25,   // Additional DC per extra coupled facet exposed on the anvil
+  reworkMaxPerItem: 2,          // Hard cap on reworks per item (1-5)
+  reworkCostPct: 30,            // % of item GP value in gold/materials per rework attempt
+  reworkExtraFacetMode: "player_picks", // "player_picks" | "random_coupled"
+  reworkMinFacetsByTrade: {
+    weapon: 2,
+    armor: 2,
+    bow: 2,
+    firearm: 2,
+    leather: 2,
+    clothing: 2,
+    jewelry: 2,
+    wondrous: 2,
+    carpentry: 1,
+    alchemy: 1,
+    calligraphy: 1,
+    poison: 1
+  }
 };
 
 export function getWorkshopGmConfig() {

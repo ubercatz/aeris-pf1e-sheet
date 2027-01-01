@@ -14,6 +14,7 @@ import {
   tagSelectedPlaceableAsStation,
   ensureArtisanToolsCompendium
 } from "./artisan-tools-registry.mjs";
+import { REWORK_TRADE_META } from "./workshop-rework.mjs";
 
 const { DialogV2 } = foundry.applications.api;
 
@@ -344,8 +345,108 @@ export const WORKSHOP_SETTING_DOCS = {
     impact: "Turn OFF if you want magical backlash to bypass physical material hardness.",
     related: ["Arcane Backlash Severity"]
   },
+  enableRework: {
+    label: "Enable Universal Item Rework / Reforge",
+    category: "Variance & Quality",
+    defaultLabel: "On",
+    shortHint: "Unlocks the Rework / Reforge sub-tab so players can re-roll specific variance facets on existing gear at higher DC and risk.",
+    description: "Lets artisans across every trade (Reforge weapons, Re-Temper armor, Re-Attune wondrous gear, Re-Distill potions, Re-Illuminate scrolls, Re-Core wands, Refine toxins) risk GP and downtime to re-roll specific variance facets on existing items up to a hard rework cap.",
+    example: "A blacksmith whose greatsword rolled 85% Damage but 20% Crit can spend 30% GP and roll a hard Reforge check to chase a better Crit roll.",
+    impact: "Turn OFF if you want initial crafting variance rolls to be 100% permanent with no second chances.",
+    related: ["Rework Max Attempts Per Item", "Rework Base DC Bonus", "Rework Min Facets Per Trade"]
+  },
+  reworkBaseDcBonus: {
+    label: "Rework Base DC Bonus (D200)",
+    category: "Variance & Quality",
+    defaultLabel: "+60 DC",
+    shortHint: "Hard difficulty jump added on top of the item's base craft DC when reworking existing gear.",
+    description: "Calibrated for mid/high-level PF1e D200 skill totals (+200 to +300 at Level 10). Ensures reworking finished items is genuinely demanding and never an automatic stat reroll.",
+    example: "Reworking a DC 150 steel longsword starts at DC 210 before adding enhancement tier, prior rework escalation, and coupled facet premiums.",
+    impact: "Raise to +80 or +100 for elite-only master smiths; lower to +30 for forgiving tables.",
+    related: ["Rework Escalation per Prior Attempt", "Rework Extra Facet DC Step"]
+  },
+  reworkDcEscalation: {
+    label: "Rework Escalation per Prior Attempt",
+    category: "Variance & Quality",
+    defaultLabel: "+35 DC / rework",
+    shortHint: "Extra DC added for every previous rework already performed on the same item.",
+    description: "Models metal fatigue and arcane strain: each time an item is reworked, the next attempt gets significantly harder to pull off cleanly.",
+    example: "With +35 escalation, a 2nd rework on the same weapon is +35 DC harder than the 1st.",
+    impact: "Raise to +50 to make second reworks a genuine gamble.",
+    related: ["Rework Base DC Bonus (D200)", "Rework Max Attempts Per Item"]
+  },
+  reworkExtraFacetDcStep: {
+    label: "Rework +DC per Extra Exposed Facet",
+    category: "Variance & Quality",
+    defaultLabel: "+25 DC / extra",
+    shortHint: "Additional DC added for each extra facet exposed simultaneously beyond the first.",
+    description: "When a GM requires 2+ coupled facets on a trade (or a player willingly selects multiple facets at once), each additional exposed facet raises the Rework DC by this amount.",
+    example: "Exposing 2 facets adds +25 DC; exposing 3 facets adds +50 DC.",
+    impact: "Raise to +40 to make multi-facet reworks high-stakes.",
+    related: ["Rework Min Facets Per Trade", "Coupled Facet Selection Mode"]
+  },
+  reworkMaxPerItem: {
+    label: "Rework Max Attempts Per Item",
+    category: "Variance & Quality",
+    defaultLabel: "2 Reworks",
+    shortHint: "Hard cap on how many times a single item can ever be reworked (counts both successes and failures).",
+    description: "Prevents infinite stat-rerolling loops by permanently locking an item's variance once its rework counter reaches this limit.",
+    example: "At 2, an item can only be reworked twice in its lifetime before the metal or weave stabilizes permanently.",
+    impact: "Set to 1 for one-shot redemption attempts; raise to 3–5 for generous tinkering.",
+    related: ["Enable Universal Item Rework / Reforge"]
+  },
+  reworkCostPct: {
+    label: "Rework GP Cost (% of Item Value)",
+    category: "Variance & Quality",
+    defaultLabel: "30%",
+    shortHint: "Percentage of the item's market price paid in GP / reagents per rework attempt.",
+    description: "Creates a steady mid/high-level gold sink whenever players attempt to optimize crafted or looted gear.",
+    example: "At 30%, reworking a 2,315 GP +1 longsword costs 695 GP per attempt.",
+    impact: "Raise to 40–50% to make reworking expensive; lower to 15–20% for frequent tinkering.",
+    related: ["Enable Universal Item Rework / Reforge"]
+  },
+  reworkExtraFacetMode: {
+    label: "Coupled Facet Selection Mode",
+    category: "Variance & Quality",
+    defaultLabel: "Player Picks Extra Facets",
+    shortHint: "Choose whether players pick which extra facets to expose alongside their target, or the system picks random coupled facets.",
+    description: "Works together with Per-Trade Min Facets: in Player Picks mode, the player chooses which additional facets to put on the chopping block; in Random Coupled mode, the player picks 1 primary target and the workshop automatically exposes N-1 random other facets on the item!",
+    example: "If Weapons require 2 facets in Random Coupled mode, trying to re-roll Crit automatically exposes either Damage or Durability too!",
+    impact: "Random Coupled creates dramatic risk-reward tension; Player Picks gives tactical control.",
+    related: ["Rework Min Facets Per Trade"]
+  },
+  reworkMinFacetsByTrade: {
+    label: "Rework Min Facets Per Trade",
+    category: "Variance & Quality",
+    defaultLabel: "1–2 Facets (Trade-Specific)",
+    shortHint: "Minimum number of variance facets that must be exposed & re-rolled simultaneously for each crafting trade.",
+    description: "Lets the GM prevent risk-free cherry-picking of single powerhouse stats (like Weapon Crit or Armor AC) by requiring players to risk multiple facets at once per trade. Setting a trade to 2 means re-rolling Crit always forces a second facet to re-roll too (and adds the extra facet DC step).",
+    example: "Set Weaponsmithing to 2 so players cannot isolate Crit Threat without also exposing Damage or Durability.",
+    impact: "Leave at 1 for targeted single-stat tweaking; raise to 2–3 on combat gear trades for authentic forge risk.",
+    related: ["Coupled Facet Selection Mode", "Rework +DC per Extra Exposed Facet"]
+  },
 
   // ── Tab 3: Pacing & DCs ──
+  enableQuickCraft: {
+    label: "Enable 1-Shift Quick Craft (All Trades)",
+    category: "Pacing & DCs",
+    defaultLabel: "On",
+    shortHint: "Adds a one-click Quick Craft button on every station whenever an item's estimated craft time fits within the Quick Craft Hour Cap.",
+    description: "Streamlines routine crafts (potions, scrolls, ammo, standard gear, fast masterworks) equally across all trades: deducts resources, rolls the shift check, and immediately executes 100% full independent facet variance rolls in one seamless click. Never bypasses variance!",
+    example: "If a Cure Light Wounds potion or Steel Dagger estimates 1–2 hours (<= 4h cap), Quick Craft completes and rolls all variance facets immediately.",
+    impact: "Turn OFF if you want every single item—even tiny consumables—to go through the Active Projects tab manually.",
+    related: ["Quick Craft Max Estimated Hours"]
+  },
+  quickCraftMaxHours: {
+    label: "Quick Craft Max Estimated Hours",
+    category: "Pacing & DCs",
+    defaultLabel: "4 Hours",
+    shortHint: "Maximum estimated craft duration (in hours) eligible for the one-click Quick Craft button.",
+    description: "Provides a clean, objective rule shared across every crafting discipline: any project that finishes in this many hours or less based on your character's current skill & speed qualifies for 1-Shift Quick Craft; larger builds automatically use the full multi-shift Projects tracker.",
+    example: "At 4 hours, low-tier potions, scrolls, and fast mundane gear qualify for Quick Craft, while +3 armor stays a multi-day Project.",
+    impact: "Raise to 8 hours for faster session pacing; lower to 1–2 hours for stricter downtime tracking.",
+    related: ["Enable 1-Shift Quick Craft (All Trades)"]
+  },
   shiftIncrements: {
     label: "Allowed Shift Buttons",
     category: "Pacing & DCs",
@@ -976,7 +1077,7 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             </div>
           </div>
 
-          <div class="aeris-card">
+          <div class="aeris-card" style="margin-bottom:10px;">
             <div class="aeris-section-title" style="margin-bottom:8px;">Arcane Backlash (Enchanting Failures)</div>
             <div style="display:grid; grid-template-columns: 1.2fr 0.8fr; gap:10px; align-items:center;">
               ${slider("gm-backlash-mult", "backlashSeverityMult", gmSettings.backlashSeverityMult ?? 1.0, {
@@ -984,6 +1085,43 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
                 subText: "Set to 0.0x to disable structural item damage on failed enchants."
               })}
               ${toggle("gm-hardness-soak", "hardnessSoakEnabled", gmSettings.hardnessSoakEnabled !== false)}
+            </div>
+          </div>
+
+          <div class="aeris-card">
+            <div class="aeris-section-title" style="margin-bottom:8px;">Universal Item Rework / Reforge &amp; Mandatory Coupled Facets</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px; align-items:center;">
+              ${toggle("gm-en-rework", "enableRework", gmSettings.enableRework !== false, true)}
+              ${sel("gm-rw-mode", "reworkExtraFacetMode", gmSettings.reworkExtraFacetMode === "random_coupled" ? "random_coupled" : "player_picks", [
+                { value: "player_picks", label: "Player Picks Extra Exposed Facets" },
+                { value: "random_coupled", label: "Random Coupled Facet Risk" }
+              ])}
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-bottom:10px;">
+              ${slider("gm-rw-dc-base", "reworkBaseDcBonus", gmSettings.reworkBaseDcBonus ?? 60, { min: 10, max: 140, step: 5, prefix: "+" })}
+              ${slider("gm-rw-dc-esc", "reworkDcEscalation", gmSettings.reworkDcEscalation ?? 35, { min: 0, max: 80, step: 5, prefix: "+" })}
+              ${slider("gm-rw-dc-facet", "reworkExtraFacetDcStep", gmSettings.reworkExtraFacetDcStep ?? 25, { min: 0, max: 60, step: 5, prefix: "+" })}
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+              ${num("gm-rw-max", "reworkMaxPerItem", gmSettings.reworkMaxPerItem ?? 2, { min: 1, max: 10 })}
+              ${slider("gm-rw-cost", "reworkCostPct", gmSettings.reworkCostPct ?? 30, { min: 5, max: 100, step: 5, unit: "%" })}
+            </div>
+            <div style="padding-top:6px; border-top:1px solid var(--aeris-border);">
+              <div class="d200-set-head" style="margin-bottom:6px;">
+                <span class="d200-set-label">${D.reworkMinFacetsByTrade.label} (1–4 Facets Exposed Simultaneously)</span>
+                ${SettingsHelpKit.renderHelpButton("reworkMinFacetsByTrade", D.reworkMinFacetsByTrade)}
+              </div>
+              <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:6px; font-size:0.8em;">
+                ${Object.entries(REWORK_TRADE_META).map(([tk, meta]) => {
+                  const curVal = Number((gmSettings.reworkMinFacetsByTrade || DEFAULT_WORKSHOP_GM_CONFIG.reworkMinFacetsByTrade || {})[tk] ?? 1);
+                  return `
+                    <label style="display:flex; flex-direction:column; gap:2px; padding:4px 6px; background:#11141c; border:1px solid var(--aeris-border); border-radius:4px;">
+                      <span style="color:var(--aeris-text-muted); font-size:0.92em;">${meta.label}</span>
+                      <input type="number" class="gm-rw-trade-min" data-trade="${tk}" value="${curVal}" min="1" max="4" style="width:100%;">
+                    </label>
+                  `;
+                }).join("")}
+              </div>
             </div>
           </div>
         </div>
@@ -1020,10 +1158,17 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
                 </div>
               </div>
             </div>
-            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; margin-bottom:10px;">
               ${num("gm-salv-light", "salvageMinutesLight", gmSettings.salvageMinutesLight ?? 15, { min: 1, max: 120 })}
               ${num("gm-salv-heavy", "salvageMinutesHeavy", gmSettings.salvageMinutesHeavy ?? 30, { min: 1, max: 240 })}
               ${num("gm-disench-min", "disenchantMinutes", gmSettings.disenchantMinutes ?? 30, { min: 1, max: 240 })}
+            </div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; padding-top:8px; border-top:1px solid var(--aeris-border); align-items:center;">
+              ${toggle("gm-en-quickcraft", "enableQuickCraft", gmSettings.enableQuickCraft !== false, true)}
+              ${slider("gm-quickcraft-hrs", "quickCraftMaxHours", gmSettings.quickCraftMaxHours ?? 4, {
+                min: 1, max: 16, step: 1, unit: "h",
+                subText: "Crafts estimating at or under this cap unlock 1-Shift Quick Craft."
+              })}
             </div>
           </div>
 
@@ -1175,6 +1320,12 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             if (!cb.checked) nextDisabledAbilities[cb.value] = true;
           });
 
+          const nextReworkMinFacets = { ...(DEFAULT_WORKSHOP_GM_CONFIG.reworkMinFacetsByTrade || {}) };
+          el.querySelectorAll(".gm-rw-trade-min").forEach(inp => {
+            const tk = inp.dataset.trade;
+            if (tk) nextReworkMinFacets[tk] = Math.max(1, Math.min(4, parseInt(inp.value, 10) || 1));
+          });
+
           const nextMundaneMult = numFloat("#gm-mundane-speed", 1.0);
           const nextMagicMult = numFloat("#gm-magic-speed", 1.0);
 
@@ -1248,7 +1399,17 @@ export function openGmWorkshopSettingsDialog(workshopApp) {
             strikeThresholdType: el.querySelector("#gm-strike-type")?.value || "fixed",
             fixedStrikes: numInt("#gm-fixed-strikes", 3),
             limitBreakMinRank: numInt("#gm-lb-rank", 100),
-            limitBreakMaxDaily: numInt("#gm-lb-daily", 1)
+            limitBreakMaxDaily: numInt("#gm-lb-daily", 1),
+            enableQuickCraft: checked("#gm-en-quickcraft"),
+            quickCraftMaxHours: Math.max(1, Math.min(24, numInt("#gm-quickcraft-hrs", 4))),
+            enableRework: checked("#gm-en-rework"),
+            reworkBaseDcBonus: Math.max(0, numInt("#gm-rw-dc-base", 60)),
+            reworkDcEscalation: Math.max(0, numInt("#gm-rw-dc-esc", 35)),
+            reworkExtraFacetDcStep: Math.max(0, numInt("#gm-rw-dc-facet", 25)),
+            reworkMaxPerItem: Math.max(1, Math.min(10, numInt("#gm-rw-max", 2))),
+            reworkCostPct: Math.max(5, Math.min(100, numInt("#gm-rw-cost", 30))),
+            reworkExtraFacetMode: el.querySelector("#gm-rw-mode")?.value === "random_coupled" ? "random_coupled" : "player_picks",
+            reworkMinFacetsByTrade: nextReworkMinFacets
           });
 
           await setSafeSetting("requireTradeTools", checked("#gm-require-tools"));

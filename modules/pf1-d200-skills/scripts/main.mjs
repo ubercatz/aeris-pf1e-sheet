@@ -23,11 +23,28 @@ import {
   openMonsterHarvestDialog,
   openHarvestGmConfigDialog,
   detectCreatureHarvestTable,
+  evaluateMonsterHarvestOutcome,
   evaluateItemSalvagePreview,
   executeItemSalvageOrDisenchant,
   injectCombatQuickHarvestModifier,
   handleCombatQuickHarvestChatMessage
 } from "./harvest-salvage.mjs";
+import {
+  RESOURCE_NODE_TIERS,
+  RESOURCE_NODE_RICHNESS,
+  RESOURCE_NODE_TYPES,
+  getResourceNodeData,
+  evaluateGathererForNode,
+  executeResourceNodeGather,
+  ResourceNodeGatherApp,
+  GmResourceNodeSpawnerApp,
+  openGmResourceNodeSpawner
+} from "./resource-nodes.mjs";
+import {
+  REWORK_TRADE_META,
+  evaluateItemReworkPlan,
+  executeItemRework
+} from "./workshop-rework.mjs";
 import {
   MerchantShopApp,
   registerMerchantShopSettings,
@@ -68,11 +85,25 @@ function _registerHudAndServices() {
   core.registerHudButton({
     id: "harvest",
     label: "Harvest",
-    tooltip: "Harvest Monster Materials",
+    tooltip: "Harvest Monster or Resource Node",
     order: 20,
     visibilitySettingKey: "hudVisibility_harvest",
     defaultVisibility: "all",
-    onClick: () => openMonsterHarvestDialog()
+    onClick: () => {
+      const targeted = Array.from(game.user?.targets || [])[0];
+      const controlled = canvas?.tokens?.controlled || [];
+      const candidateTok = targeted || controlled.find(t => Boolean(getResourceNodeData(t))) || controlled.find(t => t.actor?.type === "npc");
+      if (candidateTok && getResourceNodeData(candidateTok)) {
+        const gatherer = controlled.find(t => t.actor?.type === "character")?.actor
+          || game.user?.character
+          || (game.actors?.contents || []).find(a => a.type === "character" && a.isOwner)
+          || controlled[0]?.actor;
+        if (!gatherer) return ui.notifications.warn("Select or assign a character to gather from this Resource Node.");
+        new ResourceNodeGatherApp(gatherer, candidateTok).render({ force: true });
+        return;
+      }
+      openMonsterHarvestDialog();
+    }
   });
 
   core.registerHudButton({
@@ -104,6 +135,13 @@ function _registerHudAndServices() {
     label: "Harvest & Quick-Carve Tuning",
     order: 40,
     onClick: () => openHarvestGmConfigDialog()
+  });
+
+  core.registerGmSuiteItem({
+    id: "spawn-resource-node",
+    label: "Spawn Resource Node",
+    order: 45,
+    onClick: () => openGmResourceNodeSpawner()
   });
 }
 
@@ -385,8 +423,21 @@ Hooks.once("ready", () => {
     openMonsterHarvestDialog,
     openHarvestGmConfigDialog,
     detectCreatureHarvestTable,
+    evaluateMonsterHarvestOutcome,
     evaluateItemSalvagePreview,
     executeItemSalvageOrDisenchant,
+    RESOURCE_NODE_TIERS,
+    RESOURCE_NODE_RICHNESS,
+    RESOURCE_NODE_TYPES,
+    getResourceNodeData,
+    evaluateGathererForNode,
+    executeResourceNodeGather,
+    ResourceNodeGatherApp,
+    GmResourceNodeSpawnerApp,
+    openGmResourceNodeSpawner,
+    REWORK_TRADE_META,
+    evaluateItemReworkPlan,
+    executeItemRework,
     checkCraftingStationProximity,
     tagSelectedPlaceableAsStation,
     openArtisanToolsCompendium: () => ensureArtisanToolsCompendium({ openAfter: true, notify: true })

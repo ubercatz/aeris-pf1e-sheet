@@ -11,6 +11,13 @@ const { ApplicationV2, DialogV2 } = foundry.applications.api;
 
 export const DEFAULT_HARVEST_GM_CONFIG = {
   requireDeadCreature: true,
+  requireHarvestProficiency: true,
+  carefulMinRank: 30,
+  harvestDcBase: 140,
+  harvestDcPerCr: 12,
+  harvestRuinMargin: 50,
+  requireGatheringTools: true,
+  nodeDcOffset: 0,
   carefulMinutesBase: 90,
   fullDressMinutesBase: 45,
   rushedMinutesBase: 5,
@@ -22,6 +29,37 @@ export const DEFAULT_HARVEST_GM_CONFIG = {
   combatQuickHarvestMaxPerTarget: 2,
   allocatedActorIds: []
 };
+
+export const CREATURE_SIZE_HARVEST_CAPACITY = {
+  fine: 1,
+  dim: 1,
+  tiny: 2,
+  sm: 2,
+  med: 3,
+  lg: 5,
+  huge: 8,
+  grg: 12,
+  col: 18
+};
+
+export const CREATURE_SIZE_LABELS = {
+  fine: "Fine",
+  dim: "Diminutive",
+  tiny: "Tiny",
+  sm: "Small",
+  med: "Medium",
+  lg: "Large",
+  huge: "Huge",
+  grg: "Gargantuan",
+  col: "Colossal"
+};
+
+export function getCreatureHarvestCapacity(targetActor) {
+  const sizeKey = String(targetActor?.system?.traits?.size || "med").toLowerCase();
+  const maxPortions = CREATURE_SIZE_HARVEST_CAPACITY[sizeKey] ?? 3;
+  const sizeLabel = CREATURE_SIZE_LABELS[sizeKey] || "Medium";
+  return { sizeKey, sizeLabel, maxPortions };
+}
 
 export function getHarvestGmConfig() {
   try {
@@ -91,62 +129,76 @@ function escHtml(s) {
 
 const HARVEST_PROFILES = {
   dragon: [
-    { key: "scales", label: "Dragon Scales / Hide", itemName: "Dragon Scales / Hide", price: 250, weight: 2.0, img: "icons/svg/shield.svg", baseQty: 2, dropChance: 0.85 },
-    { key: "bone", label: "Dragonbone Rod Core", itemName: "Dragonbone Rod Core", price: 350, weight: 1.5, img: "icons/svg/sword.svg", baseQty: 1, dropChance: 0.45 },
-    { key: "essence", label: "Elemental Dragon Essence", itemName: "Phoenix Ash / Flame Essence", price: 120, weight: 0.2, img: "icons/svg/fire.svg", baseQty: 2, dropChance: 0.60 }
+    { key: "scales", label: "Dragon Scales / Hide", itemName: "Dragon Scales / Hide", price: 250, weight: 2.0, img: "icons/svg/shield.svg", baseQty: 2, dropChance: 0.85, rare: false },
+    { key: "bone", label: "Dragonbone Rod Core", itemName: "Dragonbone Rod Core", price: 350, weight: 1.5, img: "icons/svg/sword.svg", baseQty: 1, dropChance: 0.45, rare: true },
+    { key: "essence", label: "Elemental Dragon Essence", itemName: "Phoenix Ash / Flame Essence", price: 120, weight: 0.2, img: "icons/svg/fire.svg", baseQty: 2, dropChance: 0.60, rare: true }
   ],
   vermin: [
-    { key: "venom", label: "Extracted Venom / Toxic Gland", itemName: "Extracted Venom / Toxic Root", price: 25, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 2, dropChance: 0.65 },
-    { key: "chitin", label: "Cured Chitin / Treated Hide", itemName: "Treated Leather", price: 12, weight: 1.5, img: "icons/svg/item-bag.svg", baseQty: 1, dropChance: 0.85 },
-    { key: "silk", label: "Spinneret Silk / Sinew", itemName: "Fine Cloth / Silk", price: 15, weight: 0.4, img: "icons/svg/item-bag.svg", baseQty: 1, dropChance: 0.55 }
+    { key: "venom", label: "Extracted Venom / Toxic Gland", itemName: "Extracted Venom / Toxic Root", price: 25, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 2, dropChance: 0.65, rare: true },
+    { key: "chitin", label: "Cured Chitin / Treated Hide", itemName: "Treated Leather", price: 12, weight: 1.5, img: "icons/svg/item-bag.svg", baseQty: 1, dropChance: 0.85, rare: false },
+    { key: "silk", label: "Spinneret Silk / Sinew", itemName: "Fine Cloth / Silk", price: 15, weight: 0.4, img: "icons/svg/item-bag.svg", baseQty: 1, dropChance: 0.55, rare: false }
   ],
   elemental: [
-    { key: "essence", label: "Elemental Catalyst Salt", itemName: "Brimstone & Phosphorus", price: 40, weight: 0.2, img: "icons/svg/fire.svg", baseQty: 2, dropChance: 0.75 },
-    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 25, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 3, dropChance: 0.70 },
-    { key: "crystal", label: "Focus Crystal / Quartz", itemName: "Focus Crystal / Quartz", price: 50, weight: 0.2, img: "icons/svg/aura.svg", baseQty: 1, dropChance: 0.40 }
+    { key: "essence", label: "Elemental Catalyst Salt", itemName: "Brimstone & Phosphorus", price: 40, weight: 0.2, img: "icons/svg/fire.svg", baseQty: 2, dropChance: 0.75, rare: false },
+    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 25, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 3, dropChance: 0.70, rare: false },
+    { key: "crystal", label: "Focus Crystal / Quartz", itemName: "Focus Crystal / Quartz", price: 50, weight: 0.2, img: "icons/svg/aura.svg", baseQty: 1, dropChance: 0.40, rare: true }
   ],
   undead: [
-    { key: "umbral", label: "Shadowsilk / Umbral Dust", itemName: "Shadowsilk / Umbral Dust", price: 45, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.65 },
-    { key: "residue", label: "Necrotic Arcane Residue", itemName: "Arcane Residue", price: 20, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.75 },
-    { key: "salt", label: "Vitriol / Grave Salts", itemName: "Vitriol Salts / Brimstone", price: 15, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.55 }
+    { key: "umbral", label: "Shadowsilk / Umbral Dust", itemName: "Shadowsilk / Umbral Dust", price: 45, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.65, rare: true },
+    { key: "residue", label: "Necrotic Arcane Residue", itemName: "Arcane Residue", price: 20, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.75, rare: false },
+    { key: "salt", label: "Vitriol / Grave Salts", itemName: "Vitriol Salts / Brimstone", price: 15, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.55, rare: false }
   ],
   fey: [
-    { key: "fey", label: "Astral Quartz / Fey Dust", itemName: "Astral Quartz", price: 80, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.60 },
-    { key: "wood", label: "Fey Elderwood Core", itemName: "Fey Elderwood Core", price: 120, weight: 0.5, img: "icons/svg/chest.svg", baseQty: 1, dropChance: 0.40 },
-    { key: "herb", label: "Sunblessed Herbs / Silverleaf", itemName: "Medicinal Herbs / Silverleaf", price: 25, weight: 0.2, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.80 }
+    { key: "fey", label: "Astral Quartz / Fey Dust", itemName: "Astral Quartz", price: 80, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.60, rare: true },
+    { key: "wood", label: "Fey Elderwood Core", itemName: "Fey Elderwood Core", price: 120, weight: 0.5, img: "icons/svg/chest.svg", baseQty: 1, dropChance: 0.40, rare: true },
+    { key: "herb", label: "Sunblessed Herbs / Silverleaf", itemName: "Medicinal Herbs / Silverleaf", price: 25, weight: 0.2, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.80, rare: false }
   ],
   construct: [
-    { key: "metal", label: "Salvaged Steel / Mithral Ingot", itemName: "Steel Ingot", price: 15, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp", baseQty: 2, dropChance: 0.85 },
-    { key: "core", label: "Pure Mana Crystal / Focus", itemName: "Pure Mana Crystal", price: 180, weight: 0.2, img: "icons/svg/aura.svg", baseQty: 1, dropChance: 0.40 },
-    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 25, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 3, dropChance: 0.70 }
+    { key: "metal", label: "Salvaged Steel / Mithral Ingot", itemName: "Steel Ingot", price: 15, weight: 2.0, img: "icons/commodities/metal/ingot-iron.webp", baseQty: 2, dropChance: 0.85, rare: false },
+    { key: "core", label: "Pure Mana Crystal / Focus", itemName: "Pure Mana Crystal", price: 180, weight: 0.2, img: "icons/svg/aura.svg", baseQty: 1, dropChance: 0.40, rare: true },
+    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 25, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 3, dropChance: 0.70, rare: false }
   ],
   outsider: [
-    { key: "essence", label: "Planar Astral Quartz", itemName: "Astral Quartz", price: 120, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.55 },
-    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 25, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 4, dropChance: 0.80 },
-    { key: "catalyst", label: "Purified Alkahest / Ichor", itemName: "Purified Alkahest", price: 90, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.45 }
+    { key: "essence", label: "Planar Astral Quartz", itemName: "Astral Quartz", price: 120, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.55, rare: true },
+    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 25, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 4, dropChance: 0.80, rare: false },
+    { key: "catalyst", label: "Purified Alkahest / Ichor", itemName: "Purified Alkahest", price: 90, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.45, rare: true }
   ],
   plant: [
-    { key: "herb", label: "Medicinal Herbs / Silverleaf", itemName: "Medicinal Herbs / Silverleaf", price: 15, weight: 0.2, img: "icons/svg/item-bag.svg", baseQty: 3, dropChance: 0.85 },
-    { key: "toxin", label: "Toxic Sap / Nightshade Root", itemName: "Extracted Venom / Toxic Root", price: 25, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 2, dropChance: 0.60 },
-    { key: "wood", label: "Darkwood / Heartwood Timber", itemName: "Darkwood Plank", price: 45, weight: 1.5, img: "icons/svg/chest.svg", baseQty: 1, dropChance: 0.45 }
+    { key: "herb", label: "Medicinal Herbs / Silverleaf", itemName: "Medicinal Herbs / Silverleaf", price: 15, weight: 0.2, img: "icons/svg/item-bag.svg", baseQty: 3, dropChance: 0.85, rare: false },
+    { key: "toxin", label: "Toxic Sap / Nightshade Root", itemName: "Extracted Venom / Toxic Root", price: 25, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 2, dropChance: 0.60, rare: false },
+    { key: "wood", label: "Darkwood / Heartwood Timber", itemName: "Darkwood Plank", price: 45, weight: 1.5, img: "icons/svg/chest.svg", baseQty: 1, dropChance: 0.45, rare: true }
   ],
   ooze: [
-    { key: "acid", label: "Vitriol Salts / Caustic Bile", itemName: "Vitriol Salts / Brimstone", price: 20, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 3, dropChance: 0.80 },
-    { key: "solvent", label: "Distilled Solvent / Alkahest", itemName: "Distilled Solvent", price: 12, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 2, dropChance: 0.65 }
+    { key: "acid", label: "Vitriol Salts / Caustic Bile", itemName: "Vitriol Salts / Brimstone", price: 20, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 3, dropChance: 0.80, rare: false },
+    { key: "solvent", label: "Distilled Solvent / Alkahest", itemName: "Distilled Solvent", price: 12, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 2, dropChance: 0.65, rare: true }
   ],
   magicalBeast: [
-    { key: "hide", label: "Treated Beast Hide / Pelt", itemName: "Treated Leather", price: 18, weight: 1.5, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.80 },
-    { key: "organ", label: "Concentrated Alchemical Catalyst", itemName: "Concentrated Alchemical Catalyst", price: 35, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.55 },
-    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 20, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.50 }
+    { key: "hide", label: "Treated Beast Hide / Pelt", itemName: "Treated Leather", price: 18, weight: 1.5, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.80, rare: false },
+    { key: "organ", label: "Concentrated Alchemical Catalyst", itemName: "Concentrated Alchemical Catalyst", price: 35, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.55, rare: true },
+    { key: "residue", label: "Arcane Residue", itemName: "Arcane Residue", price: 20, weight: 0.1, img: "icons/svg/aura.svg", baseQty: 2, dropChance: 0.50, rare: false }
   ],
   animal: [
-    { key: "hide", label: "Cured Hide / Treated Leather", itemName: "Treated Leather", price: 10, weight: 1.5, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.85 },
-    { key: "provisions", label: "Choice Meat / Provisions", itemName: "Trail Rations (Fresh Meat)", price: 5, weight: 2.0, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.80 },
-    { key: "venom", label: "Alchemical Gland / Venom", itemName: "Extracted Venom / Toxic Root", price: 20, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.35 }
+    { key: "hide", label: "Cured Hide / Treated Leather", itemName: "Treated Leather", price: 10, weight: 1.5, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.85, rare: false },
+    { key: "provisions", label: "Choice Meat / Provisions", itemName: "Trail Rations (Fresh Meat)", price: 5, weight: 2.0, img: "icons/svg/item-bag.svg", baseQty: 2, dropChance: 0.80, rare: false },
+    { key: "venom", label: "Alchemical Gland / Venom", itemName: "Extracted Venom / Toxic Root", price: 20, weight: 0.2, img: "icons/svg/acid.svg", baseQty: 1, dropChance: 0.35, rare: true }
   ]
 };
 
-export function detectCreatureHarvestTable(targetActor) {
+export const HARVEST_CATEGORY_SKILL_MAP = {
+  animal:       { keys: ["sur", "hea", "kna"], rx: /\b(survival|heal|nature|leather|butcher|hunter|trapper|skinner)\b/i, label: "Survival / Knowledge (Nature) / Heal" },
+  magicalBeast: { keys: ["sur", "kar", "hea"], rx: /\b(survival|arcana|heal|hunter|trapper|leather)\b/i, label: "Survival / Knowledge (Arcana) / Heal" },
+  dragon:       { keys: ["kar", "sur", "hea"], rx: /\b(arcana|survival|heal|armor|weapon)\b/i, label: "Knowledge (Arcana) / Survival" },
+  vermin:       { keys: ["kna", "sur", "hea"], rx: /\b(nature|survival|poison|alchem|heal)\b/i, label: "Knowledge (Nature) / Craft (Poison) / Survival" },
+  plant:        { keys: ["kna", "sur"],        rx: /\b(nature|herbal|alchem|survival|carpentry|wood)\b/i, label: "Knowledge (Nature) / Herbalism / Survival" },
+  undead:       { keys: ["kre", "hea"],        rx: /\b(religion|heal|alchem|arcana)\b/i, label: "Knowledge (Religion) / Heal" },
+  construct:    { keys: ["kar", "ken", "kdu"], rx: /\b(arcana|engineering|smith|weapon|armor|clockwork|craft)\b/i, label: "Knowledge (Arcana / Engineering) / Smithing" },
+  outsider:     { keys: ["kpl", "kar", "kre"], rx: /\b(planes|arcana|religion|alchem)\b/i, label: "Knowledge (Planes) / Arcana" },
+  elemental:    { keys: ["kpl", "kar"],        rx: /\b(planes|arcana|alchem)\b/i, label: "Knowledge (Planes) / Arcana" },
+  fey:          { keys: ["kna", "kar"],        rx: /\b(nature|arcana|herbal|wood)\b/i, label: "Knowledge (Nature) / Arcana" },
+  ooze:         { keys: ["kdu", "kar"],        rx: /\b(dungeoneering|alchem|arcana)\b/i, label: "Knowledge (Dungeoneering) / Alchemy" }
+};
+
+export function detectCreatureHarvestTable(targetActor, cfg = getHarvestGmConfig()) {
   const sys = targetActor?.system || {};
   const name = String(targetActor?.name || "").toLowerCase();
   const racialCls = targetActor?.items?.find?.(i => i.type === "class" && i.system?.subType === "racial");
@@ -183,35 +235,262 @@ export function detectCreatureHarvestTable(targetActor) {
   }
 
   const crMult = cr >= 12 ? 3 : cr >= 6 ? 2 : 1;
-  const baseDc = Math.round(120 + (Math.min(20, cr) * 10));
-  return { category, cr, crMult, baseDc, entries: baseEntries };
+  const dcBase = Number(cfg?.harvestDcBase ?? 140);
+  const dcPerCr = Number(cfg?.harvestDcPerCr ?? 12);
+  const baseDc = Math.round(dcBase + (Math.min(25, cr) * dcPerCr));
+  const { sizeKey, sizeLabel, maxPortions } = getCreatureHarvestCapacity(targetActor);
+  const skillMeta = HARVEST_CATEGORY_SKILL_MAP[category] || HARVEST_CATEGORY_SKILL_MAP.magicalBeast;
+
+  return {
+    category,
+    cr,
+    crMult,
+    baseDc,
+    sizeKey,
+    sizeLabel,
+    maxPortions,
+    requiredSkillHint: skillMeta.label,
+    entries: baseEntries
+  };
 }
 
-function getBestHarvestSkill(harvesterActor) {
+/**
+ * Resolves the harvester's best matching skill for a specific creature category,
+ * enforcing trained skill proficiency (`rank > 0`) when `requireHarvestProficiency` is enabled.
+ */
+export function getBestHarvestSkillForCategory(harvesterActor, category = "magicalBeast", { is10x = true, cfg = getHarvestGmConfig() } = {}) {
+  const map = HARVEST_CATEGORY_SKILL_MAP[category] || HARVEST_CATEGORY_SKILL_MAP.magicalBeast;
   const candidates = [];
-  const checkIds = [
-    { rx: /^(sur|survival)$/i, label: "Survival" },
-    { rx: /^(hea|heal)$/i, label: "Heal" },
-    { rx: /^(kar|kdu|kna|kpl|kre|knw|knowledge)/i, label: "Knowledge" },
-    { rx: /(alchem|poison|leather|craft)/i, label: "Craft" }
-  ];
-  for (const sk of (harvesterActor?.itemTypes?.skill || [])) {
-    const hay = `${sk.system?.identifier || ""} ${sk.name || ""}`;
-    for (const c of checkIds) {
-      if (c.rx.test(hay)) {
-        candidates.push({ label: sk.name || c.label, mod: Number(sk.system?.mod ?? 0) });
-        break;
+  const skillsObj = harvesterActor?.system?.skills || {};
+
+  // 1. Standard PF1e skills (keyed directly under system.skills)
+  for (const key of map.keys) {
+    const s = skillsObj[key];
+    if (s && Number.isFinite(Number(s.mod))) {
+      candidates.push({
+        key,
+        label: s.name || key.toUpperCase(),
+        mod: Number(s.mod),
+        rank: Number(s.rank ?? 0)
+      });
+    }
+  }
+
+  // 2. Sub-skills under crf (Craft) and pro (Profession)
+  for (const parentKey of ["crf", "pro"]) {
+    const subSkills = skillsObj[parentKey]?.subSkills || {};
+    for (const [subKey, sub] of Object.entries(subSkills)) {
+      const lbl = String(sub?.name || subKey || "");
+      if (map.rx.test(lbl)) {
+        candidates.push({
+          key: `${parentKey}.${subKey}`,
+          label: `${parentKey === "crf" ? "Craft" : "Profession"} (${lbl})`,
+          mod: Number(sub.mod ?? 0),
+          rank: Number(sub.rank ?? 0)
+        });
       }
     }
   }
-  for (const key of ["sur", "hea", "kna", "kar", "kdu", "kpl", "kre"]) {
-    const s = harvesterActor?.system?.skills?.[key];
-    if (s && Number.isFinite(Number(s.mod))) {
-      candidates.push({ label: s.name || key.toUpperCase(), mod: Number(s.mod) });
+
+  // 3. Skill items if present on sheet
+  for (const sk of (harvesterActor?.itemTypes?.skill || [])) {
+    const hay = `${sk.system?.identifier || ""} ${sk.name || ""}`;
+    if (map.rx.test(hay)) {
+      candidates.push({
+        key: sk.system?.identifier || sk.name,
+        label: sk.name || "Harvest Skill",
+        mod: Number(sk.system?.mod ?? 0),
+        rank: Number(sk.system?.rank ?? 0)
+      });
     }
   }
-  candidates.sort((a, b) => b.mod - a.mod);
-  return candidates[0] || { label: "Survival", mod: Number(harvesterActor?.system?.abilities?.wis?.mod ?? 0) };
+
+  // Prefer trained candidates (rank > 0) over untrained!
+  const trainedList = candidates.filter(c => c.rank > 0).sort((a, b) => b.mod - a.mod);
+  const allSorted = candidates.sort((a, b) => b.mod - a.mod);
+
+  const chosen = trainedList[0] || allSorted[0] || {
+    key: map.keys[0] || "sur",
+    label: map.label.split("/")[0].trim(),
+    mod: Number(harvesterActor?.system?.abilities?.wis?.mod ?? 0),
+    rank: 0
+  };
+
+  const enforceProf = cfg?.requireHarvestProficiency !== false;
+  const trained = chosen.rank > 0;
+  const carefulReq = is10x
+    ? Math.max(10, Number(cfg?.carefulMinRank ?? 30))
+    : Math.max(1, Math.round(Number(cfg?.carefulMinRank ?? 30) / 10));
+  const untrainedPenalty = (!trained && enforceProf) ? (is10x ? -40 : -4) : 0;
+
+  return {
+    ...chosen,
+    trained,
+    enforceProf,
+    untrainedPenalty,
+    effectiveMod: chosen.mod + untrainedPenalty,
+    carefulMinRank: carefulReq,
+    canCareful: !enforceProf || (trained && chosen.rank >= carefulReq),
+    canFullDress: !enforceProf || trained,
+    canRare: !enforceProf || trained,
+    requiredSkillHint: map.label
+  };
+}
+
+function getBestHarvestSkill(harvesterActor) {
+  return getBestHarvestSkillForCategory(harvesterActor, "magicalBeast");
+}
+
+/**
+ * Pure, unit-testable evaluator for a Monster Harvest attempt:
+ * - Enforces Creature-Type Trained Skill Proficiency Gate
+ * - Scales DC by CR (`harvestDcBase + CR * harvestDcPerCr`) + Mode + Rare/Apex premiums
+ * - Tracks Size-based total harvest portions and applies mild/severe/catastrophic Ruining the Harvest!
+ */
+export function evaluateMonsterHarvestOutcome({
+  targetActor,
+  harvesterActor,
+  mode = "full",
+  selectedEntryKey = "",
+  remainingPortions = null,
+  dieRes = 100,
+  is10x = true,
+  cfg = getHarvestGmConfig(),
+  rng = Math.random
+} = {}) {
+  const table = detectCreatureHarvestTable(targetActor, cfg);
+  const skill = getBestHarvestSkillForCategory(harvesterActor, table.category, { is10x, cfg });
+  const maxPortions = table.maxPortions;
+  const remStart = remainingPortions == null ? maxPortions : Math.max(0, Math.min(maxPortions, Number(remainingPortions)));
+
+  if (remStart <= 0) {
+    return { ok: false, reason: "No harvestable portions remain on this creature.", table, skill, remainingAfter: 0 };
+  }
+
+  // Enforce untrained lockout (only Rushed Grab allowed if proficiency is required and untrained)
+  let effectiveMode = mode;
+  if (effectiveMode === "targeted" && !skill.canCareful) {
+    return {
+      ok: false,
+      reason: `Careful Extraction requires at least ${skill.carefulMinRank} trained ranks in ${skill.requiredSkillHint}.`,
+      table,
+      skill,
+      remainingAfter: remStart
+    };
+  }
+  if (effectiveMode === "full" && !skill.canFullDress) {
+    return {
+      ok: false,
+      reason: `Full Field Dress requires trained proficiency (at least 1 rank) in ${skill.requiredSkillHint}. Untrained harvesters may only attempt a Rushed Grab (-40 penalty, common drops only).`,
+      table,
+      skill,
+      remainingAfter: remStart
+    };
+  }
+
+  const pickedEntries = effectiveMode === "targeted"
+    ? table.entries.filter(e => e.key === (selectedEntryKey || table.entries[0]?.key))
+    : table.entries;
+
+  const targetingRare = effectiveMode === "targeted" && Boolean(pickedEntries[0]?.rare);
+  const isApex = table.cr >= 15;
+
+  const scale = is10x ? 1 : 0.1;
+  const baseScaled = Math.round(table.baseDc * scale);
+  const modeDelta = effectiveMode === "targeted" ? Math.round(-20 * scale)
+    : effectiveMode === "rushed" ? Math.round(40 * scale)
+    : 0;
+  const rarePremium = targetingRare ? Math.round(35 * scale) : 0;
+  const apexPremium = isApex ? Math.round((targetingRare ? 40 : 35) * scale) : 0;
+  const dc = Math.max(is10x ? 80 : 8, baseScaled + modeDelta + rarePremium + apexPremium);
+
+  const total = Math.round(dieRes) + Math.round(skill.effectiveMod);
+  const mos = total - dc;
+  const isFumble = is10x ? dieRes <= 10 : dieRes === 1;
+  const isNatHigh = is10x ? dieRes >= 191 : dieRes === 20;
+  const ruinMargin = is10x ? Math.max(20, Number(cfg?.harvestRuinMargin ?? 50)) : Math.max(2, Math.round(Number(cfg?.harvestRuinMargin ?? 50) / 10));
+  const catastrophicMargin = is10x ? 90 : 9;
+
+  let verdict = "clean";
+  let outcomeTitle = "Clean Harvest";
+  let yieldMult = 1.0;
+  let chanceBonus = 0;
+  let portionsConsumed = effectiveMode === "full" ? Math.min(remStart, 2) : 1;
+
+  if (isFumble || mos <= -catastrophicMargin) {
+    verdict = "catastrophic_ruin";
+    outcomeTitle = isFumble ? "Fumble — Entire Corpse Ruined!" : "Catastrophic Failure — Remains Spoiled!";
+    yieldMult = 0;
+    portionsConsumed = remStart;
+  } else if (mos <= -ruinMargin) {
+    verdict = "severe_spoil";
+    outcomeTitle = "Severe Ruin — Half of Remaining Portions Spoiled";
+    yieldMult = 0;
+    portionsConsumed = Math.max(1, Math.ceil(remStart / 2));
+  } else if (mos < 0) {
+    verdict = "mild_fail";
+    outcomeTitle = "Failed Extraction — 1 Portion Spoiled";
+    yieldMult = 0;
+    portionsConsumed = 1;
+  } else if (mos >= (is10x ? 50 : 5) || isNatHigh) {
+    verdict = "pristine";
+    outcomeTitle = "Pristine Extraction (+25% Odds & Bonus Yield)";
+    yieldMult = 1.4;
+    chanceBonus = 0.25;
+  } else {
+    verdict = "clean";
+    outcomeTitle = "Clean Harvest";
+    yieldMult = 1.0;
+    chanceBonus = Math.min(0.20, Math.floor(mos / (is10x ? 25 : 3)) * 0.05);
+  }
+
+  const remainingAfter = Math.max(0, remStart - portionsConsumed);
+  const ruined = remainingAfter <= 0 && yieldMult === 0;
+  const modeChanceMod = effectiveMode === "targeted" ? 0.20 : effectiveMode === "rushed" ? -0.25 : 0;
+  const modeQtyMult = effectiveMode === "targeted" ? 1.35 : effectiveMode === "rushed" ? 0.6 : 1.0;
+
+  const gained = [];
+  const missed = [];
+
+  if (yieldMult > 0) {
+    for (const e of pickedEntries) {
+      if (e.rare && !skill.canRare) {
+        missed.push(`${e.itemName} (Requires trained proficiency)`);
+        continue;
+      }
+      let effChance = Math.max(0.08, Math.min(0.98, (e.dropChance ?? 0.65) + modeChanceMod + chanceBonus));
+      if (!skill.trained && skill.enforceProf) effChance = Math.max(0.05, effChance * 0.5);
+      const dropRoll = rng();
+      if (dropRoll > effChance && !isNatHigh) {
+        missed.push(`${e.itemName} (${Math.round(effChance * 100)}% chance missed)`);
+        continue;
+      }
+      const maxQty = Math.max(1, Math.round(e.baseQty * table.crMult * modeQtyMult * yieldMult));
+      const minQty = verdict === "pristine" ? Math.max(1, Math.ceil(maxQty * 0.6)) : 1;
+      const qty = minQty + Math.floor(rng() * Math.max(1, maxQty - minQty + 1));
+      gained.push({ ...e, qty });
+    }
+  }
+
+  return {
+    ok: true,
+    table,
+    skill,
+    mode: effectiveMode,
+    dc,
+    dieRes: Math.round(dieRes),
+    total,
+    mos,
+    verdict,
+    outcomeTitle,
+    portionsConsumed,
+    remainingBefore: remStart,
+    remainingAfter,
+    maxPortions,
+    ruined,
+    gained,
+    missed
+  };
 }
 
 // ─── MONSTER HARVESTING APPLICATIONV2 ───────────────────────────────────────
@@ -240,15 +519,27 @@ export class MonsterHarvestApp extends ApplicationV2 {
 
   async _prepareContext() {
     const cfg = getHarvestGmConfig();
-    const table = detectCreatureHarvestTable(this.targetActor);
+    const is10x = (() => {
+      try { return game.settings.get(MODULE_ID, "enable10xGranularity") !== false && !this.harvester?.flags?.[MODULE_ID]?.disable10x; }
+      catch (e) { return true; }
+    })();
+    const table = detectCreatureHarvestTable(this.targetActor, cfg);
     if (!this.selectedEntryKey && table.entries.length > 0) {
       this.selectedEntryKey = table.entries[0].key;
     }
-    const skill = getBestHarvestSkill(this.harvester);
-    const alreadyHarvested = Boolean(
-      this.targetToken?.getFlag?.(MODULE_ID, "harvested")
-      || this.targetActor?.getFlag?.(MODULE_ID, "harvested")
-    );
+    const skill = getBestHarvestSkillForCategory(this.harvester, table.category, { is10x, cfg });
+    if (!skill.canFullDress && this.mode === "full") this.mode = "rushed";
+    if (!skill.canCareful && this.mode === "targeted") this.mode = skill.canFullDress ? "full" : "rushed";
+
+    const readFlag = (k) => this.targetToken?.getFlag?.(MODULE_ID, k) ?? this.targetActor?.getFlag?.(MODULE_ID, k);
+    const savedRem = readFlag("harvestRemaining");
+    const legacyHarvested = Boolean(readFlag("harvested"));
+    const harvestRuined = Boolean(readFlag("harvestRuined"));
+    const remainingPortions = savedRem != null
+      ? Math.max(0, Number(savedRem))
+      : (legacyHarvested ? 0 : table.maxPortions);
+
+    const isDepleted = remainingPortions <= 0;
     const isDead = isTargetCreatureDead(this.targetActor, this.targetToken);
     const blockedAlive = Boolean(cfg.requireDeadCreature !== false && !isDead);
     const times = {
@@ -258,6 +549,7 @@ export class MonsterHarvestApp extends ApplicationV2 {
     };
     return {
       cfg,
+      is10x,
       harvester: this.harvester,
       targetActor: this.targetActor,
       table,
@@ -265,7 +557,9 @@ export class MonsterHarvestApp extends ApplicationV2 {
       mode: this.mode,
       selectedEntryKey: this.selectedEntryKey,
       includeTrophyDrop: this.includeTrophyDrop,
-      alreadyHarvested,
+      remainingPortions,
+      isDepleted,
+      harvestRuined,
       isDead,
       blockedAlive,
       times,
@@ -276,78 +570,107 @@ export class MonsterHarvestApp extends ApplicationV2 {
   async _renderHTML(data) {
     const wrapper = document.createElement("div");
     wrapper.className = "aeris-app-shell";
-    const { table, skill, times } = data;
-    const modeDc = data.mode === "targeted" ? table.baseDc - 20 : data.mode === "rushed" ? table.baseDc + 40 : table.baseDc;
+    const { table, skill, times, is10x } = data;
+    const scale = is10x ? 1 : 0.1;
+    const selEntry = table.entries.find(e => e.key === data.selectedEntryKey) || table.entries[0];
+    const rareBump = data.mode === "targeted" && selEntry?.rare ? Math.round(35 * scale) : 0;
+    const apexBump = table.cr >= 15 ? Math.round((data.mode === "targeted" && selEntry?.rare ? 40 : 35) * scale) : 0;
+    const baseScaled = Math.round(table.baseDc * scale);
+    const modeDc = Math.max(
+      is10x ? 80 : 8,
+      baseScaled + (data.mode === "targeted" ? Math.round(-20 * scale) : data.mode === "rushed" ? Math.round(40 * scale) : 0) + rareBump + apexBump
+    );
     const activeTimeLabel = formatDurationMinutes(times[data.mode]);
     const modeChanceMod = data.mode === "targeted" ? 0.20 : data.mode === "rushed" ? -0.25 : 0;
+    const dieFormula = is10x ? "1d200" : "1d20";
+    const ruinMargin = is10x ? Math.max(20, Number(data.cfg.harvestRuinMargin ?? 50)) : Math.max(2, Math.round(Number(data.cfg.harvestRuinMargin ?? 50) / 10));
 
     wrapper.innerHTML = `
       <div class="aeris-card" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
         <div style="display:flex; align-items:center; gap:10px;">
-          <img src="${escHtml(data.targetActor?.img || "icons/svg/skull.svg")}" width="42" height="42" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
+          <img src="${escHtml(data.targetActor?.img || "icons/svg/skull.svg")}" width="44" height="44" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
           <div>
             <strong style="font-size:1.08em; color:var(--aeris-accent-strong);">${escHtml(data.targetActor?.name || "Creature")}</strong>
-            <div style="font-size:0.8em; color:var(--aeris-text-muted);">Type: <strong>${escHtml(table.category.toUpperCase())}</strong> · CR ${table.cr} · Base DC ${table.baseDc} · ${data.isDead ? '<span style="color:#2ecc71;">Defeated</span>' : '<span style="color:#ec7063;">Alive</span>'}</div>
+            <div style="font-size:0.8em; color:var(--aeris-text-muted);">
+              Type: <strong>${escHtml(table.category.toUpperCase())}</strong> · Size: <strong>${escHtml(table.sizeLabel)}</strong> · CR ${table.cr} · Base DC ${baseScaled} · ${data.isDead ? '<span style="color:#2ecc71;">Defeated</span>' : '<span style="color:#ec7063;">Alive</span>'}
+            </div>
+            <div style="font-size:0.78em; margin-top:2px; color:${data.remainingPortions > 0 ? "#5dade2" : "#e74c3c"};">
+              <strong>Remaining Portions: ${data.remainingPortions} / ${table.maxPortions}</strong>${data.harvestRuined ? " (Ruined)" : ""} · Required: ${escHtml(table.requiredSkillHint)}
+            </div>
           </div>
         </div>
         <div style="text-align:right; font-size:0.82em; display:flex; flex-direction:column; align-items:flex-end; gap:3px;">
           <div>Harvester: <strong>${escHtml(data.harvester?.name || "")}</strong></div>
-          <div style="color:var(--aeris-success);">Best Skill: ${escHtml(skill.label)} (${skill.mod >= 0 ? "+" : ""}${skill.mod})</div>
-          ${data.isGM ? `<button type="button" id="mh-gm-config-btn" class="aeris-btn-mini" style="font-size:0.86em;">GM Harvest &amp; Quick-Harvest Rules</button>` : ""}
+          <div style="color:${skill.trained ? "var(--aeris-success)" : "#e67e22"};">
+            ${escHtml(skill.label)} (${skill.effectiveMod >= 0 ? "+" : ""}${skill.effectiveMod}) · ${skill.trained ? `Trained (${skill.rank} ranks)` : "Untrained (-40)"}
+          </div>
+          ${data.isGM ? `<button type="button" id="mh-gm-config-btn" class="aeris-btn-mini" style="font-size:0.86em;">GM Harvest Rules</button>` : ""}
         </div>
       </div>
 
-      ${data.blockedAlive ? `
-        <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12);">
-          <strong style="color:var(--aeris-danger);"> Living Creature:</strong> Standard field harvesting can only be performed on <strong>dead / defeated</strong> creatures (HP ≤ 0). To extract flesh or reagents mid-combat, use the <strong>Quick Harvest / Carve Flesh</strong> conditional modifier on an attack roll!${data.isGM ? " <em>(GM can still override below.)</em>" : ""}
+      ${!skill.trained && skill.enforceProf ? `
+        <div class="aeris-callout" style="border-left-color:#e67e22; background:rgba(230,126,34,0.12); font-size:0.84em;">
+          <strong>Untrained Harvester:</strong> ${escHtml(data.harvester?.name || "Character")} has 0 trained ranks in <strong>${escHtml(table.requiredSkillHint)}</strong>. Careful Extraction, Full Field Dress, and Rare Reagents are locked, and Rushed Grab takes a <strong>${skill.untrainedPenalty}</strong> penalty with halved drop odds. Enlist a trained ally or buy materials in town!
         </div>
       ` : ""}
 
-      ${data.alreadyHarvested ? `
+      ${data.blockedAlive ? `
+        <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.12);">
+          <strong style="color:var(--aeris-danger);">Living Creature:</strong> Standard field harvesting can only be performed on <strong>dead / defeated</strong> creatures (HP &lt;= 0). To extract flesh or reagents mid-combat, use the <strong>Quick Harvest / Carve Flesh</strong> conditional modifier on an attack roll!${data.isGM ? " <em>(GM can still override below.)</em>" : ""}
+        </div>
+      ` : ""}
+
+      ${data.isDepleted ? `
         <div class="aeris-callout" style="border-left-color:var(--aeris-danger); display:flex; justify-content:space-between; align-items:center;">
-          <span> This creature has already been harvested.</span>
-          ${data.isGM ? `<button type="button" id="mh-reset-flag-btn" class="aeris-btn-mini">GM Reset Harvest</button>` : ""}
+          <span>${data.harvestRuined ? "This creature's remains were ruined during a botched harvest." : "All harvestable portions have been stripped from this creature."}</span>
+          ${data.isGM ? `<button type="button" id="mh-reset-flag-btn" class="aeris-btn-mini">GM Reset Portions</button>` : ""}
         </div>
       ` : ""}
 
       <div class="aeris-card" style="display:flex; flex-direction:column; gap:6px;">
-        <label class="aeris-field-label">Choose Field Harvesting Method (Time vs. Risk vs. Drop Odds)</label>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <label class="aeris-field-label" style="margin:0;">Choose Field Harvesting Method (Time vs. Risk vs. Portion Cost)</label>
+          <span style="font-size:0.75em; color:var(--aeris-text-muted);">Fail: -1 portion · Miss &gt;= ${ruinMargin}: half spoiled · Fumble: all ruined</span>
+        </div>
         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:8px;">
-          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="targeted" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "targeted" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <div style="font-weight:700; font-size:0.95em;">Careful Extract</div>
-            <div style="font-size:0.82em; color:#f39c12; font-weight:700;">${formatDurationMinutes(times.targeted)} (Slow!)</div>
-            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc - 20} (-20) · 1 reagent, +20% odds &amp; higher qty</div>
+          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="targeted" ${!skill.canCareful ? "disabled" : ""} style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${!skill.canCareful ? "opacity:0.45;" : ""} ${data.mode === "targeted" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
+            <div style="font-weight:700; font-size:0.95em;">Careful Extract${!skill.canCareful ? " (Locked)" : ""}</div>
+            <div style="font-size:0.82em; color:#f39c12; font-weight:700;">${formatDurationMinutes(times.targeted)} · 1 portion</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">${skill.canCareful ? `DC ${baseScaled - Math.round(20 * scale)} (-20) · 1 reagent, +20% odds` : `Needs ${skill.carefulMinRank}+ trained ranks`}</div>
           </button>
-          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="full" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "full" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
-            <div style="font-weight:700; font-size:0.95em;">Full Field Dress</div>
-            <div style="font-size:0.82em; color:#5dade2; font-weight:700;">${formatDurationMinutes(times.full)}</div>
-            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc} · Rolls chance for ALL reagents</div>
+          <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="full" ${!skill.canFullDress ? "disabled" : ""} style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${!skill.canFullDress ? "opacity:0.45;" : ""} ${data.mode === "full" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
+            <div style="font-weight:700; font-size:0.95em;">Full Field Dress${!skill.canFullDress ? " (Locked)" : ""}</div>
+            <div style="font-size:0.82em; color:#5dade2; font-weight:700;">${formatDurationMinutes(times.full)} · 2 portions</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">${skill.canFullDress ? `DC ${baseScaled} · Rolls ALL eligible reagents` : `Requires trained skill`}</div>
           </button>
           <button type="button" class="mh-mode-btn aeris-btn-mini" data-mode="rushed" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${data.mode === "rushed" ? "border-color:var(--aeris-accent); background:var(--aeris-bg-selected);" : ""}">
             <div style="font-weight:700; font-size:0.95em;">Rushed Grab</div>
-            <div style="font-size:0.82em; color:#58d68d; font-weight:700;">${formatDurationMinutes(times.rushed)} (Fast!)</div>
-            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${table.baseDc + 40} (+40) · -25% odds, reduced qty</div>
+            <div style="font-size:0.82em; color:#58d68d; font-weight:700;">${formatDurationMinutes(times.rushed)} · 1 portion</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${baseScaled + Math.round(40 * scale)} (+40) · -25% odds, reduced qty</div>
           </button>
         </div>
       </div>
 
       <div class="aeris-card" style="flex:1; display:flex; flex-direction:column; gap:6px;">
-        <label class="aeris-field-label">Probabilistic Harvest Drops (${data.mode === "targeted" ? "Click one reagent to focus on" : "Each entry rolls drop chance & quantity independently"})</label>
+        <label class="aeris-field-label">Probabilistic Harvest Drops (${data.mode === "targeted" ? "Click one reagent to focus on — Rare entries add +35 DC" : "Each entry rolls drop chance & quantity independently"})</label>
         <div style="display:flex; flex-direction:column; gap:5px;">
           ${table.entries.map(e => {
             const maxQty = Math.max(1, Math.round(e.baseQty * table.crMult * (data.mode === "targeted" ? 1.35 : data.mode === "rushed" ? 0.6 : 1)));
-            const chancePct = Math.max(10, Math.min(95, Math.round(((e.dropChance ?? 0.65) + modeChanceMod) * 100)));
+            let rawChance = Math.max(0.08, Math.min(0.95, (e.dropChance ?? 0.65) + modeChanceMod));
+            if (!skill.trained && skill.enforceProf) rawChance = Math.max(0.05, rawChance * 0.5);
+            const chancePct = Math.round(rawChance * 100);
+            const lockedRare = Boolean(e.rare && !skill.canRare);
             const isSel = data.mode === "targeted" && data.selectedEntryKey === e.key;
             return `
-              <div class="aeris-list-row mh-entry-row ${isSel ? "selected" : ""}" data-key="${e.key}" style="justify-content:space-between; cursor:${data.mode === "targeted" ? "pointer" : "default"}; opacity:${data.mode === "targeted" && !isSel ? 0.55 : 1};">
+              <div class="aeris-list-row mh-entry-row ${isSel ? "selected" : ""}" data-key="${e.key}" style="justify-content:space-between; cursor:${data.mode === "targeted" && !lockedRare ? "pointer" : "default"}; opacity:${lockedRare ? 0.42 : (data.mode === "targeted" && !isSel ? 0.55 : 1)};">
                 <div style="display:flex; align-items:center; gap:8px;">
                   <img src="${e.img}" width="24" height="24" />
                   <div>
-                    <div class="aeris-row-title">${escHtml(e.itemName)}</div>
-                    <div class="aeris-row-sub">${escHtml(e.label)} · ~${e.price} GP · <strong>${chancePct}% base chance</strong></div>
+                    <div class="aeris-row-title">${escHtml(e.itemName)}${e.rare ? ` <span style="font-size:0.76em; color:#f5c542; border:1px solid rgba(245,197,66,0.45); border-radius:4px; padding:0 4px;">RARE</span>` : ""}</div>
+                    <div class="aeris-row-sub">${escHtml(e.label)} · ~${e.price} GP · ${lockedRare ? '<span style="color:#e74c3c;">Locked (Needs Trained Skill)</span>' : `<strong>${chancePct}% base chance</strong>`}</div>
                   </div>
                 </div>
-                <span class="aeris-price-badge">1–${maxQty}×</span>
+                <span class="aeris-price-badge">1–${maxQty}x</span>
               </div>
             `;
           }).join("")}
@@ -355,13 +678,17 @@ export class MonsterHarvestApp extends ApplicationV2 {
         ${data.isGM ? `
           <label style="display:flex; align-items:center; gap:6px; margin-top:6px; font-size:0.84em; cursor:pointer; color:#f5c542;">
             <input type="checkbox" id="mh-trophy-cb" ${data.includeTrophyDrop ? "checked" : ""}>
-            <span>GM Bonus: Also roll a CR-scaled D200 Variance Trophy / Relic Drop on success!</span>
+            <span>GM Bonus: Also roll a CR-scaled D200 Variance Trophy / Relic Drop on success</span>
           </label>
         ` : ""}
       </div>
 
-      <button type="button" id="mh-execute-btn" class="aeris-btn-primary" ${(data.alreadyHarvested || data.blockedAlive) && !data.isGM ? "disabled" : ""} style="padding:10px;">
-        ${data.blockedAlive && !data.isGM ? "Target Must Be Dead to Field-Harvest" : `Spend ${activeTimeLabel} — Roll ${escHtml(skill.label)} (1d200 + ${skill.mod} vs DC ${modeDc})`}
+      <button type="button" id="mh-execute-btn" class="aeris-btn-primary" ${(data.isDepleted || data.blockedAlive) && !data.isGM ? "disabled" : ""} style="padding:10px;">
+        ${data.blockedAlive && !data.isGM
+          ? "Target Must Be Dead to Field-Harvest"
+          : data.isDepleted && !data.isGM
+            ? "No Harvestable Portions Remaining"
+            : `Spend ${activeTimeLabel} — Roll ${escHtml(skill.label)} (${dieFormula} ${skill.effectiveMod >= 0 ? "+" : ""}${skill.effectiveMod} vs DC ${modeDc})`}
       </button>
     `;
     return wrapper;
@@ -375,6 +702,7 @@ export class MonsterHarvestApp extends ApplicationV2 {
     const root = this.element;
     if (!root) return;
     root.querySelectorAll(".mh-mode-btn").forEach(btn => btn.addEventListener("click", () => {
+      if (btn.disabled) return;
       this.mode = btn.dataset.mode;
       this.render();
     }));
@@ -390,9 +718,11 @@ export class MonsterHarvestApp extends ApplicationV2 {
       openHarvestGmConfigDialog({ onSaved: () => this.render() });
     });
     root.querySelector("#mh-reset-flag-btn")?.addEventListener("click", async () => {
-      if (this.targetToken?.unsetFlag) await this.targetToken.unsetFlag(MODULE_ID, "harvested");
-      if (this.targetActor?.unsetFlag) await this.targetActor.unsetFlag(MODULE_ID, "harvested");
-      ui.notifications.info("Reset harvest state on creature.");
+      for (const k of ["harvested", "harvestRemaining", "harvestRuined"]) {
+        if (this.targetToken?.unsetFlag) await this.targetToken.unsetFlag(MODULE_ID, k);
+        if (this.targetActor?.unsetFlag) await this.targetActor.unsetFlag(MODULE_ID, k);
+      }
+      ui.notifications.info("Reset harvest portions on creature.");
       this.render();
     });
     root.querySelector("#mh-execute-btn")?.addEventListener("click", async () => {
@@ -401,117 +731,108 @@ export class MonsterHarvestApp extends ApplicationV2 {
         return ui.notifications.warn("Standard field harvesting can only be done on dead creatures! Use Combat Quick Harvest during battle.");
       }
 
-      const table = detectCreatureHarvestTable(this.targetActor);
-      const skill = getBestHarvestSkill(this.harvester);
-      const dc = this.mode === "targeted" ? table.baseDc - 20 : this.mode === "rushed" ? table.baseDc + 40 : table.baseDc;
-      const timeMins = computeHarvestTimeMinutes(this.mode, this.targetActor, cfg);
-      const timeStr = formatDurationMinutes(timeMins);
+      const is10x = (() => {
+        try { return game.settings.get(MODULE_ID, "enable10xGranularity") !== false && !this.harvester?.flags?.[MODULE_ID]?.disable10x; }
+        catch (e) { return true; }
+      })();
+      const table = detectCreatureHarvestTable(this.targetActor, cfg);
+      const readFlag = (k) => this.targetToken?.getFlag?.(MODULE_ID, k) ?? this.targetActor?.getFlag?.(MODULE_ID, k);
+      const savedRem = readFlag("harvestRemaining");
+      const currentRem = savedRem != null ? Math.max(0, Number(savedRem)) : (readFlag("harvested") ? 0 : table.maxPortions);
+      const effectiveRem = (currentRem <= 0 && game.user.isGM) ? table.maxPortions : currentRem;
 
-      const roll = await new Roll("1d200 + @mod", { mod: skill.mod }).evaluate();
-      const total = roll.total;
-      const mos = total - dc;
-      const dieRes = roll.terms[0]?.results?.[0]?.result ?? (total - skill.mod);
+      const dieFormula = is10x ? "1d200" : "1d20";
+      const dieRoll = await new Roll(dieFormula).evaluate();
+      const dieRes = Math.round(dieRoll.total);
 
-      let yieldMult = 0;
-      let chanceBonus = 0;
-      let outcomeTitle = "Ruined Harvest";
-      if (mos >= 50 || dieRes >= 191) {
-        yieldMult = 1.4;
-        chanceBonus = 0.25;
-        outcomeTitle = "Pristine Extraction (+25% Odds & Bonus Yield!)";
-      } else if (mos >= 0) {
-        yieldMult = 1.0;
-        chanceBonus = Math.min(0.20, Math.floor(mos / 25) * 0.05);
-        outcomeTitle = " Clean Harvest";
-      } else if (mos > -40 && dieRes > 10) {
-        yieldMult = 0.6;
-        chanceBonus = -0.25;
-        outcomeTitle = " Partial / Rough Harvest (Reduced Odds)";
+      const res = evaluateMonsterHarvestOutcome({
+        targetActor: this.targetActor,
+        harvesterActor: this.harvester,
+        mode: this.mode,
+        selectedEntryKey: this.selectedEntryKey,
+        remainingPortions: effectiveRem,
+        dieRes,
+        is10x,
+        cfg
+      });
+
+      if (!res.ok) {
+        return ui.notifications.warn(res.reason || "Cannot harvest this creature.");
       }
 
-      const pickedEntries = this.mode === "targeted"
-        ? table.entries.filter(e => e.key === this.selectedEntryKey)
-        : table.entries;
-
-      const modeChanceMod = this.mode === "targeted" ? 0.20 : this.mode === "rushed" ? -0.25 : 0;
-      const modeQtyMult = this.mode === "targeted" ? 1.35 : this.mode === "rushed" ? 0.6 : 1.0;
+      const timeMins = computeHarvestTimeMinutes(res.mode, this.targetActor, cfg);
+      const timeStr = formatDurationMinutes(timeMins);
       const gainedItems = [];
-      const missedItems = [];
 
-      if (yieldMult > 0) {
-        for (const e of pickedEntries) {
-          const effChance = Math.max(0.08, Math.min(0.98, (e.dropChance ?? 0.65) + modeChanceMod + chanceBonus));
-          const dropRoll = Math.random();
-          if (dropRoll > effChance && dieRes < 191) {
-            missedItems.push(`${e.itemName} (${Math.round(effChance * 100)}% chance missed)`);
-            continue;
-          }
-          const maxQty = Math.max(1, Math.round(e.baseQty * table.crMult * modeQtyMult * yieldMult));
-          // Randomized variable quantity between 1 and maxQty (weighted slightly higher on clean/pristine hits)
-          const minQty = (mos >= 50 || dieRes >= 191) ? Math.max(1, Math.ceil(maxQty * 0.6)) : 1;
-          const qty = minQty + Math.floor(Math.random() * (Math.max(1, maxQty - minQty + 1)));
-
-          const existing = this.harvester.items.find(i => i.name.toLowerCase() === e.itemName.toLowerCase() && i.type === "loot");
-          if (existing) {
-            await existing.update({ "system.quantity": (existing.system?.quantity ?? 1) + qty });
-          } else {
-            await this.harvester.createEmbeddedDocuments("Item", [{
-              name: e.itemName,
-              type: "loot",
-              img: e.img,
-              system: {
-                subType: "tradeGoods",
-                quantity: qty,
-                price: { base: e.price, unit: "gp" },
-                weight: { value: e.weight },
-                identified: true,
-                description: { value: `<p>Harvested from <strong>${escHtml(this.targetActor.name)}</strong> (${table.category}, ${timeStr}). Ready for use in Artisan's Workbench.</p>` }
-              }
-            }]);
-          }
-          gainedItems.push(`${qty}× ${e.itemName}`);
-        }
-
-        // Optional GM Variance Trophy / Gear Drop
-        if (this.includeTrophyDrop && game.user.isGM && mos >= 0) {
-          const trophyEnh = table.cr >= 12 ? 3 : table.cr >= 7 ? 2 : table.cr >= 3 ? 1 : 0;
-          const trophyBase = {
-            name: `${this.targetActor.name} Trophy Fangblade`,
-            type: "weapon",
-            img: "icons/svg/sword.svg",
+      for (const e of res.gained) {
+        const existing = this.harvester.items.find(i => i.name.toLowerCase() === e.itemName.toLowerCase() && i.type === "loot");
+        if (existing) {
+          await existing.update({ "system.quantity": (existing.system?.quantity ?? 1) + e.qty });
+        } else {
+          await this.harvester.createEmbeddedDocuments("Item", [{
+            name: e.itemName,
+            type: "loot",
+            img: e.img,
             system: {
-              quantity: 1,
-              masterwork: true,
-              price: { base: Math.max(320, trophyEnh * trophyEnh * 2000 + 320), unit: "gp" },
-              weight: { value: 2 },
+              subType: "tradeGoods",
+              quantity: e.qty,
+              price: { base: e.price, unit: "gp" },
+              weight: { value: e.weight },
               identified: true,
-              actions: [{ _id: foundry.utils.randomID(16), name: "Attack", activation: { type: "attack", cost: 1 }, actionType: "mwak", damage: { parts: [{ formula: "1d60", types: ["piercing"] }] }, ability: { attack: "str", damage: "str", critRange: 191, critMult: 2 } }]
+              description: { value: `<p>Harvested from <strong>${escHtml(this.targetActor.name)}</strong> (${table.category}, ${timeStr}). Ready for use in Artisan's Workbench.</p>` }
             }
-          };
-          const { itemData, profile } = applyGranularRollVarianceToItem(trophyBase, { tierBias: 0.4, baseEnh: trophyEnh, isD200: true, source: `Harvested from ${this.targetActor.name}` });
-          await this.harvester.createEmbeddedDocuments("Item", [itemData]);
-          gainedItems.push(`${itemData.name} (${profile.overallPct}%)`);
+          }]);
         }
+        gainedItems.push(`${e.qty}x ${e.itemName}`);
+      }
+
+      // Optional GM Variance Trophy / Gear Drop
+      if (this.includeTrophyDrop && game.user.isGM && res.mos >= 0 && (res.verdict === "clean" || res.verdict === "pristine")) {
+        const trophyEnh = table.cr >= 12 ? 3 : table.cr >= 7 ? 2 : table.cr >= 3 ? 1 : 0;
+        const trophyBase = {
+          name: `${this.targetActor.name} Trophy Fangblade`,
+          type: "weapon",
+          img: "icons/svg/sword.svg",
+          system: {
+            quantity: 1,
+            masterwork: true,
+            price: { base: Math.max(320, trophyEnh * trophyEnh * 2000 + 320), unit: "gp" },
+            weight: { value: 2 },
+            identified: true,
+            actions: [{ _id: foundry.utils.randomID(16), name: "Attack", activation: { type: "attack", cost: 1 }, actionType: "mwak", damage: { parts: [{ formula: "1d60", types: ["piercing"] }] }, ability: { attack: "str", damage: "str", critRange: 191, critMult: 2 } }]
+          }
+        };
+        const { itemData, profile } = applyGranularRollVarianceToItem(trophyBase, { tierBias: 0.4, baseEnh: trophyEnh, isD200: is10x, source: `Harvested from ${this.targetActor.name}` });
+        await this.harvester.createEmbeddedDocuments("Item", [itemData]);
+        gainedItems.push(`${itemData.name} (${profile.overallPct}%)`);
       }
 
       try {
-        if (this.targetToken?.setFlag) await this.targetToken.setFlag(MODULE_ID, "harvested", true);
-        else if (this.targetActor?.setFlag) await this.targetActor.setFlag(MODULE_ID, "harvested", true);
+        const holder = this.targetToken?.setFlag ? this.targetToken : this.targetActor;
+        if (holder?.setFlag) {
+          await holder.setFlag(MODULE_ID, "harvestRemaining", res.remainingAfter);
+          await holder.setFlag(MODULE_ID, "harvested", res.remainingAfter <= 0);
+          if (res.verdict === "catastrophic_ruin" || res.ruined) {
+            await holder.setFlag(MODULE_ID, "harvestRuined", true);
+          }
+        }
       } catch (e) {}
 
+      const borderCol = res.verdict === "pristine" ? "#f5c542" : res.verdict === "clean" ? "#2ecc71" : "#e74c3c";
       await ChatMessage.create({
         speaker: ChatMessage.getSpeaker({ actor: this.harvester }),
         content: `
-          <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${gainedItems.length > 0 ? "#2ecc71" : "#e74c3c"};">
-            <strong>Monster Harvest: ${escHtml(this.targetActor.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(${timeStr})</span></strong>
-            <div style="font-size:0.85em; margin:3px 0;"><strong>${escHtml(this.harvester.name)}</strong> rolled ${escHtml(skill.label)} <code>1d200(${dieRes}) + ${skill.mod} = ${total}</code> vs DC ${dc} — <strong>${outcomeTitle}</strong></div>
-            ${gainedItems.length ? `<div style="font-size:0.85em;"><strong>Harvested:</strong> ${gainedItems.map(escHtml).join(", ")}</div>` : `<div style="font-size:0.85em; color:#c0392b;">Nothing usable could be salvaged intact from the remains.</div>`}
-            ${missedItems.length ? `<div style="font-size:0.78em; color:#7f8c8d; margin-top:2px;">Spoiled / Missed: ${missedItems.map(escHtml).join(" · ")}</div>` : ""}
+          <div class="pf1 chat-card" style="padding:8px; border-left:4px solid ${borderCol};">
+            <strong>Monster Harvest: ${escHtml(this.targetActor.name)} <span style="font-weight:500; font-size:0.86em; color:#636e72;">(${timeStr} · ${res.remainingAfter}/${res.maxPortions} portions left)</span></strong>
+            <div style="font-size:0.85em; margin:3px 0;"><strong>${escHtml(this.harvester.name)}</strong> rolled ${escHtml(res.skill.label)} <code>${dieFormula}(${res.dieRes}) ${res.skill.effectiveMod >= 0 ? "+" : ""}${res.skill.effectiveMod} = ${res.total}</code> vs DC ${res.dc} — <strong>${escHtml(res.outcomeTitle)}</strong></div>
+            ${gainedItems.length ? `<div style="font-size:0.85em;"><strong>Harvested:</strong> ${gainedItems.map(escHtml).join(", ")}</div>` : `<div style="font-size:0.85em; color:#c0392b;">No usable reagents salvaged (${res.portionsConsumed} portion${res.portionsConsumed === 1 ? "" : "s"} consumed/spoiled).</div>`}
+            ${res.missed.length ? `<div style="font-size:0.78em; color:#7f8c8d; margin-top:2px;">Spoiled / Missed: ${res.missed.map(escHtml).join(" · ")}</div>` : ""}
           </div>
         `
       });
 
-      this.close();
+      if (res.remainingAfter > 0) this.render();
+      else this.close();
     });
   }
 }
@@ -668,6 +989,76 @@ export const HARVEST_SETTING_DOCS = {
     example: "With this ON, players must finish off a dragon before spending 90+ minutes carefully extracting scales.",
     impact: "Turn OFF only if you want players able to harvest living/restrained creatures through the standard dialog."
   },
+  requireHarvestProficiency: {
+    label: "Require Trained Skill Proficiency for Harvesting & Nodes",
+    category: "Field Harvesting",
+    defaultLabel: "On",
+    shortHint: "Require trained ranks in the creature's matching discipline (or node skill) for Careful/Full harvests and rare reagents.",
+    description: "Prevents untrained characters with 0 ranks from easily stripping high-value monster parts or rich resource nodes. Untrained harvesters are limited to Rushed Grab at -40 penalty with halved drop odds and cannot extract Rare catalysts or Tier 3+ node yields.",
+    example: "A fighter with 0 Knowledge (Arcana) and 0 Survival must enlist the party ranger/wizard to harvest a dragon or buy dragon scales in town.",
+    impact: "Turn OFF if you want any party member to harvest all creatures and nodes freely regardless of training.",
+    related: ["Careful Extraction Min Ranks (10x)", "Harvest Base DC", "Harvest +DC per CR"]
+  },
+  carefulMinRank: {
+    label: "Careful Extraction Min Ranks (10x)",
+    category: "Field Harvesting",
+    defaultLabel: "30 Ranks (3 in 1x)",
+    shortHint: "Minimum trained ranks needed in the matching harvest skill to unlock Careful Extraction.",
+    description: "Sets the rank floor required to perform surgical Careful Extraction on monsters, rewarding specialists who invest ranks into Survival, Heal, or creature Knowledge.",
+    example: "At 30 ranks (3 in classic PF1e), a character must be at least level 3 with dedicated investment to carefully dissect rare cores.",
+    impact: "Lower to 10 to unlock Careful Extraction at level 1; raise to 50 for mid-level specialization.",
+    related: ["Require Trained Skill Proficiency for Harvesting & Nodes"]
+  },
+  harvestDcBase: {
+    label: "Harvest Base DC (D200)",
+    category: "Field Harvesting",
+    defaultLabel: "140",
+    shortHint: "Starting DC for monster harvesting before adding CR scaling, mode modifiers, and Rare/Apex premiums.",
+    description: "Calibrated for Pathfinder D200 skill totals (where level 10 specialists reach +200 to +300). Formula: `Base DC + (CR x +DC per CR)` plus +35 for Rare targets and +35/+40 for CR 15+ Apex creatures.",
+    example: "At Base 140 and +12/CR: CR 1 = DC 152, CR 5 = DC 200, CR 10 = DC 260, CR 15 = DC 320.",
+    impact: "Raise to 160–180 for a tougher hunting campaign; lower to 110–120 for forgiving low-level play.",
+    related: ["Harvest +DC per CR", "Harvest Ruin Miss Margin"]
+  },
+  harvestDcPerCr: {
+    label: "Harvest +DC per Creature CR",
+    category: "Field Harvesting",
+    defaultLabel: "+12 / CR",
+    shortHint: "How much the monster harvest DC increases for each point of creature Challenge Rating.",
+    description: "Keeps harvesting challenging as characters scale through mid and high levels instead of becoming an automatic roll at level 10+.",
+    example: "At +12 per CR, a CR 12 dragon adds +144 DC on top of Base DC 140 (DC 284 before Rare premiums).",
+    impact: "Raise to 15 for brutal high-CR boss harvesting; lower to 8–10 for gentler scaling.",
+    related: ["Harvest Base DC (D200)"]
+  },
+  harvestRuinMargin: {
+    label: "Harvest Ruin Miss Margin (D200)",
+    category: "Field Harvesting",
+    defaultLabel: "50 (on d200)",
+    shortHint: "Missing the harvest DC by this margin or more spoils half the creature's remaining portions (fumble 1-10 ruins all).",
+    description: "Controls how punishing failed harvests are on both monsters and world Resource Nodes. Any failure consumes 1 portion/charge; missing by this margin spoils half of what remains; a Natural Fumble (1–10) or missing by 90+ ruins the entire corpse or collapses the node.",
+    example: "With margin 50 against DC 240: rolling 191–239 spoils 1 portion; rolling 151–190 spoils half; rolling 150 or less (or Nat 1–10) ruins the whole corpse.",
+    impact: "Lower to 35 for harsher risk; raise to 70 for more forgiving failures.",
+    related: ["Harvest Base DC (D200)", "Node Tier Global DC Offset"]
+  },
+  requireGatheringTools: {
+    label: "Require Gathering Tools on Resource Nodes",
+    category: "Resource Nodes",
+    defaultLabel: "On",
+    shortHint: "Characters without matching gathering tools (Pick, Sickle, Axe, Arcane Lens, etc.) take a -20 penalty on Resource Nodes.",
+    description: "Checks the gatherer's inventory for the matching node tool kit (Miner's Pick for Ore Veins, Herbalist Kit for Herb Patches, Woodcutter's Axe for Timber, etc.). Gathering without proper tools incurs a -20 penalty and cannot trigger Bonus Yield on Pristine hits.",
+    example: "A party mining a Mithral Vein without a Miner's Pick or Smithing Tools suffers -20 to the roll.",
+    impact: "Turn OFF to gather from scene Resource Nodes without checking inventory tools.",
+    related: ["Node Tier Global DC Offset"]
+  },
+  nodeDcOffset: {
+    label: "Node Tier Global DC Offset (D200)",
+    category: "Resource Nodes",
+    defaultLabel: "0 (T1:160 .. T5:410)",
+    shortHint: "Flat DC adjustment applied across all 5 Resource Node difficulty tiers.",
+    description: "Shifts the entire 5-tier Resource Node ladder (Tier 1: 160, Tier 2: 220, Tier 3: 280, Tier 4: 340, Tier 5: 410) up or down without editing individual spawned nodes.",
+    example: "Set to +30 to make all veins, herb patches, and ley-crystals tougher for high-optimization parties.",
+    impact: "Leave at 0 for balanced D200 progression; adjust +/-50 to match your table's skill optimization.",
+    related: ["Require Gathering Tools on Resource Nodes"]
+  },
   carefulMinutesBase: {
     label: "Careful Extraction Time (min, Medium)",
     category: "Field Harvesting",
@@ -766,15 +1157,22 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
   const D = HARVEST_SETTING_DOCS;
 
   const dlg = new DialogV2({
-    window: { title: "GM Harvesting & Combat Quick-Harvest Rules", resizable: true },
-    position: { width: 680, height: 690 },
+    window: { title: "GM Harvesting, Nodes & Quick-Carve Rules", resizable: true },
+    position: { width: 720, height: 740 },
     classes: ["aeris-workshop-app", "aeris-settings-dialog"],
     content: `
       <form class="aeris-dialog-form">
         <div class="aeris-card" style="margin-bottom:10px;">
-          <div class="aeris-section-title" style="margin-bottom:8px;">1. Field Harvesting Rules &amp; Time Costs (Medium Baseline, Scales by Size)</div>
-          <div style="margin-bottom:10px;">
+          <div class="aeris-section-title" style="margin-bottom:8px;">1. Field Harvesting Rules, Proficiency &amp; CR Difficulty</div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
             ${SettingsHelpKit.renderSettingToggle({ id: "hgm-req-dead", docKey: "requireDeadCreature", doc: D.requireDeadCreature, checked: cfg.requireDeadCreature !== false, strong: true })}
+            ${SettingsHelpKit.renderSettingToggle({ id: "hgm-req-prof", docKey: "requireHarvestProficiency", doc: D.requireHarvestProficiency, checked: cfg.requireHarvestProficiency !== false, strong: true })}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; margin-bottom:10px;">
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-dc-base", docKey: "harvestDcBase", doc: D.harvestDcBase, value: cfg.harvestDcBase ?? 140, min: 90, max: 220, step: 5 })}
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-dc-cr", docKey: "harvestDcPerCr", doc: D.harvestDcPerCr, value: cfg.harvestDcPerCr ?? 12, min: 5, max: 25, step: 1, prefix: "+", unit: "/CR" })}
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-careful-rank", docKey: "carefulMinRank", doc: D.carefulMinRank, value: cfg.carefulMinRank ?? 30, min: 10, max: 100, step: 10 })}
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-ruin-margin", docKey: "harvestRuinMargin", doc: D.harvestRuinMargin, value: cfg.harvestRuinMargin ?? 50, min: 25, max: 90, step: 5 })}
           </div>
           <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
             ${SettingsHelpKit.renderSettingNumber({ id: "hgm-careful-min", docKey: "carefulMinutesBase", doc: D.carefulMinutesBase, value: cfg.carefulMinutesBase ?? 90, min: 5, max: 480 })}
@@ -784,7 +1182,15 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
         </div>
 
         <div class="aeris-card" style="margin-bottom:10px;">
-          <div class="aeris-section-title" style="margin-bottom:8px;">2. Combat Quick Harvest / Carve Flesh (Attack Roll Modifier)</div>
+          <div class="aeris-section-title" style="margin-bottom:8px;">2. World Resource Nodes (Ore Veins, Herbs, Timber, Ley-Crystals)</div>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; align-items:center;">
+            ${SettingsHelpKit.renderSettingToggle({ id: "hgm-req-tools", docKey: "requireGatheringTools", doc: D.requireGatheringTools, checked: cfg.requireGatheringTools !== false, strong: true })}
+            ${SettingsHelpKit.renderSettingSlider({ id: "hgm-node-dc-offset", docKey: "nodeDcOffset", doc: D.nodeDcOffset, value: cfg.nodeDcOffset ?? 0, min: -60, max: 100, step: 5 })}
+          </div>
+        </div>
+
+        <div class="aeris-card" style="margin-bottom:10px;">
+          <div class="aeris-section-title" style="margin-bottom:8px;">3. Combat Quick Harvest / Carve Flesh (Attack Roll Modifier)</div>
           <div style="margin-bottom:10px;">
             ${SettingsHelpKit.renderSettingToggle({ id: "hgm-en-quick", docKey: "enableCombatQuickHarvest", doc: D.enableCombatQuickHarvest, checked: cfg.enableCombatQuickHarvest !== false, strong: true })}
           </div>
@@ -809,7 +1215,7 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
         </div>
 
         <div class="aeris-card">
-          <div class="aeris-section-title" style="margin-bottom:6px;">3. Allocate Combat Quick Harvest to Specific Characters</div>
+          <div class="aeris-section-title" style="margin-bottom:6px;">4. Allocate Combat Quick Harvest to Specific Characters</div>
           <div style="font-size:0.8em; color:var(--aeris-text-muted); margin-bottom:6px;">Check any PC to grant them the <strong>Quick Harvest / Carve Flesh</strong> conditional toggle on their PF1e attack roll dialogs:</div>
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
             ${pcs.map(a => `
@@ -831,6 +1237,13 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
           const el = dialog.element;
           const next = {
             requireDeadCreature: Boolean(el.querySelector("#hgm-req-dead")?.checked),
+            requireHarvestProficiency: Boolean(el.querySelector("#hgm-req-prof")?.checked),
+            carefulMinRank: Math.max(10, parseInt(el.querySelector("#hgm-careful-rank")?.value, 10) || 30),
+            harvestDcBase: Math.max(80, parseInt(el.querySelector("#hgm-dc-base")?.value, 10) || 140),
+            harvestDcPerCr: Math.max(4, parseInt(el.querySelector("#hgm-dc-cr")?.value, 10) || 12),
+            harvestRuinMargin: Math.max(20, parseInt(el.querySelector("#hgm-ruin-margin")?.value, 10) || 50),
+            requireGatheringTools: Boolean(el.querySelector("#hgm-req-tools")?.checked),
+            nodeDcOffset: parseInt(el.querySelector("#hgm-node-dc-offset")?.value, 10) || 0,
             carefulMinutesBase: Math.max(5, parseInt(el.querySelector("#hgm-careful-min")?.value, 10) || 90),
             fullDressMinutesBase: Math.max(5, parseInt(el.querySelector("#hgm-full-min")?.value, 10) || 45),
             rushedMinutesBase: Math.max(1, parseInt(el.querySelector("#hgm-rushed-min")?.value, 10) || 5),
@@ -843,7 +1256,7 @@ export function openHarvestGmConfigDialog({ onSaved = null } = {}) {
             allocatedActorIds: Array.from(el.querySelectorAll(".hgm-alloc-cb:checked")).map(cb => cb.value)
           };
           await game.settings.set(MODULE_ID, "harvestGmConfig", next);
-          ui.notifications.info("Saved Harvesting & Combat Quick Harvest settings.");
+          ui.notifications.info("Saved Harvesting, Resource Node & Quick Harvest settings.");
           if (typeof onSaved === "function") onSaved();
         }
       }

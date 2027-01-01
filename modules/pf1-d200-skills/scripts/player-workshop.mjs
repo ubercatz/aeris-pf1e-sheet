@@ -68,6 +68,7 @@ import {
   HEARTH_BUFF_MEAL_RECIPES
 } from "./wand-venom-registry.mjs";
 import { evaluateItemSalvagePreview, executeItemSalvageOrDisenchant } from "./harvest-salvage.mjs";
+import { REWORK_TRADE_META, evaluateItemReworkPlan, executeItemRework } from "./workshop-rework.mjs";
 import {
   SMART_DISCIPLINE_CATEGORIES,
   resolveSmartDisciplineType,
@@ -168,6 +169,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     this.selectedPotionSpell = null;
     this.potionCl = 1;
     this.potionTier = "standard";
+    this.selectedReworkItem = null;
+    this.reworkSearchTerm = "";
+    this.reworkSelectedFacets = new Set();
+    this._pendingQuickCraftHours = 0;
     this.potionInfusions = new Set();
     this.potionSearchTerm = "";
     this.potionLevelFilter = "all";
@@ -339,6 +344,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           wands: gmConfig.enableWandStaffBuilder !== false && (hasCarpentry || hasWandFeat || (spellcraftSkill?.rank || 0) >= 50) && (!strictFeats || hasWandFeat),
           wondrous: gmConfig.enableWondrousCrafting !== false && (hasSpellcraft || hasWondrousFeat) && (!strictFeats || hasWondrousFeat),
           repair: hasAnyCraftRank || hasSpellcraft,
+          rework: gmConfig.enableRework !== false && (hasAnyCraftRank || hasSpellcraft),
           salvage: hasAnyCraftRank || hasSpellcraft,
           active: true
         };
@@ -347,11 +353,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const canSee = (tab) => {
       if (tab === "wands" && gmConfig.enableWandStaffBuilder === false) return false;
       if (tab === "wondrous" && gmConfig.enableWondrousCrafting === false) return false;
+      if (tab === "rework" && gmConfig.enableRework === false) return false;
       return enforceGating ? Boolean(unlocked[tab]) : true;
     };
 
     const arcaneTabs = ["magic", "potions", "scrolls", "wands", "wondrous"].filter(canSee);
-    const repairTabs = ["repair", "salvage"].filter(canSee);
+    const repairTabs = ["repair", "rework", "salvage"].filter(canSee);
 
     return {
       enforceGating,
@@ -1777,6 +1784,27 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     }
     const salvagePreview = this.selectedSalvageItem ? evaluateItemSalvagePreview(this.selectedSalvageItem) : null;
 
+    const reworkableInventoryItems = playerInventory.filter(i => {
+      if (i.flags?.[MODULE_ID]?.isCraftingProjectItem) return false;
+      if (i.flags?.[MODULE_ID]?.isArtisanTool) return false;
+      if (i.system?.equipped === true) return false;
+      const t = String(i.type || "").toLowerCase();
+      return ["weapon", "armor", "shield", "equipment", "consumable"].includes(t);
+    }).sort((a, b) => a.name.localeCompare(b.name));
+
+    if (this.selectedReworkItem) {
+      this.selectedReworkItem = reworkableInventoryItems.find(i => i.id === this.selectedReworkItem.id) || null;
+    }
+    const is10xActor = getSafeSetting("enable10xGranularity", true) !== false && !this.actor.flags?.[MODULE_ID]?.disable10x;
+    const reworkPlan = this.selectedReworkItem
+      ? evaluateItemReworkPlan(this.actor, this.selectedReworkItem, {
+          selectedFacetKeys: Array.from(this.reworkSelectedFacets || []),
+          disciplines,
+          is10x: is10xActor,
+          gmConfig
+        })
+      : null;
+
     const customProps = getSafeSetting("customProperties", {});
     let availableMagicProperties = {};
     let totalEquivalentBonus = Number(this.magicEnhLevel);
@@ -1991,6 +2019,12 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       selectedSalvageItem: this.selectedSalvageItem,
       salvagePreview,
       salvageSearchTerm: this.salvageSearchTerm,
+      reworkableInventoryItems,
+      selectedReworkItem: this.selectedReworkItem,
+      reworkPlan,
+      reworkSearchTerm: this.reworkSearchTerm,
+      reworkSelectedFacets: Array.from(this.reworkSelectedFacets || []),
+      is10xActor,
       lastArcaneTab: this.lastArcaneTab,
       lastRepairTab: this.lastRepairTab,
       magicPrereqs,
@@ -2472,7 +2506,37 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       : 0;
 
     const isArcaneGroup = ["magic", "potions", "scrolls", "wands", "wondrous"].includes(data.activeTab);
-    const isRepairGroup = ["repair", "salvage"].includes(data.activeTab);
+    const isRepairGroup = ["repair", "rework", "salvage"].includes(data.activeTab);
+    const reworkTerm = (data.reworkSearchTerm || "").trim().toLowerCase();
+    const filteredReworkItems = reworkTerm
+      ? (data.reworkableInventoryItems || []).filter(i => i.name.toLowerCase().includes(reworkTerm))
+      : (data.reworkableInventoryItems || []);
+    const reworkMaxCap = Math.max(1, Number(data.gmConfig.reworkMaxPerItem ?? 2));
+    const reworkRows = filteredReworkItems.map(i => {
+      const vp = i.flags?.[MODULE_ID]?.varianceProfile;
+      const rwCount = Number(i.flags?.[MODULE_ID]?.reworkCount ?? 0);
+      const pctStr = vp ? `${vp.overallPct}%` : "Base";
+      return `
+        <div class="aeris-list-row rework-select-row ${data.selectedReworkItem?.id === i.id ? "selected" : ""}" data-id="${i.id}">
+          <img src="${i.img || "icons/svg/item-bag.svg"}" width="26" height="26" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='icons/svg/item-bag.svg';" />
+          <div class="aeris-row-main">
+            <span class="aeris-row-title">${i.name}</span>
+            <span class="aeris-row-sub">Variance: <strong>${pctStr}</strong> · Reworks: <strong style="color:${rwCount >= reworkMaxCap ? "var(--aeris-danger)" : "var(--aeris-accent-strong)"};">${rwCount}/${reworkMaxCap}</strong></span>
+          </div>
+          <span class="aeris-price-badge">${formatGp(getItemPrice(i))} GP</span>
+        </div>
+      `;
+    }).join("");
+    const estimateQuickHours = ({ targetGp, dc, skillMod, skillRank, speedMult = 1, isMagic = false, isRushed = false }) => {
+      const gmCfg = data.gmConfig || {};
+      const speedDiv = isMagic ? Math.max(50, gmCfg.magicSpeedDivisor ?? 300) : Math.max(200, gmCfg.mundaneSpeedDivisor ?? 1500);
+      const masteryMult = Math.min(gmCfg.maxRankMasteryMult ?? 3.0, 1.0 + ((skillRank || 0) / 60));
+      const estRoll = Math.max(dc, (skillMod || 0) + 100);
+      const gpPerHr = Math.max(10, ((estRoll * dc) / speedDiv) * masteryMult * (isRushed ? 2.0 : 1.0) * (speedMult || 1));
+      const estHours = Math.max(1, Math.ceil(Math.max(1, targetGp) / gpPerHr));
+      const maxHrs = Math.max(1, Number(gmCfg.quickCraftMaxHours ?? 4));
+      return { estHours, eligible: gmCfg.enableQuickCraft !== false && estHours <= maxHrs };
+    };
     const salvageTerm = (data.salvageSearchTerm || "").trim().toLowerCase();
     const filteredSalvageItems = salvageTerm
       ? (data.salvageableInventoryItems || []).filter(i => i.name.toLowerCase().includes(salvageTerm))
@@ -2593,7 +2657,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
           <button type="button" class="workshop-tab-btn aeris-tab-btn tab-magic ${isArcaneGroup ? "active" : ""}" data-tab="${data.lastArcaneTab || ta.arcaneTabs[0]}">Arcane Studio${data.isGM && data.gmConfig.gateWorkshopTabsBySkill !== false && !["magic", "potions", "scrolls", "wands", "wondrous"].some(k => ta.unlocked?.[k]) ? ` <span title="GM Override: Actor lacks required trade + Spellcraft ranks" style="opacity:0.7;">${getWorkshopIcon("lock", { size: 11 })}</span>` : ""}</button>
         ` : ""}
         ${ta.repairTabs.length > 0 ? `
-          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${isRepairGroup ? "active" : ""}" data-tab="${data.lastRepairTab || ta.repairTabs[0]}">Repair &amp; Salvage${data.repairableInventoryItems.length ? ` (${data.repairableInventoryItems.length})` : ""}${gmLockHint("repair")}</button>
+          <button type="button" class="workshop-tab-btn aeris-tab-btn tab-repair ${isRepairGroup ? "active" : ""}" data-tab="${data.lastRepairTab || ta.repairTabs[0]}">Repair, Rework &amp; Salvage${data.repairableInventoryItems.length ? ` (${data.repairableInventoryItems.length})` : ""}${gmLockHint("repair")}</button>
         ` : ""}
         <button type="button" class="workshop-tab-btn aeris-tab-btn ${data.activeTab === "active" ? "active" : ""}" data-tab="active">Projects (${data.projects.length})</button>
         <button type="button" id="workshop-recipe-editor-btn" class="aeris-icon-btn" title="${data.isGM ? "Recipe Book & GM Recipe Editor" : "Browse Custom Recipes"}" style="color:var(--aeris-accent-strong);">
@@ -2624,6 +2688,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         <div style="display:flex; gap:6px; padding:4px 8px; background:rgba(230,126,34,0.08); border:1px solid rgba(230,126,34,0.28); border-radius:6px; flex-wrap:wrap; align-items:center;">
           <span style="font-size:0.75em; font-weight:700; color:var(--aeris-warn); text-transform:uppercase; letter-spacing:0.4px; margin-right:4px;">Maintenance &amp; Recycling:</span>
           ${ta.canSee("repair") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "repair" ? "selected" : ""}" data-tab="repair" style="${data.activeTab === "repair" ? "border-color:var(--aeris-warn); color:#ffd8a8; background:rgba(230,126,34,0.22);" : ""}">Repair Damaged Gear (${data.repairableInventoryItems.length})${gmLockHint("repair")}</button>` : ""}
+          ${ta.canSee("rework") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "rework" ? "selected" : ""}" data-tab="rework" style="${data.activeTab === "rework" ? "border-color:var(--aeris-accent); color:var(--aeris-accent-strong); background:rgba(212,175,55,0.22);" : ""}">Rework / Reforge (${data.reworkableInventoryItems.length})${gmLockHint("rework")}</button>` : ""}
           ${ta.canSee("salvage") ? `<button type="button" class="workshop-tab-btn aeris-btn-mini ${data.activeTab === "salvage" ? "selected" : ""}" data-tab="salvage" style="${data.activeTab === "salvage" ? "border-color:#2ecc71; color:#a9f5c8; background:rgba(46,204,113,0.2);" : ""}">Salvage &amp; Disenchant (${data.salvageableInventoryItems.length})${gmLockHint("salvage")}</button>` : ""}
         </div>
       ` : ""}
@@ -2879,10 +2944,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                           : goldEval.rawGoldCostGp > 0
                             ? `Spend ${formatGp(goldEval.rawGoldCostGp)} GP + Materials & Begin`
                             : "Consume Materials & Begin Project";
+                const benchDcEff = (data.selectedBaseItem.isRefiningRecipe || data.selectedBaseItem.isToolBlueprint) ? data.selectedBaseItem.dc : (data.baseItemMetrics.dc + alchDcExtra + data.acceleratedDcBonus);
+                const qcBench = estimateQuickHours({
+                  targetGp: selectedGoalGp,
+                  dc: benchDcEff,
+                  skillMod: (data.currentDiscipline?.mod || 0) + (data.buffInfo?.totalCheckMod || 0),
+                  skillRank: data.currentDiscipline?.rank || 0,
+                  speedMult: data.buffInfo?.totalSpeedMult || 1,
+                  isMagic: Boolean(data.isSelectedBaseWondrous)
+                });
                 return `
-                  <button type="button" id="start-project-btn" class="aeris-btn-primary" ${blocked ? "disabled" : ""} style="margin-top:auto;">
-                    ${label}
-                  </button>
+                  <div style="display:flex; gap:8px; margin-top:auto;">
+                    <button type="button" id="start-project-btn" class="aeris-btn-primary" ${blocked ? "disabled" : ""} style="flex:1;">
+                      ${label}
+                    </button>
+                    ${qcBench.eligible ? `
+                      <button type="button" id="quick-craft-bench-btn" class="aeris-btn-mini" data-hours="${qcBench.estHours}" ${blocked ? "disabled" : ""} title="1-Shift Quick Craft: deducts resources, rolls the shift, and runs 100% full independent facet variance immediately!" style="border-color:var(--aeris-success); color:#a9f5c8; background:rgba(46,204,113,0.16); font-weight:700; padding:0 12px;">
+                        Quick Craft (${qcBench.estHours}h)
+                      </button>
+                    ` : ""}
+                  </div>
                 `;
               })()}
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a blueprint on the left to inspect required materials and DC.</div>'}
@@ -3029,9 +3110,28 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     <div><strong>Roll Variance on Completion:</strong> Potency/Healing, Save DC, and Batch Yield (${data.gmConfig.enableAlchemyBatchYield !== false ? "Tier +3/+4 yields +1 Bonus Dose!" : "Yield bonus disabled"}) roll independently!</div>
                   </div>
                 </div>
-                <button type="button" id="start-potion-project-btn" class="aeris-btn-primary" ${disabled ? "disabled" : ""} style="margin-top:auto;">
-                  ${btnLbl}
-                </button>
+                ${(() => {
+                  const qcPot = estimateQuickHours({
+                    targetGp: plan.targetGp,
+                    dc: plan.dc,
+                    skillMod: (data.alchemySkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0),
+                    skillRank: Math.max(data.alchemySkill?.rank || 0, data.spellcraftSkill?.rank || 0),
+                    speedMult: data.buffInfo?.totalSpeedMult || 1,
+                    isMagic: true
+                  });
+                  return `
+                    <div style="display:flex; gap:8px; margin-top:auto;">
+                      <button type="button" id="start-potion-project-btn" class="aeris-btn-primary" ${disabled ? "disabled" : ""} style="flex:1;">
+                        ${btnLbl}
+                      </button>
+                      ${qcPot.eligible ? `
+                        <button type="button" id="quick-craft-potion-btn" class="aeris-btn-mini" data-hours="${qcPot.estHours}" ${disabled ? "disabled" : ""} title="1-Shift Quick Craft with full independent potion variance rolls!" style="border-color:var(--aeris-success); color:#a9f5c8; background:rgba(46,204,113,0.16); font-weight:700; padding:0 12px;">
+                          Quick Craft (${qcPot.estHours}h)
+                        </button>
+                      ` : ""}
+                    </div>
+                  `;
+                })()}
               `;
             })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select a spell on the left to brew a Potion with precise botanical ingredients, Potency Tiers, and Enchanted Alchemy Infusions.</div>'}
           </div>
@@ -3186,9 +3286,28 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     <div><strong>Calligraphy Variance:</strong> Ink Resonance (Save DC), Weave Precision (Effective CL), and Vellum Efficiency (Tier +3/+4 grants +1 Bonus Charge!) roll independently!</div>
                   </div>
                 </div>
-                <button type="button" id="start-scroll-project-btn" class="aeris-btn-primary" ${disabled ? "disabled" : ""} style="margin-top:auto;">
-                  ${btnLbl}
-                </button>
+                ${(() => {
+                  const qcScr = estimateQuickHours({
+                    targetGp: plan.targetGp,
+                    dc: plan.dc,
+                    skillMod: (data.calligraphySkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0),
+                    skillRank: Math.max(data.calligraphySkill?.rank || 0, data.spellcraftSkill?.rank || 0),
+                    speedMult: data.buffInfo?.totalSpeedMult || 1,
+                    isMagic: true
+                  });
+                  return `
+                    <div style="display:flex; gap:8px; margin-top:auto;">
+                      <button type="button" id="start-scroll-project-btn" class="aeris-btn-primary" ${disabled ? "disabled" : ""} style="flex:1;">
+                        ${btnLbl}
+                      </button>
+                      ${qcScr.eligible ? `
+                        <button type="button" id="quick-craft-scroll-btn" class="aeris-btn-mini" data-hours="${qcScr.estHours}" ${disabled ? "disabled" : ""} title="1-Shift Quick Craft with full independent scroll variance rolls!" style="border-color:var(--aeris-success); color:#a9f5c8; background:rgba(46,204,113,0.16); font-weight:700; padding:0 12px;">
+                          Quick Craft (${qcScr.estHours}h)
+                        </button>
+                      ` : ""}
+                    </div>
+                  `;
+                })()}
               `;
             })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select any spell (Level 0–9) on the left to scribe an Arcane, Divine, or Psychic Scroll governed by Craft (Calligraphy &amp; Scrolls).</div>'}
           </div>
@@ -3335,9 +3454,28 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                     <div><strong>Crafting DC:</strong> <strong style="color:var(--aeris-magic);">DC ${plan.dc}</strong> · <strong>Roll Variance:</strong> Core Resonance (CL), Focus Alignment (Save DC) &amp; Charge Capacity (+1–5 Bonus Charges on Tier +3/+4)!</div>
                   </div>
                 </div>
-                <button type="button" id="start-wand-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="margin-top:auto;">
-                  ${btnLbl}
-                </button>
+                ${(() => {
+                  const qcWnd = estimateQuickHours({
+                    targetGp: plan.targetGp,
+                    dc: plan.dc,
+                    skillMod: (data.wandSkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0),
+                    skillRank: Math.max(data.wandSkill?.rank || 0, data.spellcraftSkill?.rank || 0),
+                    speedMult: data.buffInfo?.totalSpeedMult || 1,
+                    isMagic: true
+                  });
+                  return `
+                    <div style="display:flex; gap:8px; margin-top:auto;">
+                      <button type="button" id="start-wand-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="flex:1;">
+                        ${btnLbl}
+                      </button>
+                      ${qcWnd.eligible ? `
+                        <button type="button" id="quick-craft-wand-btn" class="aeris-btn-mini" data-hours="${qcWnd.estHours}" ${disabled ? "disabled" : ""} title="1-Shift Quick Craft with full independent wand/staff variance rolls!" style="border-color:var(--aeris-success); color:#a9f5c8; background:rgba(46,204,113,0.16); font-weight:700; padding:0 12px;">
+                          Quick Craft (${qcWnd.estHours}h)
+                        </button>
+                      ` : ""}
+                    </div>
+                  `;
+                })()}
               `;
             })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select a spell on the left to carve a Spell Wand (10/25/50 charges) or Rechargeable Arcane Staff with custom Core Wood &amp; Focus Crystals.</div>'}
           </div>
@@ -3638,10 +3776,26 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                             : goldEval.rawGoldCostGp > 0
                               ? `Spend ${formatGp(goldEval.rawGoldCostGp)} GP + Materials & Begin Creation`
                               : "Begin Wondrous Creation Project";
+                const qcWon = estimateQuickHours({
+                  targetGp: data.wondrousMetrics.priceGp,
+                  dc: data.wondrousMetrics.dc,
+                  skillMod: (data.spellcraftSkill?.mod || 0) + (data.buffInfo?.totalCheckMod || 0),
+                  skillRank: data.spellcraftSkill?.rank || 0,
+                  speedMult: data.buffInfo?.totalSpeedMult || 1,
+                  isMagic: true,
+                  isRushed: data.wondrousRushed
+                });
                 return `
-                  <button type="button" id="start-wondrous-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="margin-top:auto;">
-                    ${lbl}
-                  </button>
+                  <div style="display:flex; gap:8px; margin-top:auto;">
+                    <button type="button" id="start-wondrous-project-btn" class="aeris-btn-magic" ${disabled ? "disabled" : ""} style="flex:1;">
+                      ${lbl}
+                    </button>
+                    ${qcWon.eligible ? `
+                      <button type="button" id="quick-craft-wondrous-btn" class="aeris-btn-mini" data-hours="${qcWon.estHours}" ${disabled ? "disabled" : ""} title="1-Shift Quick Craft with full independent wondrous stat & text variance!" style="border-color:var(--aeris-success); color:#a9f5c8; background:rgba(46,204,113,0.16); font-weight:700; padding:0 12px;">
+                        Quick Craft (${qcWon.estHours}h)
+                      </button>
+                    ` : ""}
+                  </div>
                 `;
               })()}
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a Wondrous Item, Ring, Potion, Scroll, Wand, Rod, or Staff on the left to inspect its Spellcraft DC and materials.</div>'}
@@ -3700,6 +3854,88 @@ export class PlayerWorkshopApp extends ApplicationV2 {
                 ${(!data.repairRequirements.allSatisfied && !data.waiveRepairMaterials) ? " Missing Repair Materials" : "Work 1-Hour Repair Shift"}
               </button>
             ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select a damaged item on the left to inspect repair specifications.</div>'}
+          </div>
+        </div>
+      ` : data.activeTab === "rework" ? `
+        <div class="aeris-columns">
+          <div class="aeris-col aeris-panel" style="flex:1.05;">
+            <div class="aeris-section-title" style="color:var(--aeris-accent-strong);">Unequipped Gear Ready for Rework / Reforge</div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted); margin-bottom:6px;">
+              Re-roll specific variance facets on existing gear across every trade. Higher DC, hard rework cap, and mandatory coupled facets prevent risk-free stat cherry-picking.
+            </div>
+            <input type="text" id="rework-search-input" value="${data.reworkSearchTerm || ""}" placeholder="Filter weapons, armor, wondrous, potions, scrolls..." style="margin-bottom:6px;">
+            <div class="aeris-list">
+              ${reworkRows || '<div class="aeris-empty-state">No unequipped gear available to rework. Unequip an item on your sheet first.</div>'}
+            </div>
+          </div>
+
+          <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.25;">
+            <div class="aeris-section-title" style="color:var(--aeris-accent-strong);">Universal Item Rework Bench</div>
+            ${data.selectedReworkItem && data.reworkPlan ? (() => {
+              const plan = data.reworkPlan;
+              const selSet = new Set(data.reworkSelectedFacets || []);
+              const tradeDisc = findMatchingBackingDiscipline(data.disciplines || [], plan.tradeKey) || data.currentDiscipline;
+              const rwMod = (tradeDisc?.mod || 0) + (data.buffInfo?.totalCheckMod || 0);
+              const couplingDesc = plan.requiredFacets > 1
+                ? (plan.extraFacetMode === "random_coupled"
+                  ? `GM Coupled Risk (${plan.tradeMeta.label}): Pick 1 primary facet; ${plan.requiredFacets - 1} other random facet${plan.requiredFacets - 1 === 1 ? "" : "s"} will ALSO be exposed & re-rolled!`
+                  : `GM Coupled Risk (${plan.tradeMeta.label}): You must select at least ${plan.requiredFacets} facets simultaneously (exposing additional facets raises DC).`)
+                : `Single-facet rework allowed for ${plan.tradeMeta.label} (exposing extra facets raises DC).`;
+              return `
+                <div style="display:flex; flex-direction:column; gap:10px; font-size:0.84em; flex:1;">
+                  <div class="aeris-card" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                      <img src="${data.selectedReworkItem.img || "icons/svg/item-bag.svg"}" width="38" height="38" style="border-radius:5px; border:1px solid var(--aeris-accent);" />
+                      <div>
+                        <strong style="font-size:1.06em; color:var(--aeris-accent-strong); display:block;">${data.selectedReworkItem.name}</strong>
+                        <span style="color:var(--aeris-text-muted);">${plan.tradeMeta.label} (${plan.tradeMeta.verb}) · Value ${formatGp(plan.priceGp)} GP</span>
+                      </div>
+                    </div>
+                    <div style="text-align:right;">
+                      <div style="font-weight:700; color:${plan.reworkCount >= plan.maxReworks ? "var(--aeris-danger)" : "var(--aeris-accent-strong)"};">Reworks: ${plan.reworkCount} / ${plan.maxReworks}</div>
+                      <div style="font-size:0.85em; color:var(--aeris-text-muted);">${plan.shiftHours}h · ${formatGp(plan.costGp)} GP (${plan.costPct}%)</div>
+                    </div>
+                  </div>
+
+                  <div class="aeris-callout" style="border-left-color:var(--aeris-accent);">
+                    <div><strong>${couplingDesc}</strong></div>
+                    <div style="margin-top:3px;">
+                      <strong>Calibrated Hard DC: <span style="color:var(--aeris-accent-strong);">DC ${plan.dc}</span></strong> · Skill: ${tradeDisc?.label || "Craft"} (${rwMod >= 0 ? "+" : ""}${rwMod}) · Exposed Facets: <strong>${plan.exposedCount}</strong>
+                    </div>
+                    <div style="font-size:0.86em; color:var(--aeris-text-muted); margin-top:3px;">
+                      <strong>Failure Risk:</strong> Fail = GP spent + 15% HP stress damage. Severe Fail (&gt;= ${data.is10xActor ? 40 : 4} below DC) or Fumble = -1 Tier on exposed facets + 30% HP damage${plan.tradeMeta.fragile ? " (Consumable ruined on Fumble!)" : ""}.
+                    </div>
+                  </div>
+
+                  <div class="aeris-card" style="display:flex; flex-direction:column; gap:5px;">
+                    <label class="aeris-field-label" style="margin-bottom:2px;">Select Facets to ${plan.tradeMeta.verb} (${selSet.size} selected${plan.extraFacetMode === "player_picks" ? ` / ${plan.requiredFacets} min` : ""})</label>
+                    ${plan.facets.map(f => {
+                      const checked = selSet.has(f.key);
+                      const pctCol = f.pct >= 75 ? "#2ecc71" : f.pct <= 35 ? "#e74c3c" : "#f5c542";
+                      return `
+                        <label style="display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-radius:5px; border:1px solid ${checked ? "var(--aeris-accent)" : "var(--aeris-border)"}; background:${checked ? "rgba(212,175,55,0.12)" : "#11141c"}; cursor:pointer;">
+                          <span style="display:flex; align-items:center; gap:7px;">
+                            <input type="checkbox" class="rework-facet-cb" value="${f.key}" ${checked ? "checked" : ""}>
+                            <span><strong>${f.label}</strong> <span style="color:var(--aeris-text-muted); font-size:0.88em;">(${f.value || "Base"})</span></span>
+                          </span>
+                          <span style="font-weight:700; color:${pctCol};">${f.pct}% (Tier ${f.tier >= 0 ? "+" : ""}${f.tier})</span>
+                        </label>
+                      `;
+                    }).join("")}
+                  </div>
+
+                  ${plan.reasons.length ? `
+                    <div class="aeris-callout" style="border-left-color:var(--aeris-danger); background:rgba(242,108,108,0.1);">
+                      ${plan.reasons.map(r => `<div>• ${r}</div>`).join("")}
+                    </div>
+                  ` : ""}
+
+                  <button type="button" id="execute-rework-btn" class="aeris-btn-primary" ${!plan.allowed ? "disabled" : ""} style="margin-top:auto; padding:10px;">
+                    ${plan.allowed ? `${plan.tradeMeta.verb} Item (${formatGp(plan.costGp)} GP · Roll vs DC ${plan.dc})` : plan.reasons[0]}
+                  </button>
+                </div>
+              `;
+            })() : '<div class="aeris-empty-state" style="margin-top:60px;">Select an unequipped item on the left to inspect its variance facets, mandatory coupled facet requirements, and Rework DC.</div>'}
           </div>
         </div>
       ` : data.activeTab === "salvage" ? `
@@ -3839,10 +4075,88 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         const nextTab = e.currentTarget.dataset.tab;
         this.activeTab = nextTab;
         if (["magic", "potions", "scrolls", "wands", "wondrous"].includes(nextTab)) this.lastArcaneTab = nextTab;
-        if (["repair", "salvage"].includes(nextTab)) this.lastRepairTab = nextTab;
+        if (["repair", "rework", "salvage"].includes(nextTab)) this.lastRepairTab = nextTab;
         this.render();
       });
     });
+
+    // ── Universal Item Rework / Reforge Sub-Tab Listeners ──
+    root.querySelector("#rework-search-input")?.addEventListener("input", e => {
+      this.reworkSearchTerm = e.target.value;
+      this.render();
+    });
+    root.querySelectorAll(".rework-select-row").forEach(row => {
+      row.addEventListener("click", () => {
+        const nextItem = this.actor.items.get(row.dataset.id) || null;
+        this.selectedReworkItem = nextItem;
+        this.reworkSelectedFacets = new Set();
+        this.render();
+      });
+    });
+    root.querySelectorAll(".rework-facet-cb").forEach(cb => {
+      cb.addEventListener("change", e => {
+        if (e.target.checked) this.reworkSelectedFacets.add(e.target.value);
+        else this.reworkSelectedFacets.delete(e.target.value);
+        this.render();
+      });
+    });
+    root.querySelector("#execute-rework-btn")?.addEventListener("click", async () => {
+      if (!this.selectedReworkItem) return;
+      const targetItem = this.actor.items.get(this.selectedReworkItem.id);
+      if (!targetItem) return;
+      const disciplines = this._getAvailableCraftDisciplines();
+      const is10x = getSafeSetting("enable10xGranularity", true) !== false && !this.actor.flags?.[MODULE_ID]?.disable10x;
+      const gmCfgRw = getWorkshopGmConfig();
+      const plan = evaluateItemReworkPlan(this.actor, targetItem, {
+        selectedFacetKeys: Array.from(this.reworkSelectedFacets || []),
+        disciplines,
+        is10x,
+        gmConfig: gmCfgRw
+      });
+      if (!plan.allowed) return ui.notifications.warn(plan.reasons[0] || "Cannot rework this item.");
+
+      const tradeDisc = findMatchingBackingDiscipline(disciplines, plan.tradeKey) || disciplines[0];
+      const buffInfo = this._getActorBuffModifiers(plan.tradeKey);
+      const skillMod = (tradeDisc?.mod || 0) + (buffInfo?.totalCheckMod || 0);
+      const skillLabel = tradeDisc?.label || plan.tradeMeta.label;
+
+      const confirmed = await DialogV2.confirm({
+        window: { title: `Confirm ${plan.tradeMeta.verb}: ${targetItem.name}` },
+        content: `<p>Spend <strong>${formatGp(plan.costGp)} GP</strong> (${plan.shiftHours}h) to ${plan.tradeMeta.verb.toLowerCase()} <strong>${targetItem.name}</strong> against <strong>DC ${plan.dc}</strong> (${plan.exposedCount} exposed facet${plan.exposedCount === 1 ? "" : "s"})?</p>`,
+        yes: { label: `${plan.tradeMeta.verb} (DC ${plan.dc})` },
+        no: { label: "Cancel" }
+      });
+      if (!confirmed) return;
+
+      const res = await executeItemRework(this.actor, targetItem, {
+        selectedFacetKeys: Array.from(this.reworkSelectedFacets || []),
+        skillMod,
+        skillLabel,
+        disciplines,
+        is10x,
+        gmConfig: gmCfgRw
+      });
+      if (!res.ok) return ui.notifications.warn(res.reasons?.[0] || "Rework blocked.");
+      if (res.itemDestroyed || !this.actor.items.get(targetItem.id)) {
+        this.selectedReworkItem = null;
+        this.reworkSelectedFacets = new Set();
+      }
+      this.render();
+    });
+
+    // ── Objective 1-Shift Quick Craft Triggers (All 5 Stations) ──
+    const bindQuickCraft = (quickId, startId) => {
+      root.querySelector(quickId)?.addEventListener("click", e => {
+        const hrs = Math.max(1, parseInt(e.currentTarget.dataset.hours, 10) || 1);
+        this._pendingQuickCraftHours = hrs;
+        root.querySelector(startId)?.click();
+      });
+    };
+    bindQuickCraft("#quick-craft-bench-btn", "#start-project-btn");
+    bindQuickCraft("#quick-craft-potion-btn", "#start-potion-project-btn");
+    bindQuickCraft("#quick-craft-scroll-btn", "#start-scroll-project-btn");
+    bindQuickCraft("#quick-craft-wand-btn", "#start-wand-project-btn");
+    bindQuickCraft("#quick-craft-wondrous-btn", "#start-wondrous-project-btn");
 
     // ── Salvage & Disenchant Sub-Tab Listeners ──
     root.querySelector("#salvage-search-input")?.addEventListener("input", e => {
@@ -4087,6 +4401,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         consumedIngredients: ingInfo.list.map(i => ({ label: i.label, qty: i.qty }))
       });
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+      if (await this._finishPendingQuickCraft()) return;
       ui.notifications.info(`Started crafting ${projectName}!`);
       this.activeTab = "active";
       this.render();
@@ -4245,6 +4560,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         consumedIngredients: ingInfo.list.map(i => ({ label: i.label, qty: i.qty }))
       });
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+      if (await this._finishPendingQuickCraft()) return;
       ui.notifications.info(`Started brewing ${projectName}!`);
       this.activeTab = "active";
       this.render();
@@ -4410,6 +4726,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         consumedIngredients: ingInfo.list.map(i => ({ label: i.label, qty: i.qty }))
       });
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+      if (await this._finishPendingQuickCraft()) return;
       ui.notifications.info(`Started scribing ${projectName}!`);
       this.activeTab = "active";
       this.render();
@@ -4588,6 +4905,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       projects.push(newProject);
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
 
+      if (await this._finishPendingQuickCraft()) return;
       ui.notifications.info(`Started Wondrous / Arcane project: ${projectName}!`);
       this.activeTab = "active";
       this.render();
@@ -4997,9 +5315,10 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       projects.push(newProject);
       await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
 
+      this.applyLimitBreak = false;
+      if (await this._finishPendingQuickCraft()) return;
       ui.notifications.info("Deducted materials and placed project item in inventory!");
       this.activeTab = "active";
-      this.applyLimitBreak = false;
       this.render();
     });
 
@@ -5189,178 +5508,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       this.render();
     });
 
-    const executeShiftRoll = async (proj) => {
-      // Lock rolls to the project's original discipline & trade tool (prevents skill-swapping exploit & applies Masterwork/Runeforged tool bonuses)
-      const currentDisc = this._resolveProjectDiscipline(proj);
-      const tradeType = (proj.isMagic || (proj.isWondrous && !proj.isWondrousCrossover)) ? "magic" : (proj.disciplineType || currentDisc.type);
-      const buffInfo = this._getActorBuffModifiers(tradeType);
-      const gmConfig = getWorkshopGmConfig();
-
-      const spellcraft = this._getSpellcraftSkill();
-      const requireTrade = gmConfig.requireTradeForMagicCrafting !== false;
-      const baseSkillMod = requireTrade
-        ? currentDisc.mod
-        : proj.isMagic
-          ? Math.max(currentDisc.mod, spellcraft.mod)
-          : (proj.isWondrous && !proj.isWondrousCrossover)
-            ? (buffInfo.activeAbilities?.some(a => /master\s*craftsman/i.test(a)) ? Math.max(currentDisc.mod, spellcraft.mod) : spellcraft.mod)
-            : currentDisc.mod;
-      const totalMod = baseSkillMod + buffInfo.totalCheckMod;
-      const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
-
-      const flavorText = proj.isMagic
-        ? `<strong>${this.actor.name}</strong> channels arcane weave for 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`
-        : proj.isWondrous
-          ? `<strong>${this.actor.name}</strong> crafts 1 hour on wondrous item <em>${proj.name}</em> (${(requireTrade || proj.isWondrousCrossover) ? currentDisc.label : "Spellcraft"}, DC ${proj.dc})`
-          : `<strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`;
-
-      await roll.toMessage({
-        speaker: ChatMessage.getSpeaker({ actor: this.actor }),
-        flavor: flavorText
-      });
-
-      const dieResult = roll.terms[0]?.results?.[0]?.result ?? (roll.total - totalMod);
-      const totalRoll = roll.total;
-      const mos = totalRoll - proj.dc;
-      const failLimit = proj.failMode === "zero" ? 999 : (proj.maxAllowedStrikes || Math.max(2, Math.floor(proj.requiredRolls / 3)));
-
-      const isNatFlaw = gmConfig.flawBoonEnabled && (dieResult <= 10);
-      const isNatBoon = gmConfig.flawBoonEnabled && (dieResult >= (buffInfo.boonThreshold || 191));
-
-      let shiftProgress = 0;
-      const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
-      const effectiveRoll = Math.max(proj.dc * 0.5, totalRoll);
-      if (proj.isMagic || proj.isWondrous) {
-        // Unified Crafting Speed Engine across Magic, Wondrous & Mundane:
-        // ((effectiveRoll * DC) / magicSpeedDivisor) * rankMastery * rush * buffSpeed
-        const effectiveRank = proj.isWondrousCrossover
-          ? (currentDisc.rank || 0)
-          : Math.max(currentDisc.rank || 0, spellcraft.rank || 0);
-        const masteryMult = Math.min(maxMastery, 1.0 + (effectiveRank / 60));
-        const magicDiv = Math.max(50, gmConfig.magicSpeedDivisor ?? 300);
-        const rushMult = proj.isRushed ? 2.0 : 1.0;
-        shiftProgress = ((effectiveRoll * proj.dc) / magicDiv) * masteryMult * rushMult * buffInfo.totalSpeedMult;
-      } else {
-        const rank = currentDisc.rank || 0;
-        const speedDiv = Math.max(200, gmConfig.mundaneSpeedDivisor ?? 1500);
-        const masteryMult = Math.min(maxMastery, 1.0 + (rank / 60));
-        shiftProgress = ((effectiveRoll * proj.dc) / speedDiv) * masteryMult * buffInfo.totalSpeedMult;
-      }
-
-      const sStep = gmConfig.successStepMos || 50;
-      const fStep = gmConfig.failureStepMof || 40;
-      const maxTierCap = proj.limitBreakApplied ? 5 : 4;
-      const minTierCap = proj.limitBreakApplied ? -5 : -4;
-      let shiftTier = 0;
-
-      if (mos >= 0) {
-        shiftTier = Math.min(maxTierCap, Math.max(1, Math.ceil((mos + 1) / sStep)));
-      } else {
-        shiftTier = Math.max(minTierCap, -Math.ceil(Math.abs(mos) / fStep));
-      }
-
-      if (isNatBoon) shiftTier = Math.min(maxTierCap, Math.max(1, shiftTier) + 1);
-      if (isNatFlaw) shiftTier = Math.max(minTierCap, Math.min(-1, shiftTier) - 1);
-
-      const shiftPctMod = Number((shiftTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
-
-      const totalShiftsSoFar = proj.shiftsLogged.length;
-      let phaseLabel = (proj.isMagic || proj.isWondrous) ? "Attunement & Scribing" : "Smelting & Ingot Prep";
-      let targetFacet = (proj.isMagic || proj.isWondrous) ? "Aetheric Matrix" : "Hardness & HP";
-      if (totalShiftsSoFar >= Math.floor(proj.requiredRolls * 2 / 3)) {
-        phaseLabel = (proj.isMagic || proj.isWondrous) ? "Resonance & Sealing" : "Honing & Edge Finishing";
-        targetFacet = (proj.isMagic || proj.isWondrous) ? "Harmonic Focus" : "Precision & Threat";
-      } else if (totalShiftsSoFar >= Math.floor(proj.requiredRolls / 3)) {
-        phaseLabel = (proj.isMagic || proj.isWondrous) ? "Weave Binding" : "Forging & Geometry";
-        targetFacet = (proj.isMagic || proj.isWondrous) ? "Runic Matrix" : "Physical AC & Weight";
-      }
-
-      const roughEnabled = gmConfig.enableRoughWork !== false;
-      const roughThresh = Math.max(5, Number(gmConfig.roughWorkThreshold ?? 50));
-      const roughPct = Math.min(0.95, Math.max(0.05, (Number(gmConfig.roughWorkProgressPct ?? 40) / 100)));
-      const eurekaMult = Math.max(1.0, Number(gmConfig.eurekaSpeedMult ?? 1.5));
-
-      if (mos >= 0 || isNatBoon) {
-        const gain = isNatBoon ? (shiftProgress * eurekaMult) : shiftProgress;
-        proj.currentGp += gain;
-        proj.shiftsLogged.push({
-          roll: totalRoll, dieResult, mos, success: true, outcome: "success", phaseLabel, targetFacet,
-          isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
-          modifierText: isNatBoon ? `+${gain.toFixed(1)} GP (${eurekaMult}× Eureka Boon +1 Tier!)` : `+${gain.toFixed(1)} GP`
-        });
-      } else if (roughEnabled && mos > -roughThresh && !isNatFlaw) {
-        const roughGain = shiftProgress * roughPct;
-        const roughTier = Math.max(minTierCap, Math.min(-1, shiftTier));
-        const roughPctMod = Number((roughTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
-        proj.currentGp += roughGain;
-        proj.shiftsLogged.push({
-          roll: totalRoll, dieResult, mos, success: false, outcome: "rough", phaseLabel, targetFacet,
-          isNatBoon: false, isNatFlaw: false, shiftTier: roughTier, shiftPctMod: roughPctMod,
-          modifierText: `+${roughGain.toFixed(1)} GP (Rough Work · 0 Strikes, Lower Quality)`
-        });
-      } else {
-        proj.failedChecks += 1;
-        proj.currentGp = Math.max(0, proj.currentGp - (shiftProgress * 0.15));
-
-        let backlashLogText = `Failed Strike (-${(shiftProgress * 0.15).toFixed(1)} GP)`;
-
-        if (proj.isMagic && proj.baseItemData?.system?.hp) {
-          const is10x = Boolean(getSafeSetting("enable10xGranularity", true));
-          const scale = is10x ? 10 : 1;
-          const absMos = Math.abs(mos);
-          let degreeLabel = "Minor Stress";
-          let baseDmg = (2 + Math.floor(Math.random() * 2)) * scale;
-
-          if (isNatFlaw || absMos > 100) {
-            degreeLabel = "Catastrophic Backlash";
-            baseDmg = (12 + Math.floor(Math.random() * 6)) * scale;
-          } else if (absMos > 50) {
-            degreeLabel = "Severe Rupture";
-            baseDmg = (7 + Math.floor(Math.random() * 4)) * scale;
-          } else if (absMos > 25) {
-            degreeLabel = "Moderate Fracture";
-            baseDmg = (4 + Math.floor(Math.random() * 3)) * scale;
-          }
-
-          const baseSeverity = gmConfig.backlashSeverityMult ?? 1.0;
-          const rawBacklash = Math.max(scale, Math.round(baseDmg * baseSeverity));
-
-          let absorbed = 0;
-          const itemHardness = (typeof proj.baseItemData.system.hardness === "object" ? proj.baseItemData.system.hardness.value : proj.baseItemData.system.hardness) || (10 * scale);
-          if (gmConfig.hardnessSoakEnabled !== false) {
-            absorbed = Math.min(rawBacklash - scale, Math.floor(itemHardness / 2));
-          }
-
-          const netDmg = Math.max(1, rawBacklash - Math.max(0, absorbed) - (buffInfo.backlashReduction || 0));
-
-          let curHp = proj.baseItemData.system.hp.value ?? proj.baseItemData.system.hp.max ?? (10 * scale);
-          const maxHp = proj.baseItemData.system.hp.max ?? curHp;
-          curHp = Math.max(0, curHp - netDmg);
-          proj.baseItemData.system.hp.value = curHp;
-          proj.baseItemData.system.hp.offset = Math.min(0, curHp - maxHp);
-
-          if (curHp <= 0 || curHp < Math.ceil(maxHp * 0.25)) {
-            proj.baseItemData.system.broken = true;
-          }
-
-          backlashLogText = `${degreeLabel}! -${netDmg} HP (${curHp}/${maxHp}) | Strike (-${(shiftProgress * 0.15).toFixed(1)} GP)`;
-          ui.notifications.warn(`Arcane Backlash (${degreeLabel})! ${proj.baseItemData.name} took ${netDmg} damage (${curHp}/${maxHp} HP remaining).`);
-        }
-
-        proj.shiftsLogged.push({
-          roll: totalRoll, dieResult, mos, success: false, outcome: "fail", phaseLabel, targetFacet,
-          isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
-          modifierText: backlashLogText
-        });
-      }
-
-      const isBroken = proj.isMagic && proj.baseItemData?.system?.hp?.value === 0;
-      const isRuined = isBroken || (proj.failMode === "zero"
-        ? (proj.shiftsLogged.length > 1 && proj.currentGp <= 0)
-        : (proj.failedChecks >= failLimit || (proj.shiftsLogged.length > 1 && proj.currentGp <= 0)));
-
-      return { isRuined, isBroken, totalMod, currentDisc, gmConfig, shiftProgress };
-    };
+    const executeShiftRoll = (proj) => this._executeSingleShiftRoll(proj);
 
     root.querySelectorAll(".work-batch-shift-btn").forEach(btn => {
       btn.addEventListener("click", async e => {
@@ -5523,6 +5671,219 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         this.render();
       });
     });
+  }
+
+  async _executeSingleShiftRoll(proj) {
+    const currentDisc = this._resolveProjectDiscipline(proj);
+    const tradeType = (proj.isMagic || (proj.isWondrous && !proj.isWondrousCrossover)) ? "magic" : (proj.disciplineType || currentDisc.type);
+    const buffInfo = this._getActorBuffModifiers(tradeType);
+    const gmConfig = getWorkshopGmConfig();
+
+    const spellcraft = this._getSpellcraftSkill();
+    const requireTrade = gmConfig.requireTradeForMagicCrafting !== false;
+    const baseSkillMod = requireTrade
+      ? currentDisc.mod
+      : proj.isMagic
+        ? Math.max(currentDisc.mod, spellcraft.mod)
+        : (proj.isWondrous && !proj.isWondrousCrossover)
+          ? (buffInfo.activeAbilities?.some(a => /master\s*craftsman/i.test(a)) ? Math.max(currentDisc.mod, spellcraft.mod) : spellcraft.mod)
+          : currentDisc.mod;
+    const totalMod = baseSkillMod + buffInfo.totalCheckMod;
+    const roll = await new Roll("1d200 + @mod", { mod: totalMod }).evaluate();
+
+    const flavorText = proj.isMagic
+      ? `<strong>${this.actor.name}</strong> channels arcane weave for 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`
+      : proj.isWondrous
+        ? `<strong>${this.actor.name}</strong> crafts 1 hour on wondrous item <em>${proj.name}</em> (${(requireTrade || proj.isWondrousCrossover) ? currentDisc.label : "Spellcraft"}, DC ${proj.dc})`
+        : `<strong>${this.actor.name}</strong> works 1 hour on <em>${proj.name}</em> (${currentDisc.label}, DC ${proj.dc})`;
+
+    await roll.toMessage({
+      speaker: ChatMessage.getSpeaker({ actor: this.actor }),
+      flavor: flavorText
+    });
+
+    const dieResult = roll.terms[0]?.results?.[0]?.result ?? (roll.total - totalMod);
+    const totalRoll = roll.total;
+    const mos = totalRoll - proj.dc;
+    const failLimit = proj.failMode === "zero" ? 999 : (proj.maxAllowedStrikes || Math.max(2, Math.floor(proj.requiredRolls / 3)));
+
+    const isNatFlaw = gmConfig.flawBoonEnabled && (dieResult <= 10);
+    const isNatBoon = gmConfig.flawBoonEnabled && (dieResult >= (buffInfo.boonThreshold || 191));
+
+    let shiftProgress = 0;
+    const maxMastery = gmConfig.maxRankMasteryMult ?? 3.0;
+    const effectiveRoll = Math.max(proj.dc * 0.5, totalRoll);
+    if (proj.isMagic || proj.isWondrous) {
+      const effectiveRank = proj.isWondrousCrossover
+        ? (currentDisc.rank || 0)
+        : Math.max(currentDisc.rank || 0, spellcraft.rank || 0);
+      const masteryMult = Math.min(maxMastery, 1.0 + (effectiveRank / 60));
+      const magicDiv = Math.max(50, gmConfig.magicSpeedDivisor ?? 300);
+      const rushMult = proj.isRushed ? 2.0 : 1.0;
+      shiftProgress = ((effectiveRoll * proj.dc) / magicDiv) * masteryMult * rushMult * buffInfo.totalSpeedMult;
+    } else {
+      const rank = currentDisc.rank || 0;
+      const speedDiv = Math.max(200, gmConfig.mundaneSpeedDivisor ?? 1500);
+      const masteryMult = Math.min(maxMastery, 1.0 + (rank / 60));
+      shiftProgress = ((effectiveRoll * proj.dc) / speedDiv) * masteryMult * buffInfo.totalSpeedMult;
+    }
+
+    const sStep = gmConfig.successStepMos || 50;
+    const fStep = gmConfig.failureStepMof || 40;
+    const maxTierCap = proj.limitBreakApplied ? 5 : 4;
+    const minTierCap = proj.limitBreakApplied ? -5 : -4;
+    let shiftTier = 0;
+
+    if (mos >= 0) {
+      shiftTier = Math.min(maxTierCap, Math.max(1, Math.ceil((mos + 1) / sStep)));
+    } else {
+      shiftTier = Math.max(minTierCap, -Math.ceil(Math.abs(mos) / fStep));
+    }
+
+    if (isNatBoon) shiftTier = Math.min(maxTierCap, Math.max(1, shiftTier) + 1);
+    if (isNatFlaw) shiftTier = Math.max(minTierCap, Math.min(-1, shiftTier) - 1);
+
+    const shiftPctMod = Number((shiftTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
+
+    const totalShiftsSoFar = proj.shiftsLogged.length;
+    let phaseLabel = (proj.isMagic || proj.isWondrous) ? "Attunement & Scribing" : "Smelting & Ingot Prep";
+    let targetFacet = (proj.isMagic || proj.isWondrous) ? "Aetheric Matrix" : "Hardness & HP";
+    if (totalShiftsSoFar >= Math.floor(proj.requiredRolls * 2 / 3)) {
+      phaseLabel = (proj.isMagic || proj.isWondrous) ? "Resonance & Sealing" : "Honing & Edge Finishing";
+      targetFacet = (proj.isMagic || proj.isWondrous) ? "Harmonic Focus" : "Precision & Threat";
+    } else if (totalShiftsSoFar >= Math.floor(proj.requiredRolls / 3)) {
+      phaseLabel = (proj.isMagic || proj.isWondrous) ? "Weave Binding" : "Forging & Geometry";
+      targetFacet = (proj.isMagic || proj.isWondrous) ? "Runic Matrix" : "Physical AC & Weight";
+    }
+
+    const roughEnabled = gmConfig.enableRoughWork !== false;
+    const roughThresh = Math.max(5, Number(gmConfig.roughWorkThreshold ?? 50));
+    const roughPct = Math.min(0.95, Math.max(0.05, (Number(gmConfig.roughWorkProgressPct ?? 40) / 100)));
+    const eurekaMult = Math.max(1.0, Number(gmConfig.eurekaSpeedMult ?? 1.5));
+
+    if (mos >= 0 || isNatBoon) {
+      const gain = isNatBoon ? (shiftProgress * eurekaMult) : shiftProgress;
+      proj.currentGp += gain;
+      proj.shiftsLogged.push({
+        roll: totalRoll, dieResult, mos, success: true, outcome: "success", phaseLabel, targetFacet,
+        isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
+        modifierText: isNatBoon ? `+${gain.toFixed(1)} GP (${eurekaMult}× Eureka Boon +1 Tier!)` : `+${gain.toFixed(1)} GP`
+      });
+    } else if (roughEnabled && mos > -roughThresh && !isNatFlaw) {
+      const roughGain = shiftProgress * roughPct;
+      const roughTier = Math.max(minTierCap, Math.min(-1, shiftTier));
+      const roughPctMod = Number((roughTier * (proj.limitBreakApplied ? 7.0 : 6.25)).toFixed(1));
+      proj.currentGp += roughGain;
+      proj.shiftsLogged.push({
+        roll: totalRoll, dieResult, mos, success: false, outcome: "rough", phaseLabel, targetFacet,
+        isNatBoon: false, isNatFlaw: false, shiftTier: roughTier, shiftPctMod: roughPctMod,
+        modifierText: `+${roughGain.toFixed(1)} GP (Rough Work · 0 Strikes, Lower Quality)`
+      });
+    } else {
+      proj.failedChecks += 1;
+      proj.currentGp = Math.max(0, proj.currentGp - (shiftProgress * 0.15));
+
+      let backlashLogText = `Failed Strike (-${(shiftProgress * 0.15).toFixed(1)} GP)`;
+
+      if (proj.isMagic && proj.baseItemData?.system?.hp) {
+        const is10x = Boolean(getSafeSetting("enable10xGranularity", true));
+        const scale = is10x ? 10 : 1;
+        const absMos = Math.abs(mos);
+        let degreeLabel = "Minor Stress";
+        let baseDmg = (2 + Math.floor(Math.random() * 2)) * scale;
+
+        if (isNatFlaw || absMos > 100) {
+          degreeLabel = "Catastrophic Backlash";
+          baseDmg = (12 + Math.floor(Math.random() * 6)) * scale;
+        } else if (absMos > 50) {
+          degreeLabel = "Severe Rupture";
+          baseDmg = (7 + Math.floor(Math.random() * 4)) * scale;
+        } else if (absMos > 25) {
+          degreeLabel = "Moderate Fracture";
+          baseDmg = (4 + Math.floor(Math.random() * 3)) * scale;
+        }
+
+        const baseSeverity = gmConfig.backlashSeverityMult ?? 1.0;
+        const rawBacklash = Math.max(scale, Math.round(baseDmg * baseSeverity));
+
+        let absorbed = 0;
+        const itemHardness = (typeof proj.baseItemData.system.hardness === "object" ? proj.baseItemData.system.hardness.value : proj.baseItemData.system.hardness) || (10 * scale);
+        if (gmConfig.hardnessSoakEnabled !== false) {
+          absorbed = Math.min(rawBacklash - scale, Math.floor(itemHardness / 2));
+        }
+
+        const netDmg = Math.max(1, rawBacklash - Math.max(0, absorbed) - (buffInfo.backlashReduction || 0));
+
+        let curHp = proj.baseItemData.system.hp.value ?? proj.baseItemData.system.hp.max ?? (10 * scale);
+        const maxHp = proj.baseItemData.system.hp.max ?? curHp;
+        curHp = Math.max(0, curHp - netDmg);
+        proj.baseItemData.system.hp.value = curHp;
+        proj.baseItemData.system.hp.offset = Math.min(0, curHp - maxHp);
+
+        if (curHp <= 0 || curHp < Math.ceil(maxHp * 0.25)) {
+          proj.baseItemData.system.broken = true;
+        }
+
+        backlashLogText = `${degreeLabel}! -${netDmg} HP (${curHp}/${maxHp}) | Strike (-${(shiftProgress * 0.15).toFixed(1)} GP)`;
+        ui.notifications.warn(`Arcane Backlash (${degreeLabel})! ${proj.baseItemData.name} took ${netDmg} damage (${curHp}/${maxHp} HP remaining).`);
+      }
+
+      proj.shiftsLogged.push({
+        roll: totalRoll, dieResult, mos, success: false, outcome: "fail", phaseLabel, targetFacet,
+        isNatBoon, isNatFlaw, shiftTier, shiftPctMod,
+        modifierText: backlashLogText
+      });
+    }
+
+    const isBroken = proj.isMagic && proj.baseItemData?.system?.hp?.value === 0;
+    const isRuined = isBroken || (proj.failMode === "zero"
+      ? (proj.shiftsLogged.length > 1 && proj.currentGp <= 0)
+      : (proj.failedChecks >= failLimit || (proj.shiftsLogged.length > 1 && proj.currentGp <= 0)));
+
+    return { isRuined, isBroken, totalMod, currentDisc, gmConfig, shiftProgress };
+  }
+
+  /**
+   * Objective 1-Shift Quick Craft runner:
+   * Executes up to `maxHours` hourly rolls on the newly created project and, if progress reaches >= 100%,
+   * immediately calls `_claimProjectItem(idx)` so 100% full independent facet variance rolls run in one flow.
+   */
+  async _finishPendingQuickCraft() {
+    const maxHours = Number(this._pendingQuickCraftHours || 0);
+    this._pendingQuickCraftHours = 0;
+    if (maxHours <= 0) return false;
+
+    const projects = this.actor.getFlag(MODULE_ID, "craftingProjects") || [];
+    const idx = projects.length - 1;
+    const proj = projects[idx];
+    if (!proj) return false;
+
+    for (let h = 1; h <= maxHours; h++) {
+      const res = await this._executeSingleShiftRoll(proj);
+      if (res.isRuined) {
+        ui.notifications.error(`Quick Craft Ruined! Work on ${proj.name} collapsed.`);
+        const pItem = this.actor.items.find(it => it.id === proj.projectItemId || it.flags?.[MODULE_ID]?.projectId === proj.id);
+        if (pItem) await pItem.delete();
+        projects.splice(idx, 1);
+        await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+        this.render();
+        return true;
+      }
+      if (proj.currentGp >= proj.targetGp) break;
+    }
+
+    await this.actor.setFlag(MODULE_ID, "craftingProjects", projects);
+
+    if (proj.currentGp >= proj.targetGp) {
+      await this._claimProjectItem(idx);
+      this.render();
+      return true;
+    }
+
+    ui.notifications.info(`Quick Craft logged progress on ${proj.name} (${Math.round((proj.currentGp / Math.max(1, proj.targetGp)) * 100)}%) — finish remaining progress in Projects.`);
+    this.activeTab = "active";
+    this.render();
+    return true;
   }
 
   async _claimProjectItem(idx) {

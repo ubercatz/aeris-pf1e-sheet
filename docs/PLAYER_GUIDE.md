@@ -178,9 +178,14 @@ Where to see your active modifiers on your sheet:
 - **Magic Items:** Require both a matching **Backing Trade** AND enough **Spellcraft** ranks for the item's enhancement tier or Caster Level (plus the matching Item Creation Feat if your GM enables **Strict Feat Mode**).
 - **Costs:** Depending on your GM's setting, crafting uses physical **Materials**, **Materials + Gold**, or **Gold-Only Mode** (default `33%` GP for mundane, `50%` GP for magic).
 - **Wondrous & Enchantment Variance:** Both weapon enchantments (`Flaming`, `Frost`, etc.) and Wondrous Item effects (uses/day, durations, bonuses, save DCs, ranges) roll independent variance!
+- **1-Shift Quick Craft:** Whenever an item's estimated craft time fits within your GM's Quick Craft cap (`4 hours` by default), a **Quick Craft** button appears beside Start Project on any craft station — deducting materials, rolling the shift, and running **100% full independent facet variance** in one click!
+- **Universal Item Rework / Reforge:** Open **Repair, Rework & Salvage -> Rework / Reforge** to re-roll specific variance facets on unequipped gear across any trade (`Reforge`, `Re-Temper`, `Re-Attune`, `Re-Distill`, etc.). Reworks carry a hard cap (`2` per item default), GP cost (`30%`), escalating DCs, and **GM Mandatory Coupled Facets** (so you may have to risk 2+ facets together rather than cherry-picking Crit alone!).
 
-### Harvesting, Salvage & Curio Shops
-- **Harvesting:** Target a defeated creature and click **Harvest** on the HUD. Choose **Careful Extraction** (slowest, best odds & chosen part), **Full Field Dress** (balanced), or **Rushed Grab** (fast, lower odds).
+### Harvesting, Resource Nodes, Salvage & Curio Shops
+- **Monster Harvesting:** Target a defeated creature and click **Harvest** on the HUD.
+  - **Harvest Proficiency:** Trained ranks in the creature's matching skill unlock **Full Field Dress** and **Careful Extraction** (`30+` ranks) plus Rare catalysts; untrained harvesters are limited to **Rushed Grab** (`-40` penalty, halved odds, common drops only).
+  - **Size Harvest Capacity & Ruin:** Larger monsters hold more harvestable portions (`Fine 1` up to `Colossal 18`). Missing the DC spoils `1` portion; missing badly (`>= 50`) spoils half remaining portions; a Natural Fumble (`1–10`) ruins the entire corpse!
+- **World Resource Nodes:** When your GM drops an **Ore Vein**, **Herb Patch**, **Ancient Timber Grove**, **Arcane Ley-Crystal**, **Venomous Nest**, or **Ruin Salvage Cache** onto the map, target it and click the exact same **Harvest** HUD button! Bring the matching gathering tool (Pick, Sickle, Axe, etc.) and trained skill to avoid penalties and node collapse.
 - **Salvage & Disenchant:** Break unwanted mundane or magic gear down into crafting reagents right inside the Workshop (takes `15–30` minutes of downtime).
 - **Merchant Shops:** Click **Shops** on the HUD to browse local vendors. Curio stock is limited and pre-rolled with independent variance — inspect items to hunt for hidden **Superior** or **Masterpiece** rolls!
 

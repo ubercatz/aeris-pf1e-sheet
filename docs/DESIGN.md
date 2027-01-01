@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.4.0` · `D200 GM Tools 1.2.0` · `Vitals 1.9.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.5.0` · `D200 GM Tools 1.2.0` · `Vitals 1.9.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -191,16 +191,25 @@ No catch-all "Blacksmith" skill overrides specialists:
 - **Leatherworker / Cobbler, Tailor / Clothier, Jeweler, Traps/Engineering, Cooking:** Specialized gear and matching wondrous item slots.
 - **Self-Made Tools:** Every trade can craft its own Standard (`DC 130`), Masterwork (`DC 185`, required for masterwork crafts), and Magical (`DC 245`) artisan tools (seeded in `world.pf1-d200-artisan-tools`).
 
-#### Downtime Pacing & Independent Facet Variance
-- **Shifts:** `1 hr`, `4 hr`, `8 hr`, and `Weekly` shifts (each individually GM-toggleable).
+#### Downtime Pacing, Quick Craft, Rework & Independent Facet Variance
+- **Shifts & Objective 1-Shift Quick Craft (`enableQuickCraft: true`, `quickCraftMaxHours: 4`):** `1 hr`, `4 hr`, `8 hr`, and `Weekly` shifts (each individually GM-toggleable). Any craft across any trade whose estimated craft time fits within `quickCraftMaxHours` unlocks a one-click **Quick Craft** button that deducts resources, rolls the shift, and executes **100% full independent facet variance rolls** seamlessly in one flow.
 - **Independent Stage Rolls:** Even if an item finishes in a single fast shift, pseudo-rolls execute independently for every stat facet (`65%` own roll weight / `35%` project average) so high-skill crafters still produce authentic, varied items — including independent dice variance on weapon properties (`Flaming`, `Frost`, `Holy`) and Wondrous `{=value}` parameters.
+- **Universal Item Rework / Reforge (`workshop-rework.mjs`):** Available across every trade (`Reforge`, `Re-Temper`, `Re-Attune`, `Re-Core`, `Re-Distill`, `Re-Illuminate`, `Refine Toxin`) under **Repair, Rework & Salvage -> Rework / Reforge**:
+  - **Calibrated Hard DC:** `ItemBaseDc + reworkBaseDcBonus (60) + (Enh/CL Tier * 20) + (priorReworks * 35) + ((exposedFacets - 1) * 25)`.
+  - **GM Per-Trade Mandatory Coupled Facets (`reworkMinFacetsByTrade`):** GMs configure a minimum number of facets (`1–4`) exposed simultaneously per trade (in either `player_picks` or `random_coupled` mode) so players cannot risk-free cherry-pick single powerhouse stats like Weapon Crit without risking another facet at higher DC.
+  - **Hard Cap & Real Failure Risk:** Capped at `reworkMaxPerItem` (`2` default), costs `reworkCostPct` (`30%` GP), mild failure deals `15%` HP damage, severe failure (`>= 40` below DC) or fumble (`1–10`) degrades exposed facets `-1` tier + `30%` HP damage (and ruins fragile consumables like potions/scrolls/poisons on a fumble).
 - **Class Ability Integration:** Official PF1e crafting bonuses (Dwarf, Valet Familiar, Spark of Creation, Forgepriest, etc.) are detected, annotated visibly in the Workshop, and bounded by GM stacking caps (`abilityMaxSpeedBonus: 1.5x`, `abilityMaxGoldDiscountPct: 15%`, `abilityMaxExtraStrikes: 2`, `abilityMaxBoonBonus: 10`). GMs can also attach custom crafting effects directly on any Item Sheet's **Advanced** tab.
 
-#### Harvesting, Salvage & Shops
-- **Out-of-Combat Harvesting** (`requireDeadCreature: true`): Creature-type drop tables (`dragon`, `vermin`, `elemental`, `undead`, `fey`, `construct`, `outsider`, `plant`, etc.) with 3 modes scaled by creature size:
-  - **Careful Extraction** (`90 min` base): Best drop odds & targeted part choice, significant time commitment.
-  - **Full Field Dress** (`45 min` base): Balanced multi-part harvest.
-  - **Rushed Grab** (`5 min` base): Fast grab, lower odds/yield.
+#### Harvesting, World Resource Nodes, Salvage & Shops
+- **Out-of-Combat Monster Harvesting** (`requireDeadCreature: true`): Creature-type drop tables (`dragon`, `vermin`, `elemental`, `undead`, `fey`, `construct`, `outsider`, `plant`, etc.) with calibrated mid/high-level mechanics:
+  - **Calibrated CR-Scaled DC:** `harvestDcBase (140) + CR * harvestDcPerCr (12)` plus `+35` Rare / `+75` Apex premiums.
+  - **Harvest Proficiency Gate (`requireHarvestProficiency: true`):** Requires trained ranks (`rank > 0`) in the creature's matching discipline (e.g., `Knowledge (Arcana)/Survival` for Dragons, `Knowledge (Religion)/Heal` for Undead). Untrained characters (`0` ranks) are locked out of Careful Extraction, Full Field Dress, and Rare drops, and take a `-40` penalty with halved drop odds on Rushed Grab. Careful Extraction requires `carefulMinRank` (`30` ranks default).
+  - **Size-Based Harvest Capacity:** Persisted portion pool per corpse (`Fine/Dim 1`, `Tiny/Small 2`, `Medium 3`, `Large 5`, `Huge 8`, `Gargantuan 12`, `Colossal 18`). Careful/Rushed consume `1` portion; Full Field Dress consumes `2`.
+  - **Ruining the Harvest:** Mild fail spoils `1` portion; severe fail (`>= harvestRuinMargin`, `50` default) spoils half of remaining portions; Natural Fumble (`1–10`) or catastrophic miss (`>= 90`) ruins the entire corpse to `0`.
+- **World Resource Nodes (`resource-nodes.mjs`):** 6 node archetypes (`Ore Vein`, `Herb & Botanical Patch`, `Ancient Timber Grove`, `Arcane Ley-Crystal`, `Venomous Nest`, `Ruin Salvage Cache`) spawned via **GM Suite -> Spawn Resource Node** and gathered through the same **Harvest** HUD button:
+  - **5 Calibrated Difficulty Tiers:** Tier 1 (`DC 160`) · Tier 2 (`DC 220`) · Tier 3 (`DC 280`) · Tier 4 (`DC 340`) · Tier 5 (`DC 410`) + global `nodeDcOffset`.
+  - **Richness Charge Pools:** `Scant (2)` · `Standard (4)` · `Rich (6)` · `Motherlode (10)`.
+  - **Tool, Proficiency & Collapse Rules:** Missing gathering tool `-20`, untrained `-40` & rare drops blocked, severe fail ruins half charges, fumble (`1–10`) collapses the entire node.
 - **Combat Quick Harvest:** Conditional attack modifier (`-20` attack in D200) for authorized actors (`20%` base chance, `+15%` on crit, max `2` per target).
 - **Salvage & Disenchant:** `15 min` light gear, `30 min` heavy gear, `30 min` arcane disenchanting.
 - **Merchant Shops:** Stock limited variance-rolled curios (`Common`, `Masterwork`, `+1`, etc.) so players can intentionally hunt standout variance rolls.
