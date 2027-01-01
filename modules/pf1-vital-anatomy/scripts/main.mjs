@@ -10,6 +10,8 @@ import {
   VITAL_ANATOMY_CHANGE_TARGETS,
   ANATOMY_PRESETS,
   BODY_VISUAL_THEMES,
+  CRITICAL_SUB_TARGETS,
+  getCriticalSubTargetsForRegion,
   normalizeThemeId,
   getAnatomyGmConfig,
   registerVitalAnatomyPf1Targets
@@ -32,6 +34,7 @@ import {
   setLimbHpDirect,
   setActorGeneralHpDirect,
   repairArmorSections,
+  clearRegionCriticalWounds,
   handleExternalActorHpUpdate
 } from "./anatomy-engine.mjs";
 import { injectPaperDollPanel, partitionEquippedItemsForPaperDoll } from "./paper-doll.mjs";
@@ -128,6 +131,8 @@ Hooks.once("ready", () => {
     VITAL_ANATOMY_CHANGE_TARGETS,
     ANATOMY_PRESETS,
     BODY_VISUAL_THEMES,
+    CRITICAL_SUB_TARGETS,
+    getCriticalSubTargetsForRegion,
     SHEET_THEME_SCOPES,
     THEME_PALETTES,
     normalizeThemeId,
@@ -146,6 +151,7 @@ Hooks.once("ready", () => {
     setLimbHpDirect,
     setActorGeneralHpDirect,
     repairArmorSections,
+    clearRegionCriticalWounds,
     evaluateVitalsTriggers,
     openTriggers: openVitalsTriggersDialog,
     downloadTemplate: downloadCustomBodyTemplate,

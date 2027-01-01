@@ -8,7 +8,7 @@
  * 4. Triggers per-round Limb Trauma Saving Throws on `updateCombat` turn start (auto-passing if healed/stabilized!).
  */
 
-import { MODULE_ID, getAnatomyGmConfig, getEffectiveRegionDef } from "./anatomy-config.mjs";
+import { MODULE_ID, getAnatomyGmConfig, getEffectiveRegionDef, getCriticalSubTargetsForRegion } from "./anatomy-config.mjs";
 import {
   computeActorAnatomyState,
   evaluateActorAnatomyModifiers,
@@ -255,15 +255,32 @@ export function handlePreCreateAttackChatMessage(message, _data, _opts, userId) 
   _pendingCalledShotByActor.delete(actorId);
   incrementCalledShotsUsed(actorId);
 
-  // Extract total damage rolled on the first attack group if available
+  // Extract total damage rolled, crit state, and weapon crit multiplier on the first attack group if available
   let detectedDamage = 0;
+  let detectedCritDamage = 0;
+  let isCrit = false;
+  let critMult = 2;
   try {
     const attacks = message?.system?.rolls?.attacks || [];
     for (const ag of attacks) {
       for (const dmgRoll of (ag.damage || [])) {
         detectedDamage += Math.round(Number(dmgRoll?.total || 0));
       }
+      if (ag.critConfirm || ag.attack?.isCrit || (Array.isArray(ag.critDamage) && ag.critDamage.length > 0)) {
+        isCrit = true;
+      }
+      for (const cdRoll of (ag.critDamage || [])) {
+        detectedCritDamage += Math.round(Number(cdRoll?.total || 0));
+      }
       if (detectedDamage > 0) break;
+    }
+    const actor = globalThis.game?.actors?.get(actorId);
+    const itemId = message?.flags?.pf1?.metadata?.item || message?.system?.item?.id;
+    const item = itemId ? actor?.items?.get(itemId) : null;
+    if (item?.system?.actions) {
+      const actions = Array.isArray(item.system.actions) ? item.system.actions : Object.values(item.system.actions);
+      const actMult = Number(actions[0]?.ability?.critMult ?? actions[0]?.critMult ?? 2);
+      if (Number.isFinite(actMult) && actMult >= 2) critMult = Math.round(actMult);
     }
   } catch (e) {}
 
@@ -275,7 +292,10 @@ export function handlePreCreateAttackChatMessage(message, _data, _opts, userId) 
       targetActorUuid: pending.targetActorUuid,
       targetActorName: pending.targetActorName,
       targetTokenId: pending.targetTokenId,
-      detectedDamage
+      detectedDamage,
+      detectedCritDamage,
+      isCrit,
+      critMult
     }
   });
 }
@@ -315,6 +335,44 @@ export function handleRenderAnatomyChatMessage(message, html) {
     }
   }
 
+  const gmCfg = getAnatomyGmConfig();
+  const subTargets = gmCfg.enableCriticalAim !== false ? getCriticalSubTargetsForRegion(cs.regionId, gmCfg) : [];
+  const critMult = Math.max(2, Math.round(Number(cs.critMult || 2)));
+  const domHasCrit = Boolean(cs.isCrit || html.querySelector(".crit-confirm, .critical-damage, .crit-damage, .is-crit"));
+  const baseNonCritDmg = Number(cs.detectedDamage || dmgVal || 0);
+  const fullCritTotal = Number(cs.detectedCritDamage || 0) > 0 ? Number(cs.detectedCritDamage) : (dmgVal > 0 ? dmgVal : 0);
+  // Calculate (-1x) reduced damage cleanly: if x2 -> normal base damage; if x3 -> 2/3 of crit total (or 2x base)
+  const calcReducedCritDmg = (rawAmt, mult) => {
+    const m = Math.max(2, Math.round(Number(mult || 2)));
+    if (m === 2 && baseNonCritDmg > 0 && Number(cs.detectedCritDamage || 0) > baseNonCritDmg) return baseNonCritDmg;
+    return Math.max(1, Math.round(rawAmt * ((m - 1) / m)));
+  };
+
+  const critAimSectionHtml = subTargets.length > 0 ? `
+    <details class="va-crit-aim-details" ${domHasCrit ? "open" : ""} style="margin-top:5px; padding-top:4px; border-top:1px dashed rgba(242,207,132,0.35);">
+      <summary style="cursor:pointer; font-size:0.78em; font-weight:700; color:#f2cf84;">
+        Critical Aim (-1x Mult: x${critMult} -> x${critMult - 1}) — Precision Sub-Target
+      </summary>
+      <div style="font-size:0.74em; color:#cfd8e6; margin:3px 0 4px;">
+        On a confirmed Called Shot crit, trade <strong>-1x</strong> multiplier for a temporary Critical Affliction + <strong>1 Critical Wound</strong> on ${escHtml(cs.regionLabel)}.
+      </div>
+      <div style="display:flex; align-items:center; gap:5px; margin-bottom:4px; font-size:0.76em;">
+        <label style="opacity:0.85;">Crit Mult:</label>
+        <select class="va-cs-critmult-sel" style="background:#0d1017; color:#f2cf84; border:1px solid #5c6a82; border-radius:3px; padding:1px 4px; font-size:0.95em;">
+          ${[2, 3, 4, 5].map(m => `<option value="${m}" ${m === critMult ? "selected" : ""}>x${m} -> x${m - 1}</option>`).join("")}
+        </select>
+        <span class="va-cs-reduced-preview" style="color:#f2cf84; margin-left:auto;">${fullCritTotal > 0 ? `Reduced Dmg: ~${calcReducedCritDmg(fullCritTotal, critMult)}` : ""}</span>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; gap:4px;">
+        ${subTargets.map(st => `
+          <button type="button" class="va-cs-critaim-btn" data-sub-target="${st.id}" title="${escHtml(st.afflictionName)}: ${escHtml(st.summaryD200)} (${escHtml(st.durationText)})" style="flex:1; min-width:74px; padding:3px 6px; cursor:pointer; background:rgba(242,207,132,0.14); color:#f2cf84; border:1px solid rgba(242,207,132,0.6); border-radius:4px; font-weight:700; font-size:0.78em;">
+            ${escHtml(st.label)} (${escHtml(st.afflictionName)})
+          </button>
+        `).join("")}
+      </div>
+    </details>
+  ` : "";
+
   const bar = document.createElement("div");
   bar.className = "va-called-shot-card-bar";
   bar.innerHTML = `
@@ -328,13 +386,10 @@ export function handleRenderAnatomyChatMessage(message, html) {
         Apply Damage to ${escHtml(cs.regionLabel)}
       </button>
     </div>
+    ${critAimSectionHtml}
   `;
 
-  bar.querySelector(".va-cs-apply-btn")?.addEventListener("click", async () => {
-    const amt = parseInt(bar.querySelector(".va-cs-dmg-input")?.value, 10);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      return ui.notifications?.warn("Enter the damage amount dealt by the hit first.");
-    }
+  const resolveTargetAndAttacker = async () => {
     let targetActor = null;
     if (cs.targetActorUuid) {
       try {
@@ -347,15 +402,57 @@ export function handleRenderAnatomyChatMessage(message, html) {
       targetActor = selTok?.actor || null;
     }
     if (!targetActor) {
-      return ui.notifications?.warn("Select or target the hit creature token to apply limb damage.");
+      ui.notifications?.warn("Select or target the hit creature token to apply limb damage.");
+      return null;
     }
     if (!targetActor.isOwner && !game.user?.isGM) {
-      return ui.notifications?.warn("Only the GM or target's owner can apply damage to that creature.");
+      ui.notifications?.warn("Only the GM or target's owner can apply damage to that creature.");
+      return null;
     }
     const attackerActor = message?.speaker?.actor ? globalThis.game?.actors?.get(message.speaker.actor) : null;
-    await applyTargetedLimbDamage(targetActor, cs.regionId, amt, {
+    return { targetActor, attackerActor };
+  };
+
+  bar.querySelector(".va-cs-apply-btn")?.addEventListener("click", async () => {
+    const amt = parseInt(bar.querySelector(".va-cs-dmg-input")?.value, 10);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      return ui.notifications?.warn("Enter the damage amount dealt by the hit first.");
+    }
+    const ctx = await resolveTargetAndAttacker();
+    if (!ctx) return;
+    await applyTargetedLimbDamage(ctx.targetActor, cs.regionId, amt, {
       sourceLabel: `Called Shot (${message.alias || "Attack"})`,
-      attacker: attackerActor
+      attacker: ctx.attackerActor
+    });
+  });
+
+  const multSel = bar.querySelector(".va-cs-critmult-sel");
+  const dmgInp = bar.querySelector(".va-cs-dmg-input");
+  const updatePreview = () => {
+    const prev = bar.querySelector(".va-cs-reduced-preview");
+    if (!prev || !multSel) return;
+    const raw = parseInt(dmgInp?.value, 10) || fullCritTotal;
+    const m = parseInt(multSel.value, 10) || critMult;
+    prev.textContent = raw > 0 ? `Reduced Dmg: ~${calcReducedCritDmg(raw, m)}` : "";
+  };
+  multSel?.addEventListener("change", updatePreview);
+  dmgInp?.addEventListener("input", updatePreview);
+
+  bar.querySelectorAll(".va-cs-critaim-btn").forEach(btn => {
+    btn.addEventListener("click", async () => {
+      const rawAmt = parseInt(bar.querySelector(".va-cs-dmg-input")?.value, 10);
+      if (!Number.isFinite(rawAmt) || rawAmt <= 0) {
+        return ui.notifications?.warn("Enter the confirmed critical damage total first (Critical Aim will automatically apply the -1x reduction).");
+      }
+      const ctx = await resolveTargetAndAttacker();
+      if (!ctx) return;
+      const chosenMult = parseInt(multSel?.value, 10) || critMult;
+      const reducedAmt = calcReducedCritDmg(rawAmt, chosenMult);
+      await applyTargetedLimbDamage(ctx.targetActor, cs.regionId, reducedAmt, {
+        sourceLabel: `Critical Aim (${message.alias || "Attack"})`,
+        attacker: ctx.attackerActor,
+        criticalAim: { subTargetId: btn.dataset.subTarget, critMult: chosenMult }
+      });
     });
   });
 

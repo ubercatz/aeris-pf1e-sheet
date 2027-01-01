@@ -21,6 +21,7 @@ import {
   setLimbHpDirect,
   setActorGeneralHpDirect,
   repairArmorSections,
+  clearRegionCriticalWounds,
   saveActorAnatomyRegions
 } from "./anatomy-engine.mjs";
 import { renderBodySilhouetteByTheme } from "./silhouette-themes.mjs";
@@ -240,6 +241,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
         </div>
         <div class="va-region-chip-sub">
           <span>B:${r.baseMax} · ${r.negFloor}</span>
+          ${r.critWounds > 0 ? `<span class="va-chip-cw" style="color:#ff9e80; font-weight:700;" title="${r.critWounds} Critical Wound(s): +${r.critWoundDmgBonusPct}% dmg taken, ${r.critWoundSavePenalty} Vitals saves">CW:${r.critWounds}</span>` : ""}
           ${r.needsTraumaSave ? `<span class="va-chip-dc">DC ${r.traumaSaveDc}</span>` : armSec ? `<span class="va-chip-arm ${armSec.broken ? "is-broken" : ""}">${armSec.broken ? "Broken" : `Arm ${armSec.hp}`}</span>` : ""}
         </div>
         ${armSec ? `<div class="va-arm-mini-bar"><div style="width:${armBarPct}%;"></div></div>` : ""}
@@ -336,6 +338,13 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
 
       ${armorBannerHtml}
 
+      ${state.critWoundsSummary?.total > 0 ? `
+        <div class="va-armor-mode-strip ${state.critWoundsSummary.tier !== "none" ? "has-broken" : ""}" style="border-color:rgba(255,158,128,0.5);">
+          <span><strong>Crit Wounds: ${state.critWoundsSummary.total}</strong>${state.critWoundsSummary.tierLabel ? ` · <b style="color:#ff8a8a;">${escHtml(state.critWoundsSummary.tierLabel)}</b>` : ""}</span>
+          ${canEdit ? `<button type="button" class="va-mini-text-btn va-clear-all-cw-btn" title="Clear all Critical Wounds across the body">Clear</button>` : ""}
+        </div>
+      ` : ""}
+
       ${activeDebuffPills ? `
         <div class="va-active-debuffs">
           <span class="va-debuff-heading">Active Trauma:</span>
@@ -360,6 +369,11 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
               : `Trauma Save Bonus: <strong>${tsSign}${ts.totalBonus}</strong> · Base DC ${ts.baseDc} + |Neg HP| · Fail: ${escHtml(ts.failDamageFormula)}`
             }
           </div>
+          ${selectedReg.critWounds > 0 ? `
+            <div class="va-ri-armor-row is-broken" style="color:#ff9e80;">
+              <strong>Critical Wounds (${selectedReg.critWounds}/${state.critWoundsSummary?.maxPerRegion || 3}):</strong> +${selectedReg.critWoundDmgBonusPct}% dmg taken here · ${selectedReg.critWoundSavePenalty} Vitals saves
+            </div>
+          ` : ""}
           ${selectedReg.armorSection ? `
             <div class="va-ri-armor-row ${selectedReg.armorSection.broken ? "is-broken" : ""}">
               ${escHtml(selectedReg.armorSection.armorName)}: <strong>${selectedReg.armorSection.hp}/${selectedReg.armorSection.max} HP</strong> (Hard ${selectedReg.armorSection.hardness})${selectedReg.armorSection.broken ? ` — <strong>BROKEN (-${selectedReg.armorSection.acBonus} AC here)</strong>` : ""}
@@ -375,6 +389,9 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
               ${selectedReg.hp < 0 && selectedReg.hp > selectedReg.negFloor ? `
                 <button type="button" class="va-ri-btn va-stab-region-btn" data-region="${selectedReg.id}">Stabilize</button>
                 <button type="button" class="va-ri-btn va-trauma-region-btn" data-region="${selectedReg.id}">Save</button>
+              ` : ""}
+              ${selectedReg.critWounds > 0 ? `
+                <button type="button" class="va-ri-btn va-clear-cw-region-btn" data-region="${selectedReg.id}">Cure CW</button>
               ` : ""}
             </div>
           ` : ""}
@@ -949,6 +966,15 @@ export function injectPaperDollPanel(app, html) {
   dock.querySelector(".va-stab-region-btn")?.addEventListener("click", async (ev) => {
     const rId = ev.currentTarget.dataset.region;
     await stabilizeLimb(actor, rId, { sourceLabel: "Stabilized / Bandaged" });
+  });
+
+  dock.querySelector(".va-clear-cw-region-btn")?.addEventListener("click", async (ev) => {
+    const rId = ev.currentTarget.dataset.region;
+    await clearRegionCriticalWounds(actor, rId);
+  });
+
+  dock.querySelector(".va-clear-all-cw-btn")?.addEventListener("click", async () => {
+    await clearRegionCriticalWounds(actor, null);
   });
 
   dock.querySelectorAll(".va-trauma-region-btn").forEach(btn => {

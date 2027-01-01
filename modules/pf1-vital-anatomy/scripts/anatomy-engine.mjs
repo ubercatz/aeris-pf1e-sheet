@@ -15,6 +15,7 @@ import {
   VITAL_ANATOMY_CHANGE_TARGETS,
   ANATOMY_PRESETS,
   REGION_TO_EQUIP_SLOTS,
+  CRITICAL_SUB_TARGETS,
   getAnatomyGmConfig,
   getEffectiveRegionDef
 } from "./anatomy-config.mjs";
@@ -484,6 +485,14 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
     const calledShotPenalty = Math.min(0, (Number(def.calledShotPenalty1x || -3) * scale) + mods.calledShotAttackBonus);
     const traumaSaveDc = traumaBaseDc + Math.abs(Math.min(0, hp));
 
+    // Critical Wounds stored on this region (from Called Shot Critical Aim -1x strikes)
+    const maxCw = Math.max(1, Math.min(5, Math.round(Number(cfg.critWoundMaxPerRegion ?? 3))));
+    const critWounds = Math.max(0, Math.min(maxCw, Math.round(Number(saved?.critWounds || 0))));
+    const critWoundDmgTakenPct = Math.max(0, Math.min(25, Number(cfg.critWoundDmgTakenPct ?? 5)));
+    const critWoundSavePen1x = Math.max(0, Math.min(5, Number(cfg.critWoundSavePenalty1x ?? 1)));
+    const critWoundDmgBonusPct = critWounds * critWoundDmgTakenPct;
+    const regionCritSavePenalty = -(critWounds * Math.round(critWoundSavePen1x * scale));
+
     // Optional Style B localized armor section for this region
     let armorSection = null;
     if (effectiveArmorMode === "sectional_hp" && equippedArmor && armorMaxHpRaw > 0) {
@@ -526,8 +535,43 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
       traumaSaveDc,
       calledShotPenalty,
       activePenalties,
-      armorSection
+      armorSection,
+      critWounds,
+      critWoundDmgBonusPct,
+      regionCritSavePenalty
     });
+  }
+
+  // Body-wide Total Critical Wounds & Cumulative Thresholds (Critical Shock / Critical Overload)
+  const totalCritWounds = regions.reduce((acc, r) => acc + (r.critWounds || 0), 0);
+  const shockThresh = Math.max(2, Math.round(Number(cfg.critWoundShockThreshold ?? 3)));
+  const overloadThresh = Math.max(shockThresh + 1, Math.round(Number(cfg.critWoundOverloadThreshold ?? 5)));
+  let critWoundTier = "none";
+  let critWoundTierLabel = "";
+  let globalCritSavePenalty = 0;
+
+  if (cfg.critWoundEnableThresholds !== false && totalCritWounds >= overloadThresh) {
+    critWoundTier = "overload";
+    critWoundTierLabel = "Critical Overload (Exhausted)";
+    globalCritSavePenalty = -2 * scale;
+    totalPenalties.fort = (totalPenalties.fort || 0) - 2 * scale;
+    totalPenalties.ref = (totalPenalties.ref || 0) - 2 * scale;
+    totalPenalties.will = (totalPenalties.will || 0) - 2 * scale;
+    totalPenalties.atk = (totalPenalties.atk || 0) - 2 * scale;
+    totalPenalties.speedPct = Math.max(-90, Math.min(totalPenalties.speedPct || 0, -50));
+  } else if (cfg.critWoundEnableThresholds !== false && totalCritWounds >= shockThresh) {
+    critWoundTier = "shock";
+    critWoundTierLabel = "Critical Shock (Fatigued)";
+    globalCritSavePenalty = -1 * scale;
+    totalPenalties.fort = (totalPenalties.fort || 0) - 1 * scale;
+    totalPenalties.ref = (totalPenalties.ref || 0) - 1 * scale;
+    totalPenalties.will = (totalPenalties.will || 0) - 1 * scale;
+    totalPenalties.atk = (totalPenalties.atk || 0) - 1 * scale;
+  }
+
+  for (const r of regions) {
+    r.critWoundSavePenalty = r.regionCritSavePenalty + globalCritSavePenalty;
+    r.effectiveTraumaSaveBonus = traumaSaveTotalBonus + r.critWoundSavePenalty;
   }
 
   const effectiveHardnessDrPct = effectiveArmorMode === "hardness_dr"
@@ -545,9 +589,21 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
       conMod,
       deathSaveBonus: mods.deathSaveBonus,
       traumaSaveBonus: mods.traumaSaveBonus,
-      totalBonus: traumaSaveTotalBonus,
+      globalCritSavePenalty,
+      totalBonus: traumaSaveTotalBonus + globalCritSavePenalty,
       baseDc: traumaBaseDc,
       failDamageFormula: traumaFailDamageFormula
+    },
+    critWoundsSummary: {
+      total: totalCritWounds,
+      maxPerRegion: Math.max(1, Math.min(5, Math.round(Number(cfg.critWoundMaxPerRegion ?? 3)))),
+      shockThreshold: shockThresh,
+      overloadThreshold: overloadThresh,
+      tier: critWoundTier,
+      tierLabel: critWoundTierLabel,
+      globalSavePenalty: globalCritSavePenalty,
+      dmgPctPerWound: Math.max(0, Math.min(25, Number(cfg.critWoundDmgTakenPct ?? 5))),
+      savePenaltyPerWound1x: Math.max(0, Math.min(5, Number(cfg.critWoundSavePenalty1x ?? 1)))
     },
     armorSummary: {
       mode: effectiveArmorMode,
@@ -773,13 +829,14 @@ export async function setActorGeneralHpDirect(actor, exactHp) {
   for (const r of state.regions) {
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
     if (savedRaw === null || savedRaw === undefined) {
-      nextMap[r.id] = { hp: null, stabilized: false, autoPassedRound: r.autoPassedRound };
+      nextMap[r.id] = { hp: null, stabilized: false, autoPassedRound: r.autoPassedRound, critWounds: r.critWounds || 0 };
     } else {
       const clamped = Math.max(r.negFloor, Math.min(r.effectiveMax, Math.round(savedRaw)));
       nextMap[r.id] = {
         hp: clamped >= r.baseMax ? null : clamped,
         stabilized: clamped >= 0 ? false : r.stabilized,
-        autoPassedRound: r.autoPassedRound
+        autoPassedRound: r.autoPassedRound,
+        critWounds: r.critWounds || 0
       };
     }
   }
@@ -805,14 +862,16 @@ export async function setLimbHpDirect(actor, regionId, exactHp) {
       nextMap[r.id] = {
         hp: clamped >= r.baseMax ? null : clamped,
         stabilized: clamped >= 0 ? false : r.stabilized,
-        autoPassedRound: r.autoPassedRound
+        autoPassedRound: r.autoPassedRound,
+        critWounds: r.critWounds || 0
       };
     } else {
       const preserved = (savedRaw === null || savedRaw === undefined) ? null : Math.max(r.negFloor, Math.min(r.effectiveMax, Math.round(savedRaw)));
       nextMap[r.id] = {
         hp: preserved !== null && preserved >= r.baseMax ? null : preserved,
         stabilized: r.stabilized,
-        autoPassedRound: r.autoPassedRound
+        autoPassedRound: r.autoPassedRound,
+        critWounds: r.critWounds || 0
       };
     }
   }
@@ -839,7 +898,7 @@ export async function setLimbHpDirect(actor, regionId, exactHp) {
  * - Optional Style A (`itemDamageEnabled`): chance-based collateral damage to worn magic/slotted items in that struck region!
  * - Subtracts resulting damage from BOTH General HP & targeted region HP (without double-dipping!).
  */
-export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { sourceLabel = "Targeted Strike", postChat = true, attacker = null, rollFn = null } = {}) {
+export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { sourceLabel = "Targeted Strike", postChat = true, attacker = null, rollFn = null, criticalAim = null } = {}) {
   const rawDmg = Math.max(0, Math.round(Number(damageAmount || 0)));
   if (!actor || rawDmg <= 0) return null;
 
@@ -858,6 +917,21 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
   const extraChatNotes = [];
   let armorResult = null;
   let itemResult = null;
+  let criticalAimResult = null;
+
+  // ── Existing Critical Wound Vulnerability (+X% damage taken on wounded region) ──
+  if (targetRegion.critWounds > 0 && targetRegion.critWoundDmgBonusPct > 0) {
+    const extraLimbDmg = Math.max(1, Math.round(limbDmg * (targetRegion.critWoundDmgBonusPct / 100)));
+    limbDmg += extraLimbDmg;
+    let genAdded = 0;
+    if (gmCfg.critWoundDmgScope === "all") {
+      genAdded = Math.max(1, Math.round(generalDmg * (targetRegion.critWoundDmgBonusPct / 100)));
+      generalDmg += genAdded;
+    }
+    extraChatNotes.push(
+      `<div style="font-size:0.82em; margin-top:3px; color:#ff9e80;"><strong>Critical Wounds (${targetRegion.critWounds}):</strong> +${targetRegion.critWoundDmgBonusPct}% damage taken on ${targetRegion.label} (+${extraLimbDmg} limb dmg${genAdded ? `, +${genAdded} general dmg` : ""}).</div>`
+    );
+  }
 
   // ── Optional Style B: Localized Sectional Armor HP & Hardness ──
   const armorMode = beforeState.armorSummary?.mode || "off";
@@ -951,6 +1025,56 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
     }
   }
 
+  // ── Optional Critical Aim (-1x Crit Multiplier on Declared Called Shot Crit) ──
+  let addCritWound = 0;
+  if (criticalAim?.subTargetId && gmCfg.enableCriticalAim !== false) {
+    const subDef = CRITICAL_SUB_TARGETS[criticalAim.subTargetId];
+    if (subDef && subDef.parentGroup === targetRegion.group) {
+      // Respect Smooth Fortification from D200 Core if active
+      let fortPct = 0;
+      try {
+        const dcApi = globalThis.D200Core?.DamageConversion;
+        if (typeof dcApi?.collectActorModifiers === "function") {
+          const dMods = dcApi.collectActorModifiers(actor);
+          fortPct = Math.max(0, Math.min(100, Number(dMods?.fortificationPct || 0)));
+        }
+      } catch (_e) {}
+
+      if (fortPct >= 100) {
+        criticalAimResult = { blockedByFortification: true, fortPct, subTarget: subDef };
+        extraChatNotes.push(
+          `<div style="font-size:0.82em; margin-top:3px; color:#9bb0d4;"><strong>Critical Aim (${subDef.label}) Negated:</strong> Target's 100% Fortification prevented the Critical Affliction and Critical Wound.</div>`
+        );
+      } else {
+        addCritWound = 1;
+        const maxCw = Math.max(1, Math.min(5, Math.round(Number(gmCfg.critWoundMaxPerRegion ?? 3))));
+        const nextCwCount = Math.min(maxCw, (targetRegion.critWounds || 0) + 1);
+        const fortBonus = fortPct > 0 ? Math.round(beforeState.isD200 ? fortPct : (fortPct / 10)) : 0;
+        const afflictionDc = beforeState.traumaSave.baseDc + Math.max(beforeState.scale, Math.round(limbDmg / 4));
+        const multFrom = Math.max(2, Math.round(Number(criticalAim.critMult || 2)));
+        const multTo = Math.max(1, multFrom - 1);
+        const effSummary = beforeState.isD200 ? subDef.summaryD200 : subDef.summary1x;
+        criticalAimResult = {
+          blockedByFortification: false,
+          subTarget: subDef,
+          multFrom,
+          multTo,
+          afflictionDc,
+          fortBonus,
+          nextCritWounds: nextCwCount,
+          regionSavePenalty: targetRegion.critWoundSavePenalty
+        };
+        extraChatNotes.push(
+          `<div style="font-size:0.83em; margin-top:4px; padding:5px 7px; border-radius:4px; background:rgba(242,207,132,0.12); border:1px solid rgba(242,207,132,0.45); color:#f2cf84;">
+            <strong>Critical Aim (-1x: x${multFrom} -> x${multTo}) — ${subDef.label}: ${subDef.afflictionName}</strong>
+            <div style="color:#e6ecf7; margin-top:2px;">${effSummary} · <em>${subDef.durationText}</em> (Fort DC <strong>${afflictionDc}</strong>${targetRegion.critWoundSavePenalty ? `, Vitals Save Penalty ${targetRegion.critWoundSavePenalty}` : ""}${fortBonus ? `, +${fortBonus} Fortification` : ""}).</div>
+            <div style="color:#ff9e80; margin-top:2px;">Stamped <strong>+1 Critical Wound</strong> on ${targetRegion.label} (Now <strong>${nextCwCount}/${maxCw}</strong>).</div>
+          </div>`
+        );
+      }
+    }
+  }
+
   // 1. Reduce General HP first (lowering effectiveMax for all intact regions proportionally)
   if (generalDmg > 0) {
     await adjustActorGeneralHp(actor, -generalDmg);
@@ -959,16 +1083,19 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
 
   // 2. Build next regions map: targeted limb takes direct damage (strictly numeric unless full baseMax!),
   //    untouched intact regions stay `hp: null` while previously damaged regions preserve numeric HP!
+  const maxCw = Math.max(1, Math.min(5, Math.round(Number(gmCfg.critWoundMaxPerRegion ?? 3))));
   const nextMap = {};
   for (const r of beforeState.regions) {
     const newEffMax = Math.max(1, Math.min(r.baseMax, Math.floor(Math.max(0, afterGen.value) * r.pct) + beforeState.mods.regionMaxFlat));
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
     if (r.id === regionId) {
       const nextHp = Math.max(r.negFloor, Math.min(newEffMax, r.hp - limbDmg));
+      const nextCw = Math.min(maxCw, (r.critWounds || 0) + addCritWound);
       nextMap[r.id] = {
         hp: nextHp >= r.baseMax ? null : nextHp,
         stabilized: limbDmg > 0 ? false : r.stabilized,
-        autoPassedRound: limbDmg > 0 ? null : r.autoPassedRound
+        autoPassedRound: limbDmg > 0 ? null : r.autoPassedRound,
+        critWounds: nextCw
       };
     } else {
       const wasUntouched = savedRaw === null || savedRaw === undefined;
@@ -976,13 +1103,20 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
       nextMap[r.id] = {
         hp: (wasUntouched || clampedOther >= r.baseMax) ? null : clampedOther,
         stabilized: r.stabilized,
-        autoPassedRound: r.autoPassedRound
+        autoPassedRound: r.autoPassedRound,
+        critWounds: r.critWounds || 0
       };
     }
   }
 
   const finalState = await saveActorAnatomyRegions(actor, nextMap);
   const updatedReg = finalState.regionMap[regionId];
+
+  if (addCritWound > 0 && finalState.critWoundsSummary.tier !== "none" && beforeState.critWoundsSummary.tier !== finalState.critWoundsSummary.tier) {
+    extraChatNotes.push(
+      `<div style="font-size:0.83em; margin-top:4px; color:#ff6b6b; font-weight:700;">Total Critical Wounds (${finalState.critWoundsSummary.total}): Triggered ${finalState.critWoundsSummary.tierLabel}!</div>`
+    );
+  }
 
   // Evaluate Per-Actor + Global Vitals Triggers (thresholds, on_damage, and on_armor_break!)
   const trigHelpers = { adjustHp: adjustActorGeneralHp, applyLimbDamage: applyTargetedLimbDamage, applyLimbHeal: applyTargetedLimbHealing, rollFn };
@@ -1015,12 +1149,13 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
       : updatedReg.state === "crippled" ? "#e67e22"
       : updatedReg.state === "injured" ? "#f1c40f" : "#2ecc71";
     const ts = finalState.traumaSave;
-    const bonusSign = ts.totalBonus >= 0 ? "+" : "";
+    const effBonus = updatedReg.effectiveTraumaSaveBonus ?? ts.totalBonus;
+    const bonusSign = effBonus >= 0 ? "+" : "";
     const traumaSaveBanner = updatedReg.needsTraumaSave
       ? `
         <div style="margin-top:5px; padding:5px 7px; border-radius:4px; background:rgba(192,57,43,0.16); border:1px solid rgba(231,76,60,0.6); font-size:0.83em;">
           <strong style="color:#ff8a8a;">Trauma Save Required: DC ${updatedReg.traumaSaveDc}</strong>
-          <div style="margin-top:2px;">Save Bonus: <strong>${bonusSign}${ts.totalBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Vitals +${ts.traumaSaveBonus}` : ""}) · Fail: <strong>${ts.failDamageFormula}</strong> limb trauma dmg</div>
+          <div style="margin-top:2px;">Save Bonus: <strong>${bonusSign}${effBonus}</strong> (CON ${ts.conMod >= 0 ? "+" : ""}${ts.conMod}${ts.deathSaveBonus ? `, Death +${ts.deathSaveBonus}` : ""}${ts.traumaSaveBonus ? `, Vitals +${ts.traumaSaveBonus}` : ""}${updatedReg.critWoundSavePenalty ? `, Crit Wounds ${updatedReg.critWoundSavePenalty}` : ""}) · Fail: <strong>${ts.failDamageFormula}</strong> limb trauma dmg</div>
           <button type="button" class="va-chat-trauma-btn" data-actor-uuid="${actor.uuid}" data-region-id="${regionId}" style="margin-top:5px; width:100%; padding:4px 8px; cursor:pointer; background:#7b241c; color:#fff; border:1px solid #e74c3c; border-radius:4px; font-weight:700;">Roll Trauma Save (${updatedReg.label} · DC ${updatedReg.traumaSaveDc})</button>
         </div>
       `
@@ -1047,7 +1182,7 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
     });
   }
 
-  return { state: finalState, region: updatedReg, dmg: limbDmg, generalDmg, armorResult, itemResult, firedTriggers };
+  return { state: finalState, region: updatedReg, dmg: limbDmg, generalDmg, armorResult, itemResult, criticalAimResult, firedTriggers };
 }
 
 /**
@@ -1080,6 +1215,8 @@ export async function applyTargetedLimbHealing(actor, regionId, healAmount, { so
   }
   const afterGen = getActorGeneralHp(actor);
 
+  const clearMode = gmCfg.critWoundClearMode || "full_limb_heal";
+  let clearedWounds = 0;
   const nextMap = {};
   for (const r of beforeState.regions) {
     const newEffMax = Math.max(1, Math.min(r.baseMax, Math.floor(Math.max(0, afterGen.value) * r.pct) + beforeState.mods.regionMaxFlat));
@@ -1087,10 +1224,21 @@ export async function applyTargetedLimbHealing(actor, regionId, healAmount, { so
     if (r.id === regionId) {
       // Limb receives ONLY `appliedToLimb` (strictly capped at its pre-overflow effectiveMax, NEVER storing overheal!)
       const nextHp = Math.min(newEffMax, r.hp + appliedToLimb);
+      let nextCw = r.critWounds || 0;
+      if (nextCw > 0) {
+        if (clearMode === "full_limb_heal" && (nextHp >= r.effectiveMax || nextHp >= newEffMax)) {
+          clearedWounds = nextCw;
+          nextCw = 0;
+        } else if (clearMode === "targeted_heal_or_rest" && appliedToLimb > 0) {
+          clearedWounds = 1;
+          nextCw = Math.max(0, nextCw - 1);
+        }
+      }
       nextMap[r.id] = {
         hp: nextHp >= r.baseMax ? null : nextHp,
         stabilized: nextHp >= 0 ? false : (gmCfg.autoPassTraumaOnHealOrStabilize !== false ? true : r.stabilized),
-        autoPassedRound: gmCfg.autoPassTraumaOnHealOrStabilize !== false ? currentRound : r.autoPassedRound
+        autoPassedRound: gmCfg.autoPassTraumaOnHealOrStabilize !== false ? currentRound : r.autoPassedRound,
+        critWounds: nextCw
       };
     } else {
       const wasUntouched = savedRaw === null || savedRaw === undefined;
@@ -1098,7 +1246,8 @@ export async function applyTargetedLimbHealing(actor, regionId, healAmount, { so
       nextMap[r.id] = {
         hp: (wasUntouched || clamped >= r.baseMax) ? null : clamped,
         stabilized: r.stabilized,
-        autoPassedRound: r.autoPassedRound
+        autoPassedRound: r.autoPassedRound,
+        critWounds: r.critWounds || 0
       };
     }
   }
@@ -1154,6 +1303,9 @@ export async function applyFastHealingOrRestToAnatomy(actor, amount, { mode = "F
   const nextMap = {};
   const mendedLabels = [];
 
+  const isRestMode = /rest/i.test(String(mode || ""));
+  const clearMode = gmCfg.critWoundClearMode || "full_limb_heal";
+
   for (const r of beforeState.regions) {
     const newEffMax = Math.max(1, Math.min(r.baseMax, Math.floor(Math.max(0, afterGen.value) * r.pct) + beforeState.mods.regionMaxFlat));
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
@@ -1161,10 +1313,15 @@ export async function applyFastHealingOrRestToAnatomy(actor, amount, { mode = "F
     const wasDamaged = !wasUntouched && r.hp < r.baseMax;
     const nextHp = wasDamaged ? Math.min(newEffMax, r.hp + amt) : newEffMax;
     if (wasDamaged) mendedLabels.push(`${r.shortLabel} (${r.hp} → ${nextHp})`);
+    let nextCw = r.critWounds || 0;
+    if (isRestMode || (clearMode === "full_limb_heal" && nextHp >= newEffMax)) {
+      nextCw = 0;
+    }
     nextMap[r.id] = {
       hp: (wasUntouched || nextHp >= r.baseMax) ? null : nextHp,
       stabilized: (!wasDamaged || nextHp >= 0) ? false : (gmCfg.autoPassTraumaOnHealOrStabilize !== false ? true : r.stabilized),
-      autoPassedRound: (wasDamaged && gmCfg.autoPassTraumaOnHealOrStabilize !== false) ? currentRound : r.autoPassedRound
+      autoPassedRound: (wasDamaged && gmCfg.autoPassTraumaOnHealOrStabilize !== false) ? currentRound : r.autoPassedRound,
+      critWounds: nextCw
     };
   }
 
@@ -1202,7 +1359,8 @@ export async function stabilizeLimb(actor, regionId, { sourceLabel = "Stabilized
     nextMap[r.id] = {
       hp: preservedHp,
       stabilized: r.id === regionId ? true : r.stabilized,
-      autoPassedRound: r.id === regionId ? currentRound : r.autoPassedRound
+      autoPassedRound: r.id === regionId ? currentRound : r.autoPassedRound,
+      critWounds: r.critWounds || 0
     };
   }
   const finalState = await saveActorAnatomyRegions(actor, nextMap);
@@ -1243,7 +1401,8 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
 
   const scale = state.scale;
   const conMod = Number(actor.system?.abilities?.con?.mod ?? 0);
-  const totalBonus = conMod + state.mods.deathSaveBonus + state.mods.traumaSaveBonus;
+  const cwSavePen = Number(reg.critWoundSavePenalty || 0);
+  const totalBonus = conMod + state.mods.deathSaveBonus + state.mods.traumaSaveBonus + cwSavePen;
   const dc = Math.round(Number(gmCfg.traumaSaveBaseDc1x ?? 10) * scale) + Math.abs(reg.hp);
 
   const noScaleData = { flags: { [D200_MODULE_ID]: { disable10x: true } } };
@@ -1289,7 +1448,8 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
     nextMap[r.id] = {
       hp: r.id === regionId ? nextHp : preservedHp,
       stabilized: r.id === regionId ? (becameStabilized || r.stabilized) : r.stabilized,
-      autoPassedRound: r.id === regionId ? activeRound : r.autoPassedRound
+      autoPassedRound: r.id === regionId ? activeRound : r.autoPassedRound,
+      critWounds: r.critWounds || 0
     };
   }
   const updatedState = await saveActorAnatomyRegions(actor, nextMap);
@@ -1314,7 +1474,7 @@ export async function rollLimbTraumaSave(actor, regionId, { combatRound = null, 
           <strong>Limb Trauma Save: ${actor.name} (${reg.label})</strong>
           <div style="font-size:0.85em; margin-top:3px;">
             Rolled <code>${dieFormula}(${dieTotal}) + ${totalBonus} = ${total}</code> vs DC <strong>${dc}</strong>
-            ${state.mods.deathSaveBonus || state.mods.traumaSaveBonus ? `<span style="color:#636e72;"> (CON ${conMod >= 0 ? "+" : ""}${conMod}${state.mods.deathSaveBonus ? `, Death +${state.mods.deathSaveBonus}` : ""}${state.mods.traumaSaveBonus ? `, Vitals +${state.mods.traumaSaveBonus}` : ""})</span>` : ""}
+            ${state.mods.deathSaveBonus || state.mods.traumaSaveBonus || cwSavePen ? `<span style="color:#636e72;"> (CON ${conMod >= 0 ? "+" : ""}${conMod}${state.mods.deathSaveBonus ? `, Death +${state.mods.deathSaveBonus}` : ""}${state.mods.traumaSaveBonus ? `, Vitals +${state.mods.traumaSaveBonus}` : ""}${cwSavePen ? `, Crit Wounds ${cwSavePen}` : ""})</span>` : ""}
           </div>
           <div style="font-size:0.86em; margin-top:3px; font-weight:700; color:${passed ? "#27ae60" : "#c0392b"};">
             ${passed
@@ -1349,7 +1509,7 @@ export async function handleExternalActorHpUpdate(actor, changes) {
     const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
     if (savedRaw === null || savedRaw === undefined) {
       // Untouched limb: stays null so it always tracks 100% of proportional effectiveMax cleanly!
-      nextMap[r.id] = { hp: null, stabilized: false, autoPassedRound: r.autoPassedRound };
+      nextMap[r.id] = { hp: null, stabilized: false, autoPassedRound: r.autoPassedRound, critWounds: r.critWounds || 0 };
       continue;
     }
     const clampedHp = Math.max(r.negFloor, Math.min(r.effectiveMax, savedRaw));
@@ -1358,7 +1518,8 @@ export async function handleExternalActorHpUpdate(actor, changes) {
     nextMap[r.id] = {
       hp: nextStored,
       stabilized: nextStored === null ? false : r.stabilized,
-      autoPassedRound: r.autoPassedRound
+      autoPassedRound: r.autoPassedRound,
+      critWounds: r.critWounds || 0
     };
   }
 
@@ -1367,4 +1528,24 @@ export async function handleExternalActorHpUpdate(actor, changes) {
   } else {
     await syncActorTraumaBuff(actor, state);
   }
+}
+
+/**
+ * Clears Critical Wounds from a single region (`regionId`) or from all regions (`regionId = null`).
+ */
+export async function clearRegionCriticalWounds(actor, regionId = null) {
+  if (!actor) return null;
+  const state = computeActorAnatomyState(actor);
+  const nextMap = {};
+  for (const r of state.regions) {
+    const savedRaw = actor.flags?.[MODULE_ID]?.regions?.[r.id]?.hp;
+    const preservedHp = (savedRaw === null || savedRaw === undefined || r.hp >= r.baseMax) ? null : r.hp;
+    nextMap[r.id] = {
+      hp: preservedHp,
+      stabilized: r.stabilized,
+      autoPassedRound: r.autoPassedRound,
+      critWounds: (regionId === null || r.id === regionId) ? 0 : (r.critWounds || 0)
+    };
+  }
+  return await saveActorAnatomyRegions(actor, nextMap);
 }

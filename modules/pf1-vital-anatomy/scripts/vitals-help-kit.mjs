@@ -372,6 +372,89 @@ export const VITALS_SETTING_DOCS = {
     category: "Rules & Styles"
   },
 
+  // Critical Aim (-1x Crit Multiplier) & Critical Wounds
+  enableCriticalAim: {
+    label: "Enable Critical Aim (-1x on Called Shot Crits)",
+    shortHint: "Lets a confirmed Declared Called Shot Critical Hit trade -1x crit multiplier to strike a precision sub-target (Eye, Ear, Neck, Hand, Abdomen, Heart, Tendon).",
+    description: "When an attacker already declared a Called Shot on a limb and confirms a Critical Hit, they may either take full crit damage OR trade -1x Critical Multiplier (e.g. x3 -> x2, x2 -> x1) to inflict a temporary Critical Affliction and stamp +1 Critical Wound on that region. Untargeted crits never trigger Critical Aim.",
+    example: "A Longsword Called Shot crit to the Head can deal x2 damage, OR drop to x1 damage to strike the Eye (Dazzled 1d4 rds) and leave 1 Critical Wound.",
+    impact: "Respects 100% Fortification (blocks Critical Aim) and grants partial Smooth Fortification as a Fortitude save bonus.",
+    defaultLabel: "On",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundDmgTakenPct: {
+    label: "Critical Wound Damage Vulnerability (% per Wound)",
+    shortHint: "Extra percentage damage taken by a wounded region for each Critical Wound stacked on it.",
+    description: "Each Critical Wound makes that battered body region take a small extra percentage of incoming damage until healed.",
+    example: "At 5% per wound, a Head with 2 Critical Wounds takes +10% extra damage from targeted Head strikes.",
+    impact: "Keep around 5-10% so wounds feel dangerous without causing runaway one-shots.",
+    defaultLabel: "5% per Wound",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundDmgScope: {
+    label: "Critical Wound Vulnerability Scope",
+    shortHint: "Choose whether Critical Wound bonus damage applies only to the wounded limb's HP or to both Limb HP and General HP.",
+    description: "'Wounded Limb HP Only' (default) makes damaged regions easier to cripple without inflating general HP lethality. 'Both Limb & General HP' makes critical wounds deadlier overall.",
+    example: "With 2 Critical Wounds (+10%) on an Arm hit for 100 damage: 'Limb Only' deals 100 General / 110 Arm; 'Both' deals 110 General / 110 Arm.",
+    impact: "Recommended 'Wounded Limb HP Only' for balanced PF1e combat pacing.",
+    defaultLabel: "Wounded Limb HP Only",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundSavePenalty1x: {
+    label: "Vitals Save Penalty per Critical Wound (1x Scale)",
+    shortHint: "Penalty applied to Limb Trauma Saves and Critical Affliction saves per Critical Wound on that region (scales x10 in D200).",
+    description: "Slightly nerfs Vitals-related saving throws on a critically wounded limb, making bleeding limbs harder to stabilize and repeat critical afflictions harder to shrug off.",
+    example: "Default -1 (-10 in D200): 2 Critical Wounds on an Arm apply -20 to that Arm's Trauma Saves.",
+    impact: "Stacks cleanly with body-wide Critical Shock / Overload save penalties.",
+    defaultLabel: "-1 (-10 in D200)",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundMaxPerRegion: {
+    label: "Max Critical Wounds per Region",
+    shortHint: "Maximum number of Critical Wound marks that can stack on a single body region.",
+    description: "Caps how many Critical Wounds a single limb can hold at once so save penalties and vulnerability stay bounded.",
+    example: "At 3 max wounds with 5% dmg / -10 save each, one region caps at +15% vulnerability and -30 Trauma Saves.",
+    impact: "Default 3 keeps numbers crisp and predictable.",
+    defaultLabel: "3",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundEnableThresholds: {
+    label: "Enable Body-Wide Total Critical Wound Thresholds",
+    shortHint: "Applies cumulative systemic trauma (Critical Shock and Critical Overload) when total Critical Wounds across the whole body reach your thresholds.",
+    description: "Tracks the sum of all Critical Wounds across every region. Reaching the Shock threshold inflicts Fatigue & -10 Vitals saves; reaching Overload escalates to Exhaustion & -20 Vitals saves.",
+    example: "Taking 1 Critical Wound on the Head, 1 on Right Arm, and 1 on Torso totals 3 wounds -> triggers Critical Shock.",
+    impact: "Turn OFF if you want Critical Wounds to affect only their individual regions.",
+    defaultLabel: "On",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundShockThreshold: {
+    label: "Critical Shock Threshold (Total Wounds)",
+    shortHint: "Total Critical Wounds across the whole body required to trigger Critical Shock (Fatigued & -10 Vitals saves).",
+    description: "Sets the first body-wide cumulative penalty tier for carrying multiple untreated Critical Wounds.",
+    example: "Default 3: a character carrying 3 total Critical Wounds enters Critical Shock until wounds are cleared.",
+    impact: "Lower to 2 for harsh survival games; raise to 4 for heroic endurance.",
+    defaultLabel: "3 Wounds",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundOverloadThreshold: {
+    label: "Critical Overload Threshold (Total Wounds)",
+    shortHint: "Total Critical Wounds across the whole body required to trigger Critical Overload (Exhausted & -20 Vitals saves).",
+    description: "Sets the severe body-wide systemic trauma tier for heavily battered characters.",
+    example: "Default 5: carrying 5 total Critical Wounds imposes Exhausted-grade penalties and -20 to all Vitals saves.",
+    impact: "Always kept higher than the Critical Shock threshold.",
+    defaultLabel: "5 Wounds",
+    category: "Critical Aim & Wounds"
+  },
+  critWoundClearMode: {
+    label: "Critical Wound Recovery Rule",
+    shortHint: "Determines how Critical Wounds are removed from a body region.",
+    description: "Choose how easily Critical Wounds heal: 'Full Limb Heal' clears all wounds on a limb once healed to its Current Max HP; 'Targeted Heal (1) or Rest' clears 1 wound per targeted limb heal and all on Rest; 'Rest / Manual Cure Only' keeps wounds until Rest or explicit Cure CW / Heal treatment.",
+    example: "Choose 'Rest / Manual Cure Only' for gritty dungeon crawls where potion-spam restores HP without erasing critical wounds.",
+    impact: "GMs and owners can always use the 'Cure CW' button on the Vitals inspector for Heal checks or Restoration spells.",
+    defaultLabel: "Full Limb Heal",
+    category: "Critical Aim & Wounds"
+  },
+
   // Tab 2: Colors & Lighting
   customFullPlateUrl: {
     label: "World Default Custom Full-Body Plate URL",

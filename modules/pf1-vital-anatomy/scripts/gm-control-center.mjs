@@ -223,6 +223,35 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
             ${tgl("autoRollTraumaOnTurnStart", cfg.autoRollTraumaOnTurnStart !== false)}
           </div>
         </div>
+
+        <div class="va-gm-card">
+          <h3>Critical Aim (-1x on Called Shot Crits) &amp; Critical Wounds</h3>
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; font-size:0.86em; margin-bottom:8px;">
+            ${tgl("enableCriticalAim", cfg.enableCriticalAim !== false, true)}
+            ${tgl("critWoundEnableThresholds", cfg.critWoundEnableThresholds !== false)}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; font-size:0.86em;">
+            ${sld("critWoundDmgTakenPct", cfg.critWoundDmgTakenPct ?? 5, { min: 0, max: 25, step: 1, prefix: "+", unit: "%" })}
+            ${sld("critWoundSavePenalty1x", cfg.critWoundSavePenalty1x ?? 1, {
+              min: 0, max: 5, step: 1,
+              formatDisplay: v => v <= 0 ? "0" : `-${Math.round(v)} (-${Math.round(v) * 10} D200)`
+            })}
+            ${sld("critWoundMaxPerRegion", cfg.critWoundMaxPerRegion ?? 3, { min: 1, max: 5, step: 1, unit: " max" })}
+          </div>
+          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; font-size:0.86em; margin-top:8px;">
+            ${sld("critWoundShockThreshold", cfg.critWoundShockThreshold ?? 3, { min: 2, max: 6, step: 1, unit: " wounds" })}
+            ${sld("critWoundOverloadThreshold", cfg.critWoundOverloadThreshold ?? 5, { min: 3, max: 10, step: 1, unit: " wounds" })}
+            ${sel("critWoundDmgScope", cfg.critWoundDmgScope || "region", [
+              { value: "region", label: "Wounded Limb HP Only (Default)" },
+              { value: "all", label: "Both Wounded Limb & General HP" }
+            ])}
+            ${sel("critWoundClearMode", cfg.critWoundClearMode || "full_limb_heal", [
+              { value: "full_limb_heal", label: "Clear When Limb Healed to Current Max HP (Default)" },
+              { value: "targeted_heal_or_rest", label: "Clear 1 per Targeted Limb Heal (All on Rest)" },
+              { value: "rest_only", label: "Clear on Rest / Manual Cure Only (Gritty)" }
+            ])}
+          </div>
+        </div>
       `;
     } else if (activeTab === "appearance") {
       bodyHtml = `
@@ -506,6 +535,7 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
         "va-cfg-negativeFloorMultiplier": (v) => `-${Math.round(v)}%`,
         "va-cfg-stackingCalledShotPenalty1x": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
         "va-cfg-traumaSaveBaseDc1x": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`,
+        "va-cfg-critWoundSavePenalty1x": (v) => v <= 0 ? "0" : `-${Math.round(v)} (-${Math.round(v) * 10} D200)`,
         "va-reg-cspen": (v) => `${Math.round(v)} (${Math.round(v) * 10} D200)`
       }
     });

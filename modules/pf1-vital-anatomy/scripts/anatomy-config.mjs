@@ -147,6 +147,93 @@ export const REGION_TO_EQUIP_SLOTS = {
 };
 
 /**
+ * Precision Critical Aim Sub-Targets unlocked ONLY when a Declared Called Shot confirms a Critical Hit
+ * and the attacker trades -1x Critical Multiplier (e.g., x3 -> x2, x2 -> x1).
+ * Damage flows into the parent region while applying a temporary Critical Affliction + 1 Critical Wound.
+ */
+export const CRITICAL_SUB_TARGETS = {
+  eye: {
+    id: "eye",
+    parentGroup: "head",
+    label: "Eye",
+    afflictionName: "Dazzled",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "-1 Atk & Perception",
+    summaryD200: "-10 Atk & Perception"
+  },
+  ear: {
+    id: "ear",
+    parentGroup: "head",
+    label: "Ear",
+    afflictionName: "Deafened",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "-4 Initiative, -4 Perception, 20% spell failure",
+    summaryD200: "-40 Initiative, -40 Perception, 20% spell failure"
+  },
+  neck: {
+    id: "neck",
+    parentGroup: "head",
+    label: "Neck",
+    afflictionName: "Struck Windpipe",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "Hoarse whisper (20% verbal spell fail) + 1d4 bleed",
+    summaryD200: "Hoarse whisper (20% verbal spell fail) + 1d20 bleed"
+  },
+  hand: {
+    id: "hand",
+    parentGroup: "arm",
+    label: "Hand",
+    afflictionName: "Stung Grip",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "-2 CMD vs Disarm, -1 attack with that hand",
+    summaryD200: "-20 CMD vs Disarm, -10 attack with that hand"
+  },
+  abdomen: {
+    id: "abdomen",
+    parentGroup: "torso",
+    label: "Abdomen",
+    afflictionName: "Sickened",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "-2 Atk/Dmg/Saves/Skills, cannot run or charge",
+    summaryD200: "-20 Atk/Dmg/Saves/Skills, cannot run or charge"
+  },
+  heart: {
+    id: "heart",
+    parentGroup: "torso",
+    label: "Heart",
+    afflictionName: "Winded / Fatigued",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "Fatigued (-2 STR/DEX, cannot run or charge)",
+    summaryD200: "Fatigued (-20 STR/DEX, cannot run or charge)"
+  },
+  tendon: {
+    id: "tendon",
+    parentGroup: "leg",
+    label: "Tendon",
+    afflictionName: "Hamstrung",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "Half speed, -2 Acrobatics",
+    summaryD200: "Half speed, -20 Acrobatics"
+  },
+  pinion: {
+    id: "pinion",
+    parentGroup: "wing",
+    label: "Wing Pinion",
+    afflictionName: "Clipped Pinion",
+    durationText: "1d4 rounds (Fort save: 1 round)",
+    summary1x: "-4 Fly, cannot hover or ascend",
+    summaryD200: "-40 Fly, cannot hover or ascend"
+  }
+};
+
+export function getCriticalSubTargetsForRegion(regionId, gmCfg = null) {
+  const def = getEffectiveRegionDef(regionId, gmCfg || getAnatomyGmConfig());
+  const grp = def?.group || "";
+  if (!grp) return [];
+  return Object.values(CRITICAL_SUB_TARGETS).filter(st => st.parentGroup === grp);
+}
+
+/**
  * Canonical body region definitions (all 1x baseline values auto-scale ×10 in D200 mode).
  * Minor penalties ramp continuously from 100% -> 25% of current effectiveMax HP!
  */
@@ -469,6 +556,16 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   // Called Shot attack economy
   calledShotMode: "once_per_round", // "once_per_round" | "stacking" | "unlimited"
   stackingCalledShotPenalty1x: -2,  // -20 in D200 per additional targeted strike in the same round
+  // Critical Aim (-1x Crit Multiplier on Declared Called Shot Crits) & Critical Wounds
+  enableCriticalAim: true,
+  critWoundDmgTakenPct: 5,           // +5% incoming damage per Critical Wound on that region
+  critWoundDmgScope: "region",       // "region" (targeted limb hits only) | "all" (both limb & general HP on targeted hit)
+  critWoundSavePenalty1x: 1,         // -1 (-10 in D200) Vitals Trauma & Affliction Save penalty per Critical Wound
+  critWoundMaxPerRegion: 3,          // Max Critical Wounds stackable on one region
+  critWoundEnableThresholds: true,   // Body-wide cumulative Total Critical Wounds thresholds
+  critWoundShockThreshold: 3,        // Total Critical Wounds -> Critical Shock (Fatigued & -10 Vitals saves)
+  critWoundOverloadThreshold: 5,     // Total Critical Wounds -> Critical Overload (Exhausted & -20 Vitals saves)
+  critWoundClearMode: "full_limb_heal", // "full_limb_heal" | "targeted_heal_or_rest" | "rest_only"
   // Trauma saving throw rules (modeled after PF1e dying/stabilization check!)
   traumaSaveBaseDc1x: 10,           // 100 in D200 -> DC = baseDc + abs(limbHp)
   traumaSaveFailDamageD200: "1d20", // GM-tunable trauma damage on failed save (D200 mode)

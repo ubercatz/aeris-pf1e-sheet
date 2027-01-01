@@ -92,7 +92,23 @@ Whenever you see these bolded terms on an item, buff, sheet section, or chat car
   3. **Crippled (`0 HP`):** Severe penalty for that region kicks in immediately.
   4. **Debilitated / Ruined (Negative Floor):** Permanent/severe loss penalty when the limb hits its **Negative Floor** (default `-100%` of **Base Max HP**).
 - **Trauma Save**
-  Rolled each round a region is below `0 HP` (`DC = 100 + |Negative Limb HP|`). Uses your CON + death-save bonuses. Passing prevents extra limb damage this round; failing deals limb trauma damage (default `1d20`) closer to the Negative Floor. Receiving healing or stabilization on that limb **auto-passes** the save for the round.
+  Rolled each round a region is below `0 HP` (`DC = 100 + |Negative Limb HP|`). Uses your CON + death-save bonuses (reduced by any active **Critical Wounds**). Passing prevents extra limb damage this round; failing deals limb trauma damage (default `1d20`) closer to the Negative Floor. Receiving healing or stabilization on that limb **auto-passes** the save for the round.
+- **Critical Aim (`-1x`)**
+  Available **only** when a **Targeted Strike (Called Shot)** confirms a Critical Hit (`x2+`). Right on the chat card, you choose either full critical damage *or* trade **`-1x` Critical Multiplier** (`x2 -> x1`, `x3 -> x2`, `x4 -> x3`) to strike a precision sub-target on that limb (**Head:** Eye, Ear, Neck · **Arm:** Hand · **Torso:** Abdomen, Heart · **Leg:** Tendon · **Wing:** Pinion). Untargeted crits never trigger Critical Aim.
+- **Critical Affliction**
+  The short-term debuff applied by **Critical Aim** (`1d4` rounds; a successful Fortitude save reduces it to `1` round):
+  - **Eye:** *Dazzled* (`-10` Atk & Perception)
+  - **Ear:** *Deafened* (`-40` Init & Perception, `20%` spell failure)
+  - **Neck:** *Struck Windpipe* (`20%` verbal spell failure + `1d20` bleed)
+  - **Hand:** *Stung Grip* (`-20` CMD vs. Disarm, `-10` attack with that hand)
+  - **Abdomen:** *Sickened* (`-20` Atk/Dmg/Saves/Skills, cannot run or charge)
+  - **Heart:** *Winded / Fatigued* (`-20` STR/DEX, cannot run or charge)
+  - **Tendon:** *Hamstrung* (half speed, `-20` Acrobatics)
+  - **Wing Pinion:** *Clipped Pinion* (`-40` Fly, cannot hover or ascend)
+- **Critical Wound**
+  A lingering mark stamped onto a region by **Critical Aim** (max `3` per region by default). Each **Critical Wound** makes that wounded region take **`+5%` extra damage** and imposes **`-10`** (`-1` in 1x) on that region's Vitals Trauma & Affliction saves until healed.
+- **Critical Shock (`3+` Wounds) & Critical Overload (`5+` Wounds)**
+  If your **Total Critical Wounds** across the entire body reach **`3`**, you enter **Critical Shock** (*Fatigued* + `-10` to all Vitals saves). Reaching **`5`** escalates to **Critical Overload** (*Exhausted* + `-20` to all Vitals saves). Healing a wounded limb back to its Current Max HP clears its Critical Wounds (unless your GM uses gritty Rest-only recovery).
 - **Overflow Healing**
   Healing aimed at a specific limb restores the limb up to its **Current Max HP**, and any leftover healing rolls straight into your **General HP**.
 
@@ -195,4 +211,5 @@ Where to see your active modifiers on your sheet:
 | **Vital Region Pools** | Torso `60%` · Legs `35%` · Arms/Wings `30%` · Head `25%` (overlapping pools) |
 | **Called Shot Penalties** | Torso `-10` · Arms/Legs/Wings `-30` · Head `-50` (`1/round` default) |
 | **Limb Trauma Thresholds** | Minor ramps `100% -> 25%` Current Max · Crippled `0 HP` · Ruined `-100%` Base Max |
+| **Critical Aim (`-1x` on Called Shot Crit)** | Trade `-1x` Crit Mult on a confirmed Called Shot crit -> temporary **Critical Affliction** (`1d4` rds) + **+1 Critical Wound** (`+5%` dmg taken & `-10` Vitals saves on that region; `3` total = **Critical Shock**, `5` = **Critical Overload**) |
 | **Limb Trauma Save** | `DC 100 + |Negative Limb HP|` · Fail deals `1d20` limb damage · Healing auto-passes round |

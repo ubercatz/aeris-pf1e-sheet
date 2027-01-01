@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.4.0` · `D200 GM Tools 1.2.0` · `Vitals 1.6.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.4.0` · `D200 GM Tools 1.2.0` · `Vitals 1.7.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -87,6 +87,10 @@ To avoid rule ambiguity at the table (following Pathfinder 1e & Path of Exile 2 
 | **Limb States** | **Intact** (`100%` of Current Max) -> **Injured** (below `100%` down to `1 HP`; gradual Minor penalty ramps smoothly from `100% -> 25%` of Current Max) -> **Crippled** (`0 HP` to `Negative Floor + 1`; severe penalty) -> **Debilitated / Ruined** (at or below **Negative Floor**). |
 | **Negative Floor** | Structural ruin threshold of a region: default `-100%` of **Base Max HP** plus any dying / negative-HP bonuses and PF1e `vitalAnatomyNegFloor*` Changes. |
 | **Trauma Save** | Constitution + death-save check rolled each round a limb sits below `0 HP` (`DC = Base DC 100 + |Negative Limb HP|` in D200). Passing prevents extra damage that round (optionally stabilizes); failing deals limb trauma damage (`1d20` D200 / `1d2` 1x) toward the Negative Floor. Healing or stabilizing auto-passes for the round. |
+| **Critical Aim (`-1x`)** | Available **only** when a **Declared Called Shot** confirms a Critical Hit (`x2+`). The attacker chooses either full crit damage OR trades **`-1x` Crit Multiplier** (`x2 -> x1`, `x3 -> x2`, `x4 -> x3`) to strike a precision sub-target on that limb (**Head:** Eye/Ear/Neck · **Arm:** Hand · **Torso:** Abdomen/Heart · **Leg:** Tendon · **Wing:** Pinion). Untargeted crits never trigger Critical Aim. |
+| **Critical Affliction** | The temporary PF1e debuff (`1d4` rounds; Fortitude save reduces to `1` round) applied by a **Critical Aim** strike (*Dazzled*, *Deafened*, *Struck Windpipe*, *Stung Grip*, *Sickened*, *Fatigued*, *Hamstrung*, or *Clipped Pinion*). Respects `100%` Fortification (negated) and partial Smooth Fortification (`+Fort` save bonus). |
+| **Critical Wound** | A lingering mark stamped onto a region by **Critical Aim** (default cap `3` per region). Each Critical Wound increases incoming damage taken on that region by **`+5%`** (GM slider `0-25%`) and applies **`-10` in D200 (`-1` in 1x)** to that region's Vitals Trauma & Affliction saves. Clears per GM rule (default: healing the limb to Current Max HP, or Rest / manual cure). |
+| **Critical Shock / Critical Overload** | Body-wide cumulative thresholds on **Total Critical Wounds** across all regions (GM toggleable): default **`3+` wounds -> Critical Shock** (*Fatigued* + `-10` D200 to all Vitals saves); **`5+` wounds -> Critical Overload** (*Exhausted* + `-20` D200 to all Vitals saves). |
 | **Overflow Healing** | Targeted limb healing restores the limb up to its **Current Max HP**; any leftover healing spills directly into General HP (never stored above Current Max). |
 | **Passive Recovery** | Fast Healing, Regeneration, and Rest apply their normal amount to General HP **and** to every damaged Vital Region (capped at each region's Current Max HP), preventing total-HP inflation. |
 | **Equipment Trauma Styles** | Optional GM modes: **Style A** (chance-based collateral damage to worn slotted items), **Style B** (Sectional Armor HP pools per region + sectional AC loss when broken), **Style C** (Armor Hardness applied as Limb DR without damaging armor unless sundered). |
@@ -229,7 +233,8 @@ No catch-all "Blacksmith" skill overrides specialists:
 | **Extra Arm/Leg/Head** | `30/35/25%` | `-3/-3/-5` | Follows matching limb table | Follows matching limb table | Follows matching limb table |
 
 - **Called Shot Action Economy:** Default `Once Per Round` (usable inside a Full Attack; extra shots via feats/items), or GM-selectable `Stacking` (`-2` / `-20` cumulative per extra shot) or `Unlimited`.
-- **Trauma Saves:** Triggered below `0 HP`. `DC = Base 10 (100 D200) + |Negative Limb HP|`. Roll uses CON + death-save bonuses + `vitalAnatomyTraumaSave`. Fail deals `1d20` (D200) / `1d2` (1x) limb damage toward Negative Floor (`-100%` of Base Max HP). Healing or stabilization auto-passes for the round.
+- **Critical Aim (`-1x`) & Critical Wounds:** Strictly gated to **Declared Called Shot Critical Hits** (untargeted crits deal normal multiplied General HP damage only). Trading `-1x` Crit Multiplier lets the attacker strike a precision sub-target on that limb (**Eye, Ear, Neck, Hand, Abdomen, Heart, Tendon, Pinion**), applying its temporary **Critical Affliction** (`1d4` rds; Fort save -> `1` rd) and stamping **`+1 Critical Wound`** (default `+5%` incoming damage taken on that region, `-10` D200 / `-1` 1x Vitals saves, max `3`/region). Cumulative body-wide totals trigger **Critical Shock** (`3` wounds) and **Critical Overload** (`5` wounds).
+- **Trauma Saves:** Triggered below `0 HP`. `DC = Base 10 (100 D200) + |Negative Limb HP|`. Roll uses CON + death-save bonuses + `vitalAnatomyTraumaSave` + any active Critical Wound save penalties. Fail deals `1d20` (D200) / `1d2` (1x) limb damage toward Negative Floor (`-100%` of Base Max HP). Healing or stabilization auto-passes for the round.
 - **Equipment Trauma (All Optional, OFF by Default):**
   - **Style A:** Chance-based (`25%`) collateral damage (`50%` of hit before hardness) to worn slotted items in that region (optionally gated to `<= 50%` region HP or attacker feat).
   - **Style B:** Sectional Armor HP pools per region + hardness absorption; broken armor sections lose their AC contribution for that region until repaired.

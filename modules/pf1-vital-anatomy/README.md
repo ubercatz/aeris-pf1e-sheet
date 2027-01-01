@@ -19,7 +19,7 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-vit
   - Head: `25%`
   - Optional anatomy regions (Wings, extra Arms/Legs/Heads) follow the same percentages.
 - **Untargeted Damage:** Reduces general HP and proportionally lowers each intact region's current max HP cap without directly crippling limbs.
-- **Targeted Called Shots:** Selected during an attack roll. A hit applies damage to both general HP and the targeted region. Critical hits apply normal multiplied damage (no extra automatic debuff).
+- **Targeted Called Shots & Critical Aim (`-1x`):** Selected during an attack roll. A hit applies damage to both general HP and the targeted region. On a confirmed **Called Shot Critical Hit** (`x2+`), the attacker may take full crit damage OR trade **`-1x` Critical Multiplier** (`x3 -> x2`, `x2 -> x1`) to strike a precision sub-target on that limb (**Head:** Eye/Ear/Neck · **Arm:** Hand · **Torso:** Abdomen/Heart · **Leg:** Tendon · **Wing:** Pinion), inflicting a temporary **Critical Affliction** (`1d4` rounds; Fort save reduces to `1` round) and stamping **`+1 Critical Wound`** (`+5%` incoming damage taken on that region & `-10` D200 / `-1` 1x to that limb's Vitals saves). Accumulating `3` total Critical Wounds triggers **Critical Shock**; `5` triggers **Critical Overload**. Untargeted crits deal normal multiplied damage only.
 - **Scaled Debuffs & Trauma Saves:**
   - Minor penalties scale down as a region drops from `100%` toward `25%` of its current max HP.
   - At `0 HP`, the region is crippled (severe penalty).
