@@ -29,11 +29,26 @@ jobs:
           (cd modules/pf1-vital-anatomy && zip -r ../../pf1-vital-anatomy.zip module.json assets/ lang/ scripts/ styles/ README.md)
 
       - name: Publish to GitHub Releases
-        uses: ncipollo/release-action@v1
-        with:
-          tag: v${{ steps.get_version.outputs.version }}
-          name: Version ${{ steps.get_version.outputs.version }}
-          artifacts: "module.zip,pf1-d200-player-tools.zip,pf1-d200-skills.zip,pf1-d200-gm-tools.zip,pf1-vital-anatomy.zip"
-          allowUpdates: true
-          replacesArtifacts: true
-          token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.get_version.outputs.version }}
+          TITLE: Version ${{ steps.get_version.outputs.version }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TITLE" --notes "Automated release for $TITLE"
+          fi
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" \
+              module.zip \
+              pf1-d200-player-tools.zip \
+              pf1-d200-skills.zip \
+              pf1-d200-gm-tools.zip \
+              pf1-vital-anatomy.zip \
+              --clobber; then
+              echo "Uploaded all 5 module zips to $TAG on attempt $attempt."
+              exit 0
+            fi
+            echo "Upload attempt $attempt failed (likely transient GitHub 5xx); retrying in 5s..."
+            sleep 5
+          done
+          exit 1
