@@ -645,6 +645,33 @@ export function buildToolBlueprintsForDiscipline(disciplineType, actorRank = 0) 
     });
   }
 
+  // 4. Field Patch Kit / Whetstone (5-use dungeon supply for D200 Core 5-Minute Field Patch!)
+  if (["weapon", "armor", "bows", "firearm", "leather", "clothing", "carpentry", "traps", "general"].includes(disciplineType)) {
+    blueprints.push({
+      _id: `tool_${disciplineType}_field_patch_kit`,
+      name: "Field Patch Kit / Whetstone (5 Uses)",
+      _searchName: "field patch kit whetstone repair oil straps maintenance supply",
+      _priceGp: 5,
+      img: "icons/tools/smithing/stone-whetstone-grey.webp",
+      isToolBlueprint: true,
+      isFieldPatchKit: true,
+      toolTradeKey: disciplineType,
+      toolTier: "standard",
+      requiredToolTier: "none",
+      toolDisplayName: "Field Patch Kit / Whetstone",
+      toolDesc: "Compact bundle of whetstone, buckle straps, rivet pins, and oil. Consumes 1 use per 5-Minute Field Patch to temporarily suppress Combat Wear Marks mid-dungeon.",
+      toolIngredients: [{ key: "steel", label: "Raw Metal / Leather Scrap", qty: 1 }],
+      dc: Math.max(100, stdDc - 20),
+      computedDc: Math.max(100, stdDc - 20),
+      targetPrice: 5,
+      weight: 1,
+      system: {
+        price: { base: 5, unit: "gp" },
+        weight: { value: 1 }
+      }
+    });
+  }
+
   return blueprints;
 }
 

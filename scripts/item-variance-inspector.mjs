@@ -9,6 +9,8 @@
  *   onto Actor Inventory rows, and a clean collapsible Roll Variance Strip on Item Sheets.
  */
 
+import { computeItemWearState, applyFieldPatchToItem, getGearWearConfig } from "./gear-wear.mjs";
+
 export const MODULE_ID = "pf1-altsheet-reworked";
 
 function escHtml(s) {
@@ -319,29 +321,56 @@ export function injectInventoryVarianceBadges(app, html) {
       nameHost.appendChild(pill);
     }
 
-    // 2. Sleek Mini Durability Bar directly beneath item name (weapons, armor, shields, equipment, or damaged items)
-    const hpObj = item.system?.hp;
-    const maxHp = Number(hpObj?.max ?? hpObj?.base ?? 0);
-    const curHp = hpObj?.value !== undefined ? Number(hpObj.value) : maxHp;
-    const isBroken = item.system?.broken === true;
-    const showBar = maxHp > 0 && (durabilityTypes.has(item.type) || curHp < maxHp || isBroken) && !item.flags?.[MODULE_ID]?.isCraftingProjectItem;
+    // 2. Sleek Mini Durability Bar directly beneath item name (with Combat Wear Marks locked-cap zone & 1-click Patch!)
+    const wearCfg = getGearWearConfig();
+    const wearState = computeItemWearState(item, wearCfg);
+    const maxHp = wearState.baseMaxHp;
+    const curHp = wearState.curHp;
+    const isBroken = wearState.isBroken;
+    const showBar = maxHp > 0 && (durabilityTypes.has(item.type) || curHp < maxHp || isBroken || wearState.hasMarks) && !item.flags?.[MODULE_ID]?.isCraftingProjectItem;
     const nameCell = row.querySelector(".item-name") || nameHost.parentElement;
 
     if (showBar && nameCell && !nameCell.querySelector(".aeris-mini-durability")) {
-      const pct = Math.max(0, Math.min(100, Math.round((curHp / Math.max(1, maxHp)) * 100)));
+      const pct = wearState.curPct;
+      const lockedPct = wearState.lockedPct;
       const barCol = (isBroken || pct <= 25) ? "#e74c3c" : pct <= 60 ? "#f39c12" : "#2ecc71";
       const barWrap = document.createElement("div");
       barWrap.className = "aeris-mini-durability";
-      barWrap.title = `Durability: ${Math.max(0, curHp)} / ${maxHp} HP (${pct}%)${isBroken ? " — BROKEN" : ""}`;
+      const tipParts = [`Durability: ${Math.max(0, curHp)} / ${wearState.effectiveCapHp} HP Cap (Base ${maxHp} · ${pct}%)`];
+      if (wearState.hasMarks) {
+        tipParts.push(`Wear Marks: ${wearState.marks}${wearState.patchedMarks > 0 ? ` (${wearState.patchedMarks} Patched)` : ""} — Locks ${wearState.lockedHp} HP until Field Patch or Workshop Repair`);
+      }
+      if (isBroken) tipParts.push("BROKEN");
+      barWrap.title = tipParts.join("\n");
       barWrap.style.cssText = `
-        display:flex; align-items:center; gap:5px; margin-top:2px; max-width:160px; pointer-events:auto;
+        display:flex; align-items:center; gap:5px; margin-top:2px; max-width:210px; pointer-events:auto;
       `;
+      const markBadge = wearState.hasMarks
+        ? `<span style="font-size:0.64em; padding:0 4px; border-radius:3px; background:${wearState.hasActivePatch ? "rgba(76,217,138,0.16)" : "rgba(231,76,60,0.18)"}; border:1px solid ${wearState.hasActivePatch ? "rgba(76,217,138,0.5)" : "rgba(231,76,60,0.5)"}; color:${wearState.hasActivePatch ? "#8cf2b8" : "#f5a59e"}; font-weight:700; white-space:nowrap;">${wearState.marks}M${wearState.hasActivePatch ? "·P" : ""}</span>`
+        : "";
+      const canPatchBtn = Boolean(wearCfg.patchEnabled !== false && wearState.canPatchMore && (actor.isOwner || globalThis.game?.user?.isGM));
+      const patchBtnHtml = canPatchBtn
+        ? `<button type="button" class="aeris-quick-patch-btn" data-item-id="${escHtml(item.id)}" title="5-Minute Field Patch (temporarily suppress up to ${wearCfg.patchSuppressMarks} Wear Marks)" style="padding:0 5px; font-size:0.64em; line-height:1.35; border-radius:3px; border:1px solid #4cd98a; background:rgba(76,217,138,0.14); color:#9ff5c2; cursor:pointer; font-weight:700; white-space:nowrap;">Patch</button>`
+        : "";
       barWrap.innerHTML = `
-        <div style="flex:1; height:3px; background:rgba(255,255,255,0.12); border-radius:2px; overflow:hidden;">
+        <div style="flex:1; height:4px; background:rgba(255,255,255,0.12); border-radius:2px; overflow:hidden; display:flex; min-width:44px;">
           <div style="width:${pct}%; height:100%; background:${barCol}; transition:width 0.2s ease;"></div>
+          <div style="flex:1;"></div>
+          ${lockedPct > 0 ? `<div style="width:${lockedPct}%; height:100%; background:repeating-linear-gradient(-45deg, rgba(231,76,60,0.72) 0 3px, rgba(50,14,14,0.9) 3px 6px); border-left:1px solid #e74c3c;"></div>` : ""}
         </div>
-        <span style="font-size:0.65em; line-height:1; color:${isBroken || pct <= 25 ? "#ec7063" : "#9aa5b1"}; font-weight:${isBroken || pct < 100 ? "700" : "500"}; white-space:nowrap;">${Math.max(0, curHp)}/${maxHp}${isBroken ? " ⚠" : ""}</span>
+        <span style="font-size:0.65em; line-height:1; color:${isBroken || pct <= 25 ? "#ec7063" : "#9aa5b1"}; font-weight:${isBroken || pct < 100 ? "700" : "500"}; white-space:nowrap;">${Math.max(0, curHp)}/${wearState.hasMarks ? wearState.effectiveCapHp : maxHp}${isBroken ? " BRK" : ""}</span>
+        ${markBadge}
+        ${patchBtnHtml}
       `;
+      barWrap.querySelector(".aeris-quick-patch-btn")?.addEventListener("click", async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const res = await applyFieldPatchToItem(actor, item);
+        if (!res.ok && globalThis.ui?.notifications?.warn) {
+          if (res.reason === "missing_kit") globalThis.ui.notifications.warn("Requires a Field Patch Kit or Whetstone in inventory.");
+          else if (res.reason === "already_patched_max") globalThis.ui.notifications.info(`Already patched to max (${res.maxPatchable} marks suppressed).`);
+        }
+      });
       // Ensure nameCell stacks cleanly if it's flex-row
       const cs = typeof window !== "undefined" ? window.getComputedStyle(nameCell) : null;
       if (cs && cs.display === "flex" && cs.flexDirection === "row") {

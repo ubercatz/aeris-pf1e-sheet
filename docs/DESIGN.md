@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.1` · `D200 Player Tools 1.2.1` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.1` · `Vitals 1.10.0`
+**Suite Versions:** `D200 Core 4.7.0` · `D200 Player Tools 1.2.1` · `D200 Skills 1.7.0` · `D200 GM Tools 1.3.1` · `Vitals 1.10.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -133,6 +133,17 @@ flowchart TD
 - `fortificationMaxCap`: `100%` (slider `10-100%`)
 - `enableGlancingBlows`: `true`, `glancingBlowMargin`: `15` (d200), `glancingBlowDamagePct`: `50%`
 - `autoApplyLeech`: `false` (1-click chat card button by default)
+
+#### Combat Gear Wear Marks & 5-Minute Field Patch (`scripts/gear-wear.mjs`)
+- **Opt-In General Degradation (`gearWearConfig.enabled: false` default):** Untargeted combat events apply integer **Wear Marks** onto equipped Armor, Shields, and Weapons:
+  - Untargeted Hit exceeding item Hardness (`requireExceedHardness: true`) -> `+1` Armor/Shield Mark (`hitMarks`).
+  - Critical Hit taken -> `+2` Armor/Shield Marks (`critMarks`, `critIgnoresHardness: true`).
+  - Natural Fumble (`1-10` in D200 / `1` in 1x) -> `+2` Weapon Marks (`fumbleWeaponMarks`).
+  - Shield Routing (`shieldPriority`): `armor_first` (default), `shield_first`, `random`, or `both`.
+- **Hard Locked Current HP Ceiling:** Each unpatched Mark locks `3%` of Base Max HP (`pctPerMark`, slider `1-15%`) or Flat HP (`flatHpPerMark`, slider `1-50`) off the item's Current HP ceiling (`preUpdateItem` strictly blocks *Mending* or manual HP edits from lifting Current HP above `effectiveCapHp` without patching or clearing Marks). At `3%`/Mark, `17` Marks = `49%` HP (**Broken**, tunable `brokenThresholdPct: 50%`) and `34` Marks = `0%`. Displayed as a red-hatched locked zone on Inventory mini durability bars and Item Sheets.
+- **Two-Tier Maintenance Loop:**
+  - **5-Minute Field Patch (`patchSuppressMarks: 5`):** 1-click button on Inventory durability bars & Item Sheets that temporarily suppresses up to `5` Marks (`+15%` cap relief) and lifts Current HP to the patched cap (optionally consuming 1 craftable **Field Patch Kit / Whetstone** when `patchRequireKit: true`). Underlying Marks remain intact and snap open on a Critical Hit / Fumble (`patchSnapOnCrit: true`).
+  - **Full Workshop Repair (`D200 Skills`):** Permanently clears all Wear Marks (`-> 0`) alongside restoring direct Current HP.
 
 #### Item Variance & Wondrous Variance (`scripts/item-variance-inspector.mjs`, `scripts/wondrous-variance.mjs`)
 - Every variance-rolled item writes a structured profile to `flags["pf1-altsheet-reworked"].varianceProfile`.

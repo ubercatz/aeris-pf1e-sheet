@@ -72,6 +72,8 @@ Whenever you see these bolded terms on an item, buff, sheet section, or chat car
   Minimum **Spellcraft** ranks required *alongside* your Backing Trade to craft magic gear. Spellcraft alone cannot craft items.
 - **Quick Harvest**
   If your GM has enabled or granted you Quick Harvest, you can check a conditional modifier on an attack roll (default `-20` attack) for a small chance to carve a monster reagent mid-combat.
+- **Combat Wear Marks & 5-Minute Field Patch** *(Optional GM Rule)*
+  When enabled, heavy untargeted hits exceeding Armor Hardness (`+1` Mark), Critical Hits taken (`+2` Marks), and Natural Fumbles (`+2` Weapon Marks) add **Wear Marks** that lock **`3%` of Base Max HP per Mark** off the top of the item's durability bar (red-hatched zone). You cannot heal or edit HP past that locked ceiling until you either click **Patch** (a **5-Minute Field Patch** that temporarily suppresses up to `5` Marks mid-dungeon, snapping back open on a Crit/Fumble) or run a **Full Workshop Repair** in town to permanently clear all Marks (`-> 0`).
 
 ### Vitals (Body Region) Keywords
 - **General HP**
@@ -231,3 +233,4 @@ Where to see your active modifiers on your sheet:
 | **Critical Aim (`-1x` on Called Shot Crit)** | Trade `-1x` Crit Mult on a confirmed Called Shot crit -> temporary **Critical Affliction** (`1d4` rds) + **+1 Critical Wound** (`+5%` dmg taken & `-10` Vitals saves on that region; `3` total = **Critical Shock**, `5` = **Critical Overload**) |
 | **Limb Trauma Save** | `DC 100 + |Negative Limb HP|` · Fail deals `1d20` limb damage · Healing auto-passes round |
 | **Monster Identify** | `DC = Rarity (50/100/150) + CR×10` · `+1` category pick per `50` over DC · Untrained cap `DC 100` |
+| **Combat Gear Wear (Opt.)** | Hit `> Hard` `+1M` · Crit `+2M` · Fumble `+2M` · `-3%` HP cap/Mark (`17M` = Broken) · 5-Min Patch suppresses `5M` |

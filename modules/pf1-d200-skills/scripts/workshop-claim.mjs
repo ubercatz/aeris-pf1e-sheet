@@ -575,7 +575,30 @@ export async function claimWorkshopProjectItem(app, idx) {
         ? "Masterwork (+20 check bonus, unlocks Masterwork crafting)"
         : "Standard (unlocks trade crafting)";
 
-    const createdTool = {
+    const isPatchKit = Boolean(bp.isFieldPatchKit);
+    const createdTool = isPatchKit ? {
+      name: "Field Patch Kit / Whetstone",
+      type: "loot",
+      img: bp.img || "icons/tools/smithing/stone-whetstone-grey.webp",
+      system: {
+        subType: "gear",
+        quantity: finalTier >= 3 ? 7 : 5,
+        price: { base: 1, unit: "gp" },
+        weight: { value: 0.2 },
+        identified: true,
+        description: {
+          value: `<p>${bp.toolDesc || "Compact dungeon maintenance supply for 5-Minute Field Patches (suppresses Combat Wear Marks temporarily)."}</p><p><em>${outcomeNote}</em></p>`
+        }
+      },
+      flags: {
+        [MODULE_ID]: {
+          isFieldPatchKit: true,
+          is10xScaled: true,
+          disable10xSheet: true,
+          disable10xCard: true
+        }
+      }
+    } : {
       name: finalToolName,
       type: "loot",
       img: bp.img || "icons/tools/smithing/hammer-sledge-steel-grey.webp",

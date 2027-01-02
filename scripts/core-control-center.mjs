@@ -9,6 +9,7 @@
  */
 
 import { SettingsHelpKit } from "./settings-help-kit.mjs";
+import { DEFAULT_GEAR_WEAR_CONFIG, getGearWearConfig } from "./gear-wear.mjs";
 
 const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2 } = foundry.applications.api;
@@ -167,7 +168,154 @@ export const CORE_SETTING_DOCS = {
     related: ["Enable D200 Combat Modifiers Engine"]
   },
 
-  // ── Tab 3: HUD Visibility ──
+  // ── Tab 3: Combat Gear Wear Marks & 5-Minute Field Patch ──
+  wearEnabled: {
+    label: "Enable Combat Gear Wear Marks",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "Off",
+    shortHint: "Adds structural Wear Marks to equipped Armor, Shields, and Weapons on qualifying untargeted hits, crits, and fumbles.",
+    description: "Master toggle for general (untargeted) combat gear degradation. Each unpatched Wear Mark lowers an item's effective Current HP cap (shown as a locked red-hatched zone on the durability bar) that cannot be healed past via Mending or sheet edits until suppressed with a 5-Minute Field Patch or permanently cleared via Workshop Repair.",
+    example: "At 3% per Mark, 17 Marks lock 51% of Max HP (putting the item at 49% -> Broken) while 34 Marks drop the cap to 0 HP.",
+    impact: "OFF by default so existing campaigns opt in cleanly.",
+    related: ["Cap Reduction Mode", "% Max HP Locked per Mark", "Require Hit to Exceed Hardness"]
+  },
+  wearReductionMode: {
+    label: "Wear Mark Cap Reduction Mode",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "% of Base Max HP",
+    shortHint: "Choose whether each Wear Mark locks a percentage of Base Max HP (default 3%) or a flat amount of HP.",
+    description: "Percentage mode keeps attrition uniform across light bows and heavy plate (e.g., 17 Marks = Broken at 3%/Mark). Flat mode rewards high-HP Masterpiece Durability crafted gear and heavily enchanted armor, since they survive more total Marks.",
+    example: "Percentage (3%) on a 200 HP plate locks 6 HP per Mark; Flat (5 HP) locks 5 HP per Mark regardless of base HP.",
+    impact: "Applies dynamically whenever Marks are calculated or displayed."
+  },
+  wearPctPerMark: {
+    label: "% of Base Max HP Locked per Mark",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "3%",
+    shortHint: "Percentage of the item's Base Max HP locked off the Current HP ceiling per unpatched Wear Mark.",
+    description: "Controls how quickly gear wears down in Percentage mode. At 3% per Mark, 17 unpatched Marks put an item at 49% HP (Broken) and 34 Marks ruin it at 0% HP—a comfortable 1 to 2 dungeon-day attrition arc.",
+    example: "Raise to 5% (10 Marks = Broken) for gritty survival; lower to 2% (25 Marks = Broken) for slow epic campaigns.",
+    impact: "Used when Cap Reduction Mode is set to Percentage."
+  },
+  wearFlatHpPerMark: {
+    label: "Flat HP Locked per Mark",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "5 HP",
+    shortHint: "Flat HP locked off the item's Current HP ceiling per unpatched Wear Mark in Flat mode.",
+    description: "Used when Cap Reduction Mode is set to Flat HP. Each unpatched Mark lowers the item's maximum restorable Current HP by this flat amount.",
+    example: "At 5 HP/Mark, a 100 HP sword hits 50 HP (Broken) at 10 Marks, while a 200 HP enchanted blade takes 20 Marks.",
+    impact: "Used only when Cap Reduction Mode is set to Flat HP."
+  },
+  wearRequireExceedHardness: {
+    label: "Require Untargeted Hit to Exceed Hardness",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "On",
+    shortHint: "Regular untargeted hits only add Armor/Shield Marks when incoming damage exceeds the item's Hardness.",
+    description: "Makes Hardness, Special Materials (Adamantine, Mithral), and Magic Enhancement (+20 Hardness per +1 in D200) shine: weak minion strikes bounce harmlessly off heavy steel with 0 Marks, while ogres and bosses dent it.",
+    example: "Steel Plate (Hardness 100 in D200) takes 0 Marks from a 60-damage goblin hit, and +1 Mark from a 140-damage ogre slam.",
+    impact: "Turn OFF if every untargeted hit should leave a Wear Mark regardless of Hardness."
+  },
+  wearHitMarks: {
+    label: "Marks Added on Qualifying Hit",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "1 Mark",
+    shortHint: "Number of Wear Marks applied to equipped Armor/Shield when a qualifying untargeted hit lands.",
+    description: "Sets how many Wear Marks a standard untargeted hit adds when it passes the Hardness check (or always if the Hardness gate is OFF).",
+    example: "Set to 0 if you only want Critical Hits and Natural Fumbles to degrade gear.",
+    impact: "Directly controls baseline armor attrition speed."
+  },
+  wearCritMarks: {
+    label: "Marks Added on Critical Hit Taken",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "2 Marks",
+    shortHint: "Number of Wear Marks applied to equipped Armor/Shield when suffering a Critical Hit.",
+    description: "Critical hits dent plates and crack shields harder than routine strikes. Also snaps any active 5-Minute Field Patch if Snap Patch on Crit is enabled.",
+    example: "Default 2 Marks (-6% cap at 3%/Mark) makes boss crits feel scary even if the tank survives the HP damage.",
+    impact: "Set to 0 to disable extra wear on critical hits."
+  },
+  wearCritIgnoresHardness: {
+    label: "Critical Hits Always Leave Marks (Ignore Hardness Gate)",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "On",
+    shortHint: "Critical Hits apply their Wear Marks even if the damage did not exceed the armor's Hardness.",
+    description: "Ensures a precision critical strike still finds a joint, buckle, or weak seam and leaves structural Wear Marks on even heavily enchanted or Adamantine armor.",
+    example: "Turn OFF if Adamantine plate should ignore Marks from low-damage crits too.",
+    impact: "Only relevant when Require Hit to Exceed Hardness is ON."
+  },
+  wearFumbleWeaponMarks: {
+    label: "Weapon Marks Added on Natural Fumble",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "2 Marks",
+    shortHint: "Number of Wear Marks applied to the attacking weapon when rolling a Natural Fumble (1-10 in D200 / 1 in 1x).",
+    description: "Represents striking stone, jamming a bowstring, or slamming an edge awkwardly on a Natural Fumble. Also snaps an active Field Patch on that weapon if Snap Patch on Crit/Fumble is ON.",
+    example: "At 2 Marks per Fumble (3%/Mark), a fighter's blade needs about 8-9 fumbles before hitting Broken without maintenance.",
+    impact: "Set to 0 to disable weapon fumble wear."
+  },
+  wearShieldPriority: {
+    label: "Shield vs. Armor Wear Routing",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "Armor First",
+    shortHint: "Chooses whether untargeted hit Marks land on equipped Armor, Shield first, randomly on either, or both.",
+    description: "Determines which defensive gear takes Marks when a character has both Armor and a Shield equipped. Shield First lets shield-bearers sacrifice cheap shields to protect prized plate armor.",
+    example: "Shield First routes hits to a Steel Heavy Shield until broken/unequipped; Both splits attrition across both pieces.",
+    impact: "Applies to all untargeted hits and crits."
+  },
+  wearBrokenThresholdPct: {
+    label: "Broken Condition Threshold (%)",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "50%",
+    shortHint: "Item automatically gains the PF1e Broken condition when its Current HP drops to or below this % of Base Max HP.",
+    description: "Standard Pathfinder 1e applies Broken at 50% HP (half AC, double ACP, -20 attack on weapons). Lower toward 25% if you want a wider warning buffer before penalties kick in.",
+    example: "At 50% with 3%/Mark, 17 Marks (49% Cap) triggers Broken; at 25%, it takes 25 Marks.",
+    impact: "Also governs when a 5-Minute Field Patch lifts the Broken condition."
+  },
+  wearPatchEnabled: {
+    label: "Enable 5-Minute Field Patch",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "On",
+    shortHint: "Adds a 1-click Patch button on worn items to temporarily suppress Wear Marks during a 5-minute dungeon breather.",
+    description: "Lets players hammer out a buckled strap or hone a chipped edge between fights without a forge. Temporarily suppresses Marks and lifts Current HP up to the patched cap, while underlying Marks remain until Full Workshop Repair.",
+    example: "Suppressing 5 of 17 Marks lifts a Broken breastplate from 49% back up to 64% HP for the boss fight!",
+    impact: "Turn OFF if only full Workshop Repairs should relieve Wear Marks."
+  },
+  wearPatchSuppressMarks: {
+    label: "Field Patch: Max Marks Suppressed",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "5 Marks",
+    shortHint: "Maximum number of Wear Marks a 5-Minute Field Patch can temporarily suppress at one time.",
+    description: "Sets how much temporary relief a quick dungeon patch provides. At 5 Marks (3%/Mark = +15% cap), players can hold off Broken status for another encounter or two, but heavily abused gear still needs town repairs.",
+    example: "On an item with 12 Marks, a 5-Mark Field Patch leaves 7 effective Marks active until full repair.",
+    impact: "Only active when 5-Minute Field Patch is enabled."
+  },
+  wearPatchSnapOnCrit: {
+    label: "Field Patch Snaps on Crit / Fumble",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "On",
+    shortHint: "Taking a Critical Hit (armor/shield) or rolling a Natural Fumble (weapon) snaps an active Field Patch immediately.",
+    description: "Makes temporary field patches feel genuinely improvised: patched straps and hastily honed edges hold under normal blows, but a crushing critical hit rips the patch right off and drops Current HP back to the real unpatched ceiling.",
+    example: "A fighter patches 5 Marks before the boss; the boss lands a Crit, snapping the patch and adding +2 new Marks.",
+    impact: "Turn OFF if Field Patches should hold steady until full repair."
+  },
+  wearPatchRequireKit: {
+    label: "Field Patch Requires Patch Kit / Whetstone",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "Off",
+    shortHint: "Consumes 1 use of a Field Patch Kit, Repair Kit, or Whetstone from inventory when performing a 5-Minute Field Patch.",
+    description: "Ties dungeon maintenance directly into D200 Skills crafting and Merchant Shops by requiring players to stock craftable Field Patch Kits or Whetstones in their packs.",
+    example: "Turn ON for survival crawls where supply management matters; leave OFF for free 5-minute dungeon upkeep.",
+    impact: "Looks for items named Field Patch Kit, Whetstone, or Repair Kit (or tagged isFieldPatchKit)."
+  },
+  wearPostChatNotice: {
+    label: "Post Compact Wear & Patch Chat Notices",
+    category: "Gear Wear & Field Patch",
+    defaultLabel: "On",
+    shortHint: "Posts a concise chat note whenever gear takes Wear Marks, gets Field Patched, snaps a patch, or becomes Broken.",
+    description: "Keeps players aware of accumulating wear and broken-threshold warnings right in the combat log without spamming unaffected hits.",
+    example: "Turn OFF if you prefer silent durability bar updates on character sheets only.",
+    impact: "Purely visual chat feedback."
+  },
+
+  // ── Tab 4: HUD Visibility ──
   hudVisibility: {
     label: "Floating HUD Button Visibility",
     category: "HUD & Interface",
@@ -225,6 +373,7 @@ export class D200CoreControlCenterApp extends ApplicationV2 {
       glancingBlowDamagePct: Number(getSettingSafe("glancingBlowDamagePct", 50)),
       autoApplyLeechOnDamage: Boolean(getSettingSafe("autoApplyLeechOnDamage", false)),
       damageConversionPostIncomingNotice: getSettingSafe("damageConversionPostIncomingNotice", true) !== false,
+      wear: getGearWearConfig(),
       hudSettings
     };
   }
@@ -250,6 +399,7 @@ export class D200CoreControlCenterApp extends ApplicationV2 {
         <div class="d200-settings-tabs" role="tablist">
           <button type="button" class="d200-settings-tab-btn active" data-pane="engine">10x Granularity Engine</button>
           <button type="button" class="d200-settings-tab-btn" data-pane="combat">Combat Modifiers &amp; % DR</button>
+          <button type="button" class="d200-settings-tab-btn" data-pane="wear">Gear Wear &amp; Patch</button>
           <button type="button" class="d200-settings-tab-btn" data-pane="hud">Floating HUD (${data.hudSettings.length})</button>
         </div>
 
@@ -324,7 +474,72 @@ export class D200CoreControlCenterApp extends ApplicationV2 {
             </div>
           </div>
 
-          <!-- TAB 3: FLOATING HUD VISIBILITY -->
+          <!-- TAB 3: COMBAT GEAR WEAR MARKS & 5-MINUTE FIELD PATCH -->
+          <div class="d200-settings-pane" data-pane="wear" style="display:none;">
+            <div class="aeris-card" style="margin-bottom:10px;">
+              <div class="aeris-section-title" style="margin-bottom:8px;">Combat Wear Marks &amp; Locked HP Ceiling</div>
+              <div style="margin-bottom:10px;">
+                ${toggle("core-wear-en", "wearEnabled", data.wear.enabled === true, true)}
+              </div>
+              <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-bottom:10px;">
+                ${sel("core-wear-mode", "wearReductionMode", data.wear.reductionMode || "pct", [
+                  { value: "pct", label: "% of Base Max HP per Mark (Default)" },
+                  { value: "flat", label: "Flat HP per Mark" }
+                ])}
+                ${sel("core-wear-shield", "wearShieldPriority", data.wear.shieldPriority || "armor_first", [
+                  { value: "armor_first", label: "Armor First (Fallback to Shield)" },
+                  { value: "shield_first", label: "Shield First (Protects Armor)" },
+                  { value: "random", label: "Random (Armor or Shield)" },
+                  { value: "both", label: "Both Equipped Armor & Shield" }
+                ])}
+              </div>
+              <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
+                ${slider("core-wear-pct", "wearPctPerMark", data.wear.pctPerMark ?? 3, {
+                  min: 1, max: 15, step: 1, unit: "%",
+                  subText: "Default 3%: 17 Marks = 49% Broken."
+                })}
+                ${slider("core-wear-flat", "wearFlatHpPerMark", data.wear.flatHpPerMark ?? 5, {
+                  min: 1, max: 50, step: 1, unit: " HP",
+                  subText: "Used when Reduction Mode is Flat HP."
+                })}
+                ${slider("core-wear-brk", "wearBrokenThresholdPct", data.wear.brokenThresholdPct ?? 50, {
+                  min: 25, max: 50, step: 5, unit: "%",
+                  subText: "PF1e Broken threshold (default 50%)."
+                })}
+              </div>
+            </div>
+
+            <div class="aeris-card" style="margin-bottom:10px;">
+              <div class="aeris-section-title" style="margin-bottom:8px;">Untargeted Combat Triggers</div>
+              <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+                ${toggle("core-wear-hard", "wearRequireExceedHardness", data.wear.requireExceedHardness !== false)}
+                ${toggle("core-wear-crit-hard", "wearCritIgnoresHardness", data.wear.critIgnoresHardness !== false)}
+              </div>
+              <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;">
+                ${slider("core-wear-hit-m", "wearHitMarks", data.wear.hitMarks ?? 1, { min: 0, max: 5, step: 1, unit: " M" })}
+                ${slider("core-wear-crit-m", "wearCritMarks", data.wear.critMarks ?? 2, { min: 0, max: 10, step: 1, unit: " M" })}
+                ${slider("core-wear-fum-m", "wearFumbleWeaponMarks", data.wear.fumbleWeaponMarks ?? 2, { min: 0, max: 10, step: 1, unit: " M" })}
+              </div>
+            </div>
+
+            <div class="aeris-card">
+              <div class="aeris-section-title" style="margin-bottom:8px;">5-Minute Field Patch &amp; Reporting</div>
+              <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+                ${toggle("core-wear-patch-en", "wearPatchEnabled", data.wear.patchEnabled !== false, true)}
+                ${toggle("core-wear-patch-snap", "wearPatchSnapOnCrit", data.wear.patchSnapOnCrit !== false)}
+                ${toggle("core-wear-patch-kit", "wearPatchRequireKit", data.wear.patchRequireKit === true)}
+                ${toggle("core-wear-chat", "wearPostChatNotice", data.wear.postWearChatNotice !== false)}
+              </div>
+              <div style="max-width:340px;">
+                ${slider("core-wear-patch-max", "wearPatchSuppressMarks", data.wear.patchSuppressMarks ?? 5, {
+                  min: 1, max: 15, step: 1, unit: " Marks",
+                  subText: "Temporary dungeon cap relief until Crit/Fumble or Workshop Repair."
+                })}
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 4: FLOATING HUD VISIBILITY -->
           <div class="d200-settings-pane" data-pane="hud" style="display:none;">
             <div class="aeris-card">
               <div class="d200-set-head" style="margin-bottom:8px;">
@@ -395,6 +610,26 @@ export class D200CoreControlCenterApp extends ApplicationV2 {
       await setSettingSafe("glancingBlowDamagePct", Math.max(10, Math.min(90, numInt("#core-glance-dmg", 50))));
       await setSettingSafe("autoApplyLeechOnDamage", checked("#core-auto-leech"));
       await setSettingSafe("damageConversionPostIncomingNotice", checked("#core-in-notice"));
+
+      await setSettingSafe("gearWearConfig", {
+        ...DEFAULT_GEAR_WEAR_CONFIG,
+        enabled: checked("#core-wear-en"),
+        reductionMode: el.querySelector("#core-wear-mode")?.value || "pct",
+        pctPerMark: Math.max(1, Math.min(15, numInt("#core-wear-pct", 3))),
+        flatHpPerMark: Math.max(1, Math.min(50, numInt("#core-wear-flat", 5))),
+        requireExceedHardness: checked("#core-wear-hard"),
+        hitMarks: Math.max(0, Math.min(5, numInt("#core-wear-hit-m", 1))),
+        critMarks: Math.max(0, Math.min(10, numInt("#core-wear-crit-m", 2))),
+        critIgnoresHardness: checked("#core-wear-crit-hard"),
+        fumbleWeaponMarks: Math.max(0, Math.min(10, numInt("#core-wear-fum-m", 2))),
+        shieldPriority: el.querySelector("#core-wear-shield")?.value || "armor_first",
+        brokenThresholdPct: Math.max(25, Math.min(50, numInt("#core-wear-brk", 50))),
+        patchEnabled: checked("#core-wear-patch-en"),
+        patchSuppressMarks: Math.max(1, Math.min(15, numInt("#core-wear-patch-max", 5))),
+        patchSnapOnCrit: checked("#core-wear-patch-snap"),
+        patchRequireKit: checked("#core-wear-patch-kit"),
+        postWearChatNotice: checked("#core-wear-chat")
+      });
 
       for (const selEl of el.querySelectorAll(".core-hud-vis-sel")) {
         const key = selEl.dataset.key;

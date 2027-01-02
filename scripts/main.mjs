@@ -12,6 +12,7 @@ import * as DataStorage from "./data-storage.mjs";
 import * as EnchantmentRegistry from "./enchantment-registry.mjs";
 import * as DamageConversion from "./damage-conversion.mjs";
 import * as WondrousVariance from "./wondrous-variance.mjs";
+import * as GearWear from "./gear-wear.mjs";
 import { SettingsHelpKit } from "./settings-help-kit.mjs";
 import { D200CoreControlCenterApp, openCoreControlCenter, CORE_SETTING_DOCS } from "./core-control-center.mjs";
 import {
@@ -55,6 +56,12 @@ export const D200Core = {
   collectActorDamageConversions: DamageConversion.collectActorDamageConversions,
   applyConvertedInstancesToActor: DamageConversion.applyConvertedInstancesToActor,
   WondrousVariance,
+  GearWear,
+  computeItemWearState: GearWear.computeItemWearState,
+  applyWearMarksToItem: GearWear.applyWearMarksToItem,
+  applyFieldPatchToItem: GearWear.applyFieldPatchToItem,
+  clearItemWearMarks: GearWear.clearItemWearMarks,
+  getGearWearConfig: GearWear.getGearWearConfig,
   parseVarianceValue: WondrousVariance.parseVarianceValue,
   scaleVarianceValue: WondrousVariance.scaleVarianceValue,
   scanWondrousDescriptionVariables: WondrousVariance.scanWondrousDescriptionVariables,
@@ -325,6 +332,8 @@ Hooks.once("init", () => {
   });
 
   DamageConversion.registerDamageConversionSettings();
+  GearWear.registerGearWearSettings();
+  GearWear.registerGearWearHooks();
 
   try {
     if (!game.settings.menus.has(`${MODULE_ID}.coreControlCenterMenu`)) {
@@ -477,6 +486,7 @@ function _injectItemSheet10xControls(app, html) {
 function _handleRenderItemSheet(app, html) {
   _injectItemSheet10xControls(app, html);
   injectItemSheetVariancePanel(app, html);
+  GearWear.injectItemSheetGearWearPanel(app, html);
   DamageConversion.injectItemSheetDamageConversionEditor(app, html);
 }
 

@@ -16,6 +16,8 @@
  * 10. High-Power / Eureka D200 Modifier generator shared with D200 Skills (Workshop) & D200 GM Tools (Gear Forge)
  */
 
+import { processIncomingUntargetedArmorWear, isGearWearEnabled } from "./gear-wear.mjs";
+
 export const MODULE_ID = "pf1-altsheet-reworked";
 
 export const PHYSICAL_TYPES = ["bludgeoning", "piercing", "slashing"];
@@ -1425,10 +1427,23 @@ export function registerDamageConversionWrappers() {
   if (!ActorCls?.prototype?.applyDamage) return;
 
   libWrapper.register(MODULE_ID, "CONFIG.Actor.documentClass.prototype.applyDamage", async function (wrapped, value, options = {}) {
-    if (!isDamageConversionEnabled()) return wrapped(value, options);
-
     const opts = options && typeof options === "object" ? { ...options } : {};
     const numVal = Number(value ?? 0);
+
+    // Optional Combat Gear Wear Marks for untargeted hits & crits (runs even if Damage Conversion is OFF!)
+    if (
+      numVal > 0
+      && !opts._d200IncomingConverted
+      && !opts._d200WearProcessed
+      && !opts._vaTargetedRegion
+      && isGearWearEnabled()
+    ) {
+      opts._d200WearProcessed = true;
+      const isCritWear = Boolean(opts._d200IsCrit || opts.isCritical);
+      processIncomingUntargetedArmorWear(this, numVal, { isCrit: isCritWear }).catch(() => {});
+    }
+
+    if (!isDamageConversionEnabled()) return wrapped(value, opts);
 
     if (opts._d200IncomingConverted || numVal < 0) {
       return wrapped(value, opts);

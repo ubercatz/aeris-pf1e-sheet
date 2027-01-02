@@ -1794,7 +1794,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
       const isBroken = i.system?.broken === true;
       const curHp = i.system?.hp?.value ?? i.system?.hp?.max ?? 10;
       const maxHp = i.system?.hp?.max ?? curHp;
-      return isBroken || curHp < maxHp;
+      const wearMarks = Number(i.flags?.[MODULE_ID]?.gearWear?.marks || 0);
+      return isBroken || curHp < maxHp || wearMarks > 0;
     });
 
     const repairRequirements = this.selectedRepairItem ? this._getRepairRequirements(this.selectedRepairItem) : null;
@@ -2456,6 +2457,8 @@ export class PlayerWorkshopApp extends ApplicationV2 {
     const repairRows = data.repairableInventoryItems.map(i => {
       const curHp = i.system?.hp?.value ?? i.system?.hp?.max ?? 10;
       const maxHp = i.system?.hp?.max ?? curHp;
+      const wearMarks = Number(i.flags?.[MODULE_ID]?.gearWear?.marks || 0);
+      const patchedMarks = Number(i.flags?.[MODULE_ID]?.gearWear?.patchedMarks || 0);
       return `
         <div class="aeris-list-row repair-select-row ${data.selectedRepairItem?.id === i.id ? "selected" : ""}" data-id="${i.id}">
           <img src="${i.img}" width="28" height="28" loading="lazy" decoding="async" />
@@ -2463,7 +2466,7 @@ export class PlayerWorkshopApp extends ApplicationV2 {
             <span class="aeris-row-title">
               ${i.name} ${i.system?.broken ? '<span style="color:var(--aeris-danger); font-size:0.85em;">(Broken)</span>' : ""}
             </span>
-            <span class="aeris-row-sub" style="color:${curHp <= 0 ? "var(--aeris-danger)" : "var(--aeris-warn)"};">Integrity: ${curHp} / ${maxHp} HP</span>
+            <span class="aeris-row-sub" style="color:${curHp <= 0 ? "var(--aeris-danger)" : "var(--aeris-warn)"};">Integrity: ${curHp} / ${maxHp} HP${wearMarks > 0 ? ` · ${wearMarks} Wear Mark${wearMarks === 1 ? "" : "s"}${patchedMarks > 0 ? ` (${patchedMarks} Patched)` : ""}` : ""}</span>
           </div>
         </div>
       `;
@@ -5161,20 +5164,30 @@ export class PlayerWorkshopApp extends ApplicationV2 {
         const hpRestored = Math.max(1, Math.floor(totalRoll / 10));
         const curHp = this.selectedRepairItem.system?.hp?.value ?? 0;
         const maxHp = this.selectedRepairItem.system?.hp?.max ?? (curHp + 10);
+        const priorMarks = Number(this.selectedRepairItem.flags?.[MODULE_ID]?.gearWear?.marks || 0);
         const newHp = Math.min(maxHp, curHp + hpRestored);
 
         const wasBroken = this.selectedRepairItem.system?.broken === true;
         const isStillBroken = newHp < Math.ceil(maxHp * 0.25);
 
-        await this.selectedRepairItem.update({
+        const repUpdate = {
           "system.hp.value": newHp,
           "system.broken": isStillBroken
-        });
+        };
+        if (this.selectedRepairItem.system?.hp && "offset" in this.selectedRepairItem.system.hp) {
+          repUpdate["system.hp.offset"] = Math.min(0, newHp - maxHp);
+        }
+        if (priorMarks > 0) {
+          repUpdate[`flags.${MODULE_ID}.gearWear`] = { marks: 0, patchedMarks: 0, lastPatchedAt: 0 };
+        }
 
+        await this.selectedRepairItem.update(repUpdate, { _d200ClearWearMarks: true, _d200GearWearInternal: true });
+
+        const markNote = priorMarks > 0 ? ` Permanently cleared ${priorMarks} Wear Mark${priorMarks === 1 ? "" : "s"}!` : "";
         if (wasBroken && !isStillBroken) {
-          ui.notifications.info(`Integrity restored past 25% (${newHp}/${maxHp} HP)! The Broken condition has been removed.`);
+          ui.notifications.info(`Integrity restored (${newHp}/${maxHp} HP)! The Broken condition has been removed.${markNote}`);
         } else {
-          ui.notifications.info(`Repair Successful! Restored +${hpRestored} HP (${newHp}/${maxHp} HP).`);
+          ui.notifications.info(`Repair Successful! Restored +${hpRestored} HP (${newHp}/${maxHp} HP).${markNote}`);
         }
       } else {
         ui.notifications.warn(`Repair Shift Failed (Roll ${totalRoll} vs DC ${rep.dc}). Time expended with no structural restoration.`);
