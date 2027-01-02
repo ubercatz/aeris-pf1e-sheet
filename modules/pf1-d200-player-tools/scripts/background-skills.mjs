@@ -56,15 +56,24 @@ export function getSubskillMeta(rawGroup) {
 }
 
 /**
- * Checks whether PF1e's native "Allow Background Skills" system setting is enabled.
+ * Checks whether PF1e's native Background Skills rule is enabled.
+ * - PF1e v12+: stored on `game.settings.get("pf1", "skills")?.background` (SkillPresetConfigModel)
+ * - Legacy PF1e (v11 and earlier): stored on `game.settings.get("pf1", "allowBackgroundSkills")`
  */
 export function isPf1BackgroundSkillsEnabled() {
   try {
-    if (globalThis.game?.settings?.settings?.has?.("pf1.allowBackgroundSkills")) {
-      return Boolean(globalThis.game.settings.get("pf1", "allowBackgroundSkills"));
-    }
+    const reg = globalThis.game?.settings?.settings;
     if (typeof globalThis.game?.settings?.get === "function") {
-      return Boolean(globalThis.game.settings.get("pf1", "allowBackgroundSkills"));
+      if (!reg || reg.has?.("pf1.skills")) {
+        const skillsCfg = globalThis.game.settings.get("pf1", "skills");
+        if (skillsCfg && typeof skillsCfg === "object" && "background" in skillsCfg) {
+          return Boolean(skillsCfg.background);
+        }
+      }
+      if (!reg || reg.has?.("pf1.allowBackgroundSkills")) {
+        const legacy = globalThis.game.settings.get("pf1", "allowBackgroundSkills");
+        if (legacy !== undefined) return Boolean(legacy);
+      }
     }
   } catch (_e) {}
   return false;

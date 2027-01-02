@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.2.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.10.0`
+**Suite Versions:** `D200 Core 4.6.1` · `D200 Player Tools 1.2.1` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.10.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 

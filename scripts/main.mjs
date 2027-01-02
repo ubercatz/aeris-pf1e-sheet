@@ -128,6 +128,7 @@ function apply10xConfig({ resetActors = false } = {}) {
   if (!_vanillaPf1Config) {
     _vanillaPf1Config = {
       classSkillBonus: pf1.config.classSkillBonus,
+      backgroundSkillsPerLevel: pf1.config.backgroundSkillsPerLevel ?? 2,
       nonProficiencyPenalty: pf1.config.nonProficiencyPenalty,
       iterativeExtraAttacks: pf1.config.iterativeExtraAttacks,
       iterativeAttackModifier: pf1.config.iterativeAttackModifier,
@@ -156,6 +157,9 @@ function apply10xConfig({ resetActors = false } = {}) {
 
   if (is10x) {
     pf1.config.classSkillBonus = 30;
+    if (pf1.config.backgroundSkillsPerLevel !== undefined) {
+      pf1.config.backgroundSkillsPerLevel = (_vanillaPf1Config.backgroundSkillsPerLevel ?? 2) * 10;
+    }
     pf1.config.nonProficiencyPenalty = -40;
     pf1.config.iterativeExtraAttacks = "min(3, ceil(@bab / 50) - 1)";
     pf1.config.iterativeAttackModifier = "@attackCount * -50";
@@ -218,6 +222,9 @@ function apply10xConfig({ resetActors = false } = {}) {
     }
   } else {
     pf1.config.classSkillBonus = _vanillaPf1Config.classSkillBonus;
+    if (pf1.config.backgroundSkillsPerLevel !== undefined) {
+      pf1.config.backgroundSkillsPerLevel = _vanillaPf1Config.backgroundSkillsPerLevel ?? 2;
+    }
     pf1.config.nonProficiencyPenalty = _vanillaPf1Config.nonProficiencyPenalty;
     pf1.config.iterativeExtraAttacks = _vanillaPf1Config.iterativeExtraAttacks;
     pf1.config.iterativeAttackModifier = _vanillaPf1Config.iterativeAttackModifier;
