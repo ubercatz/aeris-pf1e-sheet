@@ -212,6 +212,7 @@ Where to see your active modifiers on your sheet:
   - **Targeted Limb Healing** (click Heal on a region) mends that limb first, and any extra spills into **General HP**.
   - **Fast Healing, Regeneration, and Rest** heal General HP *and* steadily mend every damaged limb at the same rate (capped at each limb's Current Max HP).
 - **Direct HP Edits:** Click any region's current HP number (or General HP) on your Vitals panel to adjust it directly without posting a chat card.
+- **Optional Sectional Armor (Style B — Dented Helm Split):** If your GM enables Style B Sectional Armor, each body region tracks its own armor section HP. By default, targeted hits split **`50%` directly to your limb** and **`50%` into your armor section** — with your armor's **Hardness** (`100%` by default) reducing the armor's share before durability is lost. If a section breaks (`0 HP`), leftover damage spills onto the limb and that region loses the armor's AC until repaired. *(Your GM can tune the Limb %, Armor %, and Hardness % sliders independently.)*
 
 ---
 

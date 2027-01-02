@@ -692,7 +692,9 @@ export const DEFAULT_ANATOMY_GM_CONFIG = {
   itemDamageOnlyBelowHalf: false,      // Only roll item damage if struck region is <= 50% HP or crit
   itemDamageRequireFeat: false,        // Optional gate: only trigger when attacker/defender has a feat enabling it
   armorDamageMode: "off",              // "off" | "sectional_hp" (Style B) | "hardness_dr" (Style C)
-  armorSectionAbsorbPct: 100,          // Style B: % of post-hardness hit absorbed by that region's armor section HP before bleed-through
+  armorSectionLimbDmgPct: 50,          // Style B (Dented Helm split): % of hit passing directly to the limb/body while armor section is intact
+  armorSectionArmorDmgPct: 50,         // Style B (Dented Helm split): % of hit directed into that region's armor section (before hardness)
+  armorSectionHardnessPct: 100,        // Style B: % of armor Hardness reducing the armor section's share of damage (100% = full hardness, 0% = RAW Dented Helm ignore hardness)
   armorHardnessLimbDrPct: 100,         // Style C: % of equipped armor's hardness reducing incoming limb trauma (armor HP ignored unless sundered)
   armorHardnessReducesGeneralHp: false,// Style C: whether that hardness DR also reduces General HP (false = limb protection only)
   armorModeRequireFeat: false,         // Optional gate: require a feat/ability (or vitalAnatomyArmorHardnessPct change) to activate armor style

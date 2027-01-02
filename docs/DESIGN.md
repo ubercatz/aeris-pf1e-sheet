@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.9.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.10.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -93,7 +93,7 @@ To avoid rule ambiguity at the table (following Pathfinder 1e & Path of Exile 2 
 | **Critical Shock / Critical Overload** | Body-wide cumulative thresholds on **Total Critical Wounds** across all regions (GM toggleable): default **`3+` wounds -> Critical Shock** (*Fatigued* + `-10` D200 to all Vitals saves); **`5+` wounds -> Critical Overload** (*Exhausted* + `-20` D200 to all Vitals saves). |
 | **Overflow Healing** | Targeted limb healing restores the limb up to its **Current Max HP**; any leftover healing spills directly into General HP (never stored above Current Max). |
 | **Passive Recovery** | Fast Healing, Regeneration, and Rest apply their normal amount to General HP **and** to every damaged Vital Region (capped at each region's Current Max HP), preventing total-HP inflation. |
-| **Equipment Trauma Styles** | Optional GM modes: **Style A** (chance-based collateral damage to worn slotted items), **Style B** (Sectional Armor HP pools per region + sectional AC loss when broken), **Style C** (Armor Hardness applied as Limb DR without damaging armor unless sundered). |
+| **Equipment Trauma Styles** | Optional GM modes: **Style A** (chance-based collateral damage to worn slotted items), **Style B** (Sectional Armor HP pools per region using a Dented Helm–style split — default `50%` Limb / `50%` Armor with `100%` Hardness applied to the armor's share, tunable via independent sliders — plus sectional AC loss when broken), **Style C** (Armor Hardness applied as Limb DR without damaging armor unless sundered). |
 
 ---
 
@@ -262,7 +262,7 @@ Every skill-governed subsystem in `D200 Skills` reads from a unified `{ keys, ke
 - **Trauma Saves:** Triggered below `0 HP`. `DC = Base 10 (100 D200) + |Negative Limb HP|`. Roll uses CON + death-save bonuses + `vitalAnatomyTraumaSave` + any active Critical Wound save penalties. Fail deals `1d20` (D200) / `1d2` (1x) limb damage toward Negative Floor (`-100%` of Base Max HP). Healing or stabilization auto-passes for the round.
 - **Equipment Trauma (All Optional, OFF by Default):**
   - **Style A:** Chance-based (`25%`) collateral damage (`50%` of hit before hardness) to worn slotted items in that region (optionally gated to `<= 50%` region HP or attacker feat).
-  - **Style B:** Sectional Armor HP pools per region + hardness absorption; broken armor sections lose their AC contribution for that region until repaired.
+  - **Style B (Dented Helm Sectional Armor Split):** Splits equipped armor into per-region HP pools with three independent GM sliders: **Damage to Limb (%)** (`50%` default), **Damage to Armor (%)** (`50%` default), and **Armor Hardness Applied (%)** (`100%` default — unlike RAW Dented Helm, steel/adamantine Hardness still reduces the armor's share before durability drops; slide to `0%` for RAW ignored hardness or `0%` Limb / `100%` Armor for full ablative plate). If an armor section breaks (`0 HP`), unabsorbed overflow spills into the limb (capped at `100%` of the hit) and that region loses the armor's AC until repaired.
   - **Style C:** Armor Hardness (`100%` default) reduces targeted limb damage without harming armor HP unless sundered.
 - **13 Native PF1e `buffTargets`:** Items, Feats, and Buffs natively target `vitalAnatomyNegFloor*`, `vitalAnatomyMaxPct`, `vitalAnatomyMaxFlat`, `vitalAnatomyTraumaSave`, `vitalAnatomyCalledShot`, `vitalAnatomyExtraCalls`, `vitalAnatomyArmorHardnessPct`, and `vitalAnatomyItemWardPct`.
 - **4 Full-Sheet Visual Themes (Each with Light & Dark Mode):** `Basic` (native PF1e dark oak & bronze mannequin), `Anatomical` (clinical medical plate), `Cyberpunk` (holo-biometric telemetry), and `Gothic` (old stone chapel & wrought-iron borders), plus a downloadable `600x900` PNG/SVG overlay alignment template and custom color/lighting controls.

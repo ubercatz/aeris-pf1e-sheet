@@ -613,6 +613,10 @@ export function computeActorAnatomyState(actor, gmCfg = null) {
       maxHp: armorMaxHpRaw,
       acBonus: armorAcBonus,
       brokenCount: brokenArmorSectionCount,
+      sectionLimbDmgPct: Math.max(0, Math.min(100, Number(cfg.armorSectionLimbDmgPct ?? 50))),
+      sectionArmorDmgPct: Math.max(0, Math.min(100, Number(cfg.armorSectionArmorDmgPct ?? 50))),
+      sectionHardnessPct: Math.max(0, Math.min(100, Number(cfg.armorSectionHardnessPct ?? 100))),
+      effectiveSectionHardness: Math.round(armorHardnessRaw * Math.max(0, Math.min(100, Number(cfg.armorSectionHardnessPct ?? 100))) / 100),
       hardnessDrPct: effectiveHardnessDrPct,
       hardnessDrFlat: effectiveArmorMode === "hardness_dr" && equippedArmor ? Math.round(armorHardnessRaw * effectiveHardnessDrPct / 100) : 0
     },
@@ -893,7 +897,7 @@ export async function setLimbHpDirect(actor, regionId, exactHp) {
 
 /**
  * Applies a Targeted Strike (Called Shot) to `regionId`:
- * - Optional Style B (`sectional_hp`): armor hardness applies first, armor section HP absorbs damage, 0 HP breaks that armor section!
+ * - Optional Style B (`sectional_hp`): Dented Helm–style split (default 50% Limb / 50% Armor, tunable sliders) with tunable Armor Hardness % applied to the armor's share; 0 HP breaks that armor section and overflows excess damage to the limb!
  * - Optional Style C (`hardness_dr` or feat unlock): ignores armor HP (unless sundered) and reduces limb trauma by % of armor hardness!
  * - Optional Style A (`itemDamageEnabled`): chance-based collateral damage to worn magic/slotted items in that struck region!
  * - Subtracts resulting damage from BOTH General HP & targeted region HP (without double-dipping!).
@@ -919,52 +923,53 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
   let itemResult = null;
   let criticalAimResult = null;
 
-  // ── Existing Critical Wound Vulnerability (+X% damage taken on wounded region) ──
-  if (targetRegion.critWounds > 0 && targetRegion.critWoundDmgBonusPct > 0) {
-    const extraLimbDmg = Math.max(1, Math.round(limbDmg * (targetRegion.critWoundDmgBonusPct / 100)));
-    limbDmg += extraLimbDmg;
-    let genAdded = 0;
-    if (gmCfg.critWoundDmgScope === "all") {
-      genAdded = Math.max(1, Math.round(generalDmg * (targetRegion.critWoundDmgBonusPct / 100)));
-      generalDmg += genAdded;
-    }
-    extraChatNotes.push(
-      `<div style="font-size:0.82em; margin-top:3px; color:#ff9e80;"><strong>Critical Wounds (${targetRegion.critWounds}):</strong> +${targetRegion.critWoundDmgBonusPct}% damage taken on ${targetRegion.label} (+${extraLimbDmg} limb dmg${genAdded ? `, +${genAdded} general dmg` : ""}).</div>`
-    );
-  }
-
-  // ── Optional Style B: Localized Sectional Armor HP & Hardness ──
+  // ── Optional Style B: Localized Sectional Armor HP & Hardness (Dented Helm Split) ──
   const armorMode = beforeState.armorSummary?.mode || "off";
   const equippedArmor = getEquippedArmorItem(actor);
   if (armorMode === "sectional_hp" && equippedArmor && targetRegion.armorSection) {
     const sec = targetRegion.armorSection;
     if (!sec.broken) {
-      const hardness = Math.max(0, sec.hardness);
-      const afterHard = Math.max(0, rawDmg - hardness);
-      const absorbPct = Math.max(0, Math.min(100, Number(gmCfg.armorSectionAbsorbPct ?? 100))) / 100;
-      const desiredArmorDmg = Math.round(afterHard * absorbPct);
-      const armorDmgTaken = Math.min(sec.hp, desiredArmorDmg);
+      const limbPctRaw = Math.max(0, Math.min(100, Number(gmCfg.armorSectionLimbDmgPct ?? 50)));
+      const armorPctRaw = Math.max(0, Math.min(100, Number(gmCfg.armorSectionArmorDmgPct ?? 50)));
+      const hardnessPctRaw = Math.max(0, Math.min(100, Number(gmCfg.armorSectionHardnessPct ?? 100)));
+
+      const directLimbShare = Math.round(rawDmg * (limbPctRaw / 100));
+      const armorIncoming = Math.round(rawDmg * (armorPctRaw / 100));
+      const effectiveHardness = Math.round(Math.max(0, sec.hardness) * (hardnessPctRaw / 100));
+      const hardnessAbsorbed = Math.min(armorIncoming, effectiveHardness);
+      const armorPostHardness = Math.max(0, armorIncoming - effectiveHardness);
+
+      const armorDmgTaken = Math.min(sec.hp, armorPostHardness);
       const nextSecHp = Math.max(0, sec.hp - armorDmgTaken);
-      const bleedThrough = Math.max(0, afterHard - armorDmgTaken);
+      const armorOverflow = Math.max(0, armorPostHardness - armorDmgTaken);
 
       const nextSections = foundry.utils.deepClone(actor.flags?.[MODULE_ID]?.armorSections || {});
       nextSections[regionId] = { armorId: equippedArmor.id, hp: nextSecHp };
       await actor.setFlag(MODULE_ID, "armorSections", nextSections);
 
-      generalDmg = bleedThrough;
-      limbDmg = bleedThrough;
+      // Final damage reaching limb/body = direct limb split + unabsorbed overflow if armor section broke (capped at rawDmg)
+      const finalDmg = Math.min(rawDmg, directLimbShare + armorOverflow);
+      generalDmg = finalDmg;
+      limbDmg = finalDmg;
       armorResult = {
         mode: "sectional_hp",
         armorName: sec.armorName,
-        hardnessAbsorbed: Math.min(rawDmg, hardness),
+        limbDmgPct: limbPctRaw,
+        armorDmgPct: armorPctRaw,
+        hardnessPct: hardnessPctRaw,
+        directLimbShare,
+        armorIncoming,
+        effectiveHardness,
+        hardnessAbsorbed,
         armorDmgTaken,
+        armorOverflow,
         nextSecHp,
         secMax: sec.max,
         brokenNow: nextSecHp <= 0,
         acBonusLost: nextSecHp <= 0 ? sec.acBonus : 0
       };
       extraChatNotes.push(
-        `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;"><strong>${sec.armorName} (${targetRegion.shortLabel}):</strong> Hardness blocked ${armorResult.hardnessAbsorbed}, armor section absorbed ${armorDmgTaken} (${nextSecHp}/${sec.max} HP)${armorResult.brokenNow ? ` — <strong style="color:#ff6b6b;">SECTION BROKEN (-${sec.acBonus} AC to ${targetRegion.label})</strong>` : ""}.</div>`
+        `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;"><strong>${sec.armorName} (${targetRegion.shortLabel}):</strong> Split ${limbPctRaw}% Limb (${directLimbShare}) / ${armorPctRaw}% Armor (${armorIncoming}) · Hardness (${hardnessPctRaw}%) blocked ${hardnessAbsorbed}, armor took <strong>${armorDmgTaken}</strong> (${nextSecHp}/${sec.max} HP)${armorOverflow > 0 ? `, +${armorOverflow} overflow` : ""}${armorResult.brokenNow ? ` — <strong style="color:#ff6b6b;">SECTION BROKEN (-${sec.acBonus} AC to ${targetRegion.label})</strong>` : ""}.</div>`
       );
     } else {
       extraChatNotes.push(
@@ -987,6 +992,20 @@ export async function applyTargetedLimbDamage(actor, regionId, damageAmount, { s
     };
     extraChatNotes.push(
       `<div style="font-size:0.82em; margin-top:3px; color:#8ecae6;"><strong>${equippedArmor.name} Hardness DR (${armorResult.hardnessDrPct}%):</strong> Reduced ${targetRegion.label} trauma by <strong>${blocked}</strong> (Armor HP intact).</div>`
+    );
+  }
+
+  // ── Existing Critical Wound Vulnerability (+X% damage taken on wounded region that gets through armor) ──
+  if (limbDmg > 0 && targetRegion.critWounds > 0 && targetRegion.critWoundDmgBonusPct > 0) {
+    const extraLimbDmg = Math.max(1, Math.round(limbDmg * (targetRegion.critWoundDmgBonusPct / 100)));
+    limbDmg += extraLimbDmg;
+    let genAdded = 0;
+    if (gmCfg.critWoundDmgScope === "all" && generalDmg > 0) {
+      genAdded = Math.max(1, Math.round(generalDmg * (targetRegion.critWoundDmgBonusPct / 100)));
+      generalDmg += genAdded;
+    }
+    extraChatNotes.push(
+      `<div style="font-size:0.82em; margin-top:3px; color:#ff9e80;"><strong>Critical Wounds (${targetRegion.critWounds}):</strong> +${targetRegion.critWoundDmgBonusPct}% damage taken on ${targetRegion.label} (+${extraLimbDmg} limb dmg${genAdded ? `, +${genAdded} general dmg` : ""}).</div>`
     );
   }
 

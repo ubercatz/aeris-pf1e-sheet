@@ -30,7 +30,7 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-vit
   - Fast healing, regeneration, and rest apply their normal amount to general HP and to each damaged limb (capped at each limb's current max HP).
 - **Optional Equipment Trauma (GM Toggleable):**
   - Magic item slot damage chance on limb hits.
-  - Sectioned armor HP + hardness per region (broken armor sections stop granting AC to that region until repaired).
+  - Sectioned armor HP + hardness per region using a **Dented Helm–style split** (default `50%` damage to limb / `50%` damage to armor, still applying `100%` of armor Hardness to the armor's share — all three independently tunable with GM sliders; broken armor sections lose their AC to that region until repaired and spill overflow damage onto the limb).
   - Hardness-only limb damage reduction.
 
 ## Operation

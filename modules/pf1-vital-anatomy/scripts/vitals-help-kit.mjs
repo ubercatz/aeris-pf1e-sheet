@@ -523,20 +523,38 @@ export const VITALS_SETTING_DOCS = {
   // Tab 3: Armor & Item Trauma
   armorDamageMode: {
     label: "Active Armor Trauma Mode",
-    shortHint: "Optional system for localized armor HP sections (Style B) or armor hardness reducing limb trauma (Style C).",
-    description: "OFF uses standard PF1e AC only. Style B splits equipped armor into localized durability pools per body region (absorbing hits after hardness until that section breaks and loses its AC for that limb). Style C leaves armor HP untouched unless sundered, applying armor hardness as DR against targeted limb trauma.",
-    example: "Style B creates gritty 'shattered pauldrons' moments; Style C makes heavy plate noticeably better at protecting limbs from breaks.",
+    shortHint: "Optional system for localized armor HP sections with Dented Helm damage splitting (Style B) or armor hardness reducing limb trauma (Style C).",
+    description: "OFF uses standard PF1e AC only. Style B splits equipped armor into localized durability pools per body region using a Dented Helm-style split (default 50% damage to the limb and 50% to the armor section, still applying armor Hardness to the armor's share until that section breaks and loses its AC for that limb). Style C leaves armor HP untouched unless sundered, applying armor hardness as DR against targeted limb trauma.",
+    example: "Style B creates gritty 'dented plate & battered limb' attrition; Style C makes heavy plate noticeably better at protecting limbs from breaks.",
     impact: "OFF by default; opt in per campaign or gate behind feats below.",
     defaultLabel: "OFF",
     category: "Armor & Items"
   },
-  armorSectionAbsorbPct: {
-    label: "Style B: Armor Section Absorption (%)",
-    shortHint: "Percentage of post-hardness targeted damage absorbed by that region's armor section before spilling into the limb.",
-    description: "In Style B (Localized Armor HP Pools), determines how much of a targeted strike's damage goes into breaking the armor section first before reaching the character's flesh.",
-    example: "At 100%, the armor section absorbs all post-hardness damage until broken; at 50%, damage splits evenly between armor and limb.",
+  armorSectionLimbDmgPct: {
+    label: "Style B: Damage to Limb (%)",
+    shortHint: "Percentage of a targeted hit that passes directly through to the limb (and General HP) while that region's armor section is intact.",
+    description: "Controls the Dented Helm-style limb damage share in Style B. At the default 50%, half the blow bruises the limb and General HP right away while the armor absorbs the other half. Set to 0% for full ablative shield-plate (0 flesh damage until the armor section breaks), or raise toward 100% if armor takes wear without softening the blow.",
+    example: "At 50% Limb / 50% Armor, a 120-damage hit deals 60 straight to the limb while 60 strikes the armor section.",
+    impact: "Only active when Armor Trauma Mode is set to Style B and that region's armor section is intact. Any overflow from a breaking armor section still spills into the limb (capped at 100% of the original hit).",
+    defaultLabel: "50%",
+    category: "Armor & Items"
+  },
+  armorSectionArmorDmgPct: {
+    label: "Style B: Damage to Armor Section (%)",
+    shortHint: "Percentage of a targeted hit directed into that region's armor section durability pool (before applying armor Hardness).",
+    description: "Controls how much of each targeted strike impacts the armor section's HP pool in Style B. Works independently of the Limb Damage % slider so you can run a classic 50/50 Dented Helm split, 0/100 full ablative armor, or custom asymmetric wear ratios.",
+    example: "At 50%, a 200-damage hit sends 100 pre-hardness damage into that region's armor section.",
+    impact: "Only active when Armor Trauma Mode is set to Style B. Armor Hardness (scaled by the Hardness slider) subtracts from this share before section HP drops.",
+    defaultLabel: "50%",
+    category: "Armor & Items"
+  },
+  armorSectionHardnessPct: {
+    label: "Style B: Armor Hardness Applied (%)",
+    shortHint: "Percentage of the equipped armor's Hardness subtracted from the armor section's damage share before sectional HP is lost.",
+    description: "Unlike strict RAW PF1e Dented Helm (which ignores armor hardness), Vitals defaults to 100% so steel, mithral, and adamantine armor still shrug off light blows with their full Hardness before taking durability damage. Slide down to 50% for faster armor attrition, or down to 0% to ignore hardness completely like RAW Dented Helm.",
+    example: "At 100% on Steel Plate (Hardness 100 in D200), a 120-damage hit sends 60 to the limb and 60 to the plate -> Hardness 100 blocks all 60 armor damage. A 300-damage hit sends 150 to the plate -> Hardness blocks 100, dealing 50 durability damage.",
     impact: "Only active when Armor Trauma Mode is set to Style B.",
-    defaultLabel: "100%",
+    defaultLabel: "100% (Full Hardness)",
     category: "Armor & Items"
   },
   armorHardnessLimbDrPct: {

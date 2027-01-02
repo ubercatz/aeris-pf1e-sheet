@@ -599,7 +599,7 @@ function buildExpandedSummaryHtml(actor, state, equipData, { activeTheme, colorM
               ${heroPlateHtml}
               ${state.armorSummary?.mode !== "off" && state.armorSummary?.itemName ? `
                 <div style="width:100%; display:flex; justify-content:space-between; align-items:center; gap:4px; padding:4px 7px; border-radius:5px; background:${tv.cardBgAlt}; border:1px solid ${tv.border}; font-size:0.74em;">
-                  <span><strong>${escHtml(state.armorSummary.itemName)}</strong> ${state.armorSummary.mode === "hardness_dr" ? `(Limb DR -${state.armorSummary.hardnessDrFlat})` : `(Hard ${state.armorSummary.hardness})`}</span>
+                  <span><strong>${escHtml(state.armorSummary.itemName)}</strong> ${state.armorSummary.mode === "hardness_dr" ? `(Limb DR -${state.armorSummary.hardnessDrFlat})` : `(Split ${state.armorSummary.sectionLimbDmgPct}/${state.armorSummary.sectionArmorDmgPct} · Hard ${state.armorSummary.effectiveSectionHardness})`}</span>
                   ${canEdit && state.armorSummary.mode === "sectional_hp" ? `<button type="button" class="va-exp-repair-armor-btn" style="padding:1px 6px; border-radius:4px; background:${tv.cardBg}; border:1px solid ${tv.borderStrong}; color:${tv.text}; cursor:pointer; font-size:0.9em; font-weight:700;">Repair</button>` : ""}
                 </div>
               ` : ""}

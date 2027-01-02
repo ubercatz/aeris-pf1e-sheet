@@ -383,17 +383,24 @@ export class VitalAnatomyGmControlApp extends ApplicationV2 {
           <div style="font-size:0.86em;">
             ${sel("armorDamageMode", cfg.armorDamageMode || "off", [
               { value: "off", label: "OFF (Default — Normal AC only; feats using vitalAnatomyArmorHardnessPct still work)" },
-              { value: "sectional_hp", label: "Style B — Localized Armor HP Pools & Sectional AC Loss" },
+              { value: "sectional_hp", label: "Style B — Localized Armor HP Pools (Dented Helm Split & Sectional AC Loss)" },
               { value: "hardness_dr", label: "Style C — Armor Hardness Limb DR (Armor HP ignored unless sundered)" }
             ])}
           </div>
-          <div style="display:grid; grid-template-columns: repeat(2, 1fr); gap:10px; margin-top:8px; font-size:0.86em;">
-            ${sld("armorSectionAbsorbPct", cfg.armorSectionAbsorbPct ?? 100, { min: 10, max: 100, step: 5, unit: "%" })}
-            ${sld("armorHardnessLimbDrPct", cfg.armorHardnessLimbDrPct ?? 100, { min: 0, max: 200, step: 10, unit: "%" })}
+          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-top:10px; font-size:0.86em;">
+            ${sld("armorSectionLimbDmgPct", cfg.armorSectionLimbDmgPct ?? 50, { min: 0, max: 100, step: 5, unit: "%" })}
+            ${sld("armorSectionArmorDmgPct", cfg.armorSectionArmorDmgPct ?? 50, { min: 0, max: 100, step: 5, unit: "%" })}
+            ${sld("armorSectionHardnessPct", cfg.armorSectionHardnessPct ?? 100, {
+              min: 0, max: 100, step: 5,
+              formatDisplay: v => v <= 0 ? "0% (Ignored)" : `${Math.round(v)}%`
+            })}
           </div>
-          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px; font-size:0.86em;">
-            ${tgl("armorHardnessReducesGeneralHp", cfg.armorHardnessReducesGeneralHp === true)}
-            ${tgl("armorModeRequireFeat", cfg.armorModeRequireFeat === true)}
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:10px; font-size:0.86em;">
+            ${sld("armorHardnessLimbDrPct", cfg.armorHardnessLimbDrPct ?? 100, { min: 0, max: 200, step: 10, unit: "%" })}
+            <div style="display:flex; flex-direction:column; gap:6px; justify-content:center;">
+              ${tgl("armorHardnessReducesGeneralHp", cfg.armorHardnessReducesGeneralHp === true)}
+              ${tgl("armorModeRequireFeat", cfg.armorModeRequireFeat === true)}
+            </div>
           </div>
         </div>
 

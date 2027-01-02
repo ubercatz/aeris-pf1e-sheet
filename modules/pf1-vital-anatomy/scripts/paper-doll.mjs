@@ -259,7 +259,7 @@ function buildPaperDollInnerHtml(actor, state, equipData, { collapsed = false, s
     if (as.mode === "sectional_hp") {
       return `
         <div class="va-armor-mode-strip ${as.brokenCount > 0 ? "has-broken" : ""}">
-          <span><strong>${escHtml(as.itemName)}</strong> (Hard ${as.hardness}${as.brokenCount > 0 ? ` · <b style="color:#ff8a8a;">${as.brokenCount} Broken</b>` : ""})</span>
+          <span><strong>${escHtml(as.itemName)}</strong> (Split ${as.sectionLimbDmgPct}/${as.sectionArmorDmgPct} · Hard ${as.effectiveSectionHardness}${as.brokenCount > 0 ? ` · <b style="color:#ff8a8a;">${as.brokenCount} Broken</b>` : ""})</span>
           ${canEdit ? `<button type="button" class="va-mini-text-btn va-repair-armor-btn" title="Repair all localized armor sections">Repair</button>` : ""}
         </div>
       `;
