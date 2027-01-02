@@ -288,20 +288,36 @@ const NAME_TYPE_FALLBACKS = [
 
 export function normalizeTraitArray(val) {
   if (!val) return [];
-  if (val instanceof Set) return Array.from(val);
-  if (Array.isArray(val)) return val;
+  if (val instanceof Set) {
+    return Array.from(val).flatMap(item => normalizeTraitArray(item));
+  }
+  if (Array.isArray(val)) {
+    return val.flatMap(item => normalizeTraitArray(item));
+  }
   if (typeof val === "object") {
     const out = [];
-    if (val.total !== undefined && (Array.isArray(val.total) || val.total instanceof Set)) out.push(...normalizeTraitArray(val.total));
-    if (val.value !== undefined) out.push(...normalizeTraitArray(val.value));
-    if (val.standard !== undefined) out.push(...normalizeTraitArray(val.standard));
-    if (val.base !== undefined) out.push(...normalizeTraitArray(val.base));
-    if (val.custom !== undefined) out.push(...normalizeTraitArray(val.custom));
-    if (out.length > 0) return out;
-    return Object.values(val);
+    const hasStructuredKeys =
+      "total" in val || "value" in val || "standard" in val || "base" in val || "custom" in val;
+    if (hasStructuredKeys) {
+      if (val.total !== undefined) out.push(...normalizeTraitArray(val.total));
+      if (val.value !== undefined) out.push(...normalizeTraitArray(val.value));
+      if (val.standard !== undefined) out.push(...normalizeTraitArray(val.standard));
+      if (val.base !== undefined) out.push(...normalizeTraitArray(val.base));
+      if (val.custom !== undefined) out.push(...normalizeTraitArray(val.custom));
+      return [...new Set(out)];
+    }
+    for (const v of Object.values(val)) {
+      if (typeof v === "string" || Array.isArray(v) || v instanceof Set) {
+        out.push(...normalizeTraitArray(v));
+      }
+    }
+    return [...new Set(out)];
   }
-  if (typeof val === "string") return val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
-  return [val];
+  if (typeof val === "string") {
+    return val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  }
+  if (typeof val === "number") return [String(val)];
+  return [];
 }
 
 /**
@@ -573,12 +589,13 @@ export function extractTaxonomy(actor, cfg = {}) {
   const templates = extractTemplates(actor);
   const explicitRarity = String(actor?.flags?.["pf1-altsheet-reworked"]?.idRarity || "").toLowerCase();
   const isRareFlag = Boolean(actor?.flags?.["pf1-altsheet-reworked"]?.isRareMonster);
+  const isCommonType = ["humanoid", "animal", "vermin", "undead"].includes(finalType);
   let rarity = "standard";
   if (explicitRarity === "common" || explicitRarity === "standard" || explicitRarity === "rare") {
     rarity = explicitRarity;
-  } else if (isRareFlag || tags.has("rare") || tags.has("unique") || tags.has("mythic") || templates.length > 0 || cr >= 15) {
+  } else if (isRareFlag || tags.has("rare") || tags.has("unique") || tags.has("mythic") || cr >= 15 || (templates.length > 0 && (cr >= 6 || !isCommonType))) {
     rarity = "rare";
-  } else if (tags.has("common") || (cr <= 2 && ["humanoid", "animal", "vermin", "undead"].includes(finalType) && templates.length === 0)) {
+  } else if (tags.has("common") || (cr <= 2 && isCommonType && templates.length === 0)) {
     rarity = "common";
   }
 
@@ -1290,8 +1307,10 @@ export function generateCategoryMisinformation(intel, categoryId, { is10x = true
   }
 
   if (categoryId === "defenses") {
-    const cr = Math.max(1, Math.round(taxonomy.cr));
-    const fakeDrAmt = (cr >= 12 ? 15 : cr >= 6 ? 10 : 5) * (is10x ? 10 : 1);
+    const cr = Number(taxonomy.cr || 1);
+    const fakeDrAmt = (cr >= 12 ? 15 : cr >= 6 ? 10 : cr >= 2 ? 5 : 2) * (is10x ? 10 : 1);
+    const isLowCr = cr < 4;
+    const fakeResAmt = (cr >= 2 ? 5 : 3) * (is10x ? 10 : 1);
     return [
       {
         id: "mis_def_dr",
@@ -1301,7 +1320,14 @@ export function generateCategoryMisinformation(intel, categoryId, { is10x = true
         formattedClaim: `<strong>Damage Reduction:</strong> Protected by <strong>DR ${fakeDrAmt}/${fakeBypass}</strong>.`,
         auditData: `FALSE DR (${fakeDrAmt}/${fakeBypass}). True DR: ${rawDefenses.drEntries.map(e => e.text).join("; ") || "None"}`
       },
-      {
+      isLowCr ? {
+        id: `mis_def_res_${fakeElB}`,
+        category: "defenses",
+        traitType: "ENERGY_RESIST",
+        factualState: "MISINFORMATION",
+        formattedClaim: `<strong>Elemental Resistance:</strong> Possesses <strong>${fakeElB.toUpperCase()} Resistance ${fakeResAmt}</strong>.`,
+        auditData: `FALSE resistance (${fakeElB} ${fakeResAmt}). True Resistances: [${rawDefenses.eresEntries.map(e => e.text).join(", ") || "None"}]`
+      } : {
         id: `mis_def_res_${fakeElB}`,
         category: "defenses",
         traitType: "ENERGY_RESIST",

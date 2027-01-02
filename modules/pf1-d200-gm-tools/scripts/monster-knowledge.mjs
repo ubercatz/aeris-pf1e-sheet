@@ -143,6 +143,18 @@ export async function recordDossierEntry(payload) {
       existing.subtypes = payload.taxonomy?.subtypes || existing.subtypes;
     }
 
+    // When TRUE_FACT intel arrives for a category, purge prior MISINFORMATION entries for that same category so truth cleanly replaces bad guesses!
+    const newlyVerifiedCats = new Set(
+      (payload.atoms || [])
+        .filter(a => a && a.factualState === "TRUE_FACT" && a.category && a.category !== "failure")
+        .map(a => a.category)
+    );
+    if (newlyVerifiedCats.size > 0) {
+      existing.entries = existing.entries.filter(e =>
+        !(e.factualState === "MISINFORMATION" && newlyVerifiedCats.has(e.category))
+      );
+    }
+
     const seenClaims = new Set(existing.entries.map(e => `${e.traitType}|${e.formattedClaim}`));
     for (const a of (payload.atoms || [])) {
       if (a.category === "failure") continue;
@@ -573,6 +585,7 @@ export class MonsterKnowledgeEngine {
       isGmReveal,
       chosenCategories,
       atoms,
+      identityAtom: intel?.identityAtom || null,
       allBuckets: intel?.buckets || null
     };
 
@@ -584,9 +597,12 @@ export class MonsterKnowledgeEngine {
 
     const gmRecipients = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
     const whisperList = broadcastPublic ? [] : [...new Set([game.user.id, ...gmRecipients])];
+    const speakerObj = isGmReveal
+      ? { alias: "Gamemaster" }
+      : ChatMessage.getSpeaker({ actor: sourceActor });
 
     await ChatMessage.create({
-      speaker: ChatMessage.getSpeaker({ actor: sourceActor }),
+      speaker: speakerObj,
       content: playerCardHtml,
       whisper: whisperList,
       flags: {
@@ -851,7 +867,18 @@ export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
     const p = this.payload;
     const statusColor = p.outcome === "success" ? "#2ecc71" : p.outcome === "failure" ? "#f39c12" : "#e74c3c";
     const tax = p.taxonomy || {};
-    const alreadyRevealedCats = new Set(p.chosenCategories || []);
+    // Track REAL revealed categories separately from MISINFORMATION categories!
+    const trueRevealedCats = new Set();
+    const misinfoCats = new Set();
+    for (const a of (p.atoms || [])) {
+      if (!a?.category) continue;
+      if (a.factualState === "TRUE_FACT") trueRevealedCats.add(a.category);
+      else if (a.factualState === "MISINFORMATION") misinfoCats.add(a.category);
+    }
+    const revealCategoryList = [
+      { id: "identity", label: "Identity & Description" },
+      ...INTEL_CATEGORIES.map(c => ({ id: c.id, label: c.label.split("&")[0].trim() }))
+    ];
 
     const rows = (p.atoms || []).map(a => `
       <div style="border-bottom:1px solid var(--aeris-border); padding:6px 0;">
@@ -892,19 +919,27 @@ export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
       </div>
 
       <div class="aeris-card">
-        <div class="aeris-section-title" style="margin-bottom:6px;">GM Live Reveal — Push Extra Intel or Custom Lore to Party</div>
+        <div class="aeris-section-title" style="margin-bottom:6px;">GM Live Reveal — Push Real Intel (Replaces False Info in Dossier)</div>
         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:8px; font-size:0.8em;">
-          ${INTEL_CATEGORIES.map(cat => `
-            <label style="display:flex; align-items:center; gap:5px; padding:4px 6px; background:#11141c; border:1px solid var(--aeris-border); border-radius:4px; cursor:pointer;">
-              <input type="checkbox" class="gma-reveal-cat" value="${cat.id}" />
-              <span>${escHtml(cat.label.split("&")[0].trim())}${alreadyRevealedCats.has(cat.id) ? " (Shown)" : ""}</span>
-            </label>
-          `).join("")}
+          ${revealCategoryList.map(cat => {
+            const isTrue = trueRevealedCats.has(cat.id);
+            const isFalse = !isTrue && misinfoCats.has(cat.id);
+            const tagHtml = isTrue
+              ? ` <span style="color:#2ecc71; font-size:0.86em;">(Revealed)</span>`
+              : (isFalse ? ` <span style="color:#f39c12; font-size:0.86em;">(False Info)</span>` : "");
+            return `
+              <label style="display:flex; align-items:center; gap:5px; padding:4px 6px; background:#11141c; border:1px solid ${isFalse ? "rgba(243,156,18,0.45)" : isTrue ? "rgba(46,204,113,0.4)" : "var(--aeris-border)"}; border-radius:4px; cursor:pointer;">
+                <input type="checkbox" class="gma-reveal-cat" value="${cat.id}" />
+                <span>${escHtml(cat.label)}${tagHtml}</span>
+              </label>
+            `;
+          }).join("")}
         </div>
         <input type="text" id="gma-custom-lore" placeholder="Optional custom GM lore / tactical hint to reveal..." style="width:100%; margin-bottom:8px;" />
         <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-          <div style="display:flex; gap:6px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <button type="button" id="gma-open-dossier-btn" class="aeris-btn-mini">Open Party Dossier</button>
+            <button type="button" id="gma-clear-misinfo-btn" class="aeris-btn-mini" style="color:var(--aeris-warn);">Clear False Info</button>
             <button type="button" id="gma-reset-retry-btn" class="aeris-btn-mini">Reset Retry Lock</button>
             <button type="button" class="btn-whisper-chat aeris-btn-mini">Log Audit to Chat</button>
           </div>
@@ -939,6 +974,21 @@ export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
       }
     });
 
+    root.querySelector("#gma-clear-misinfo-btn")?.addEventListener("click", async () => {
+      if (!game.user?.isGM || !this.payload.speciesKey) return;
+      const dossiers = getIdentifiedDossiers();
+      const entry = dossiers[this.payload.speciesKey];
+      if (!entry) return ui.notifications.info("No Party Dossier entry exists for this creature yet.");
+      const before = entry.entries.length;
+      entry.entries = entry.entries.filter(e => e.factualState !== "MISINFORMATION");
+      const removed = before - entry.entries.length;
+      dossiers[this.payload.speciesKey] = entry;
+      await game.settings.set(MODULE_ID, "identifiedDossiers", dossiers);
+      ui.notifications.info(removed > 0
+        ? `Removed ${removed} false claim${removed === 1 ? "" : "s"} from the Party Dossier for ${this.payload.targetTokenName}.`
+        : `No false claims found in the Party Dossier for ${this.payload.targetTokenName}.`);
+    });
+
     root.querySelector("#gma-push-reveal-btn")?.addEventListener("click", async () => {
       const cats = Array.from(root.querySelectorAll(".gma-reveal-cat:checked")).map(cb => cb.value);
       const customNote = String(root.querySelector("#gma-custom-lore")?.value || "").trim();
@@ -948,10 +998,52 @@ export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
 
       const atoms = [];
       const targetActor = this.payload.targetActorId ? game.actors.get(this.payload.targetActorId) : null;
-      const freshBuckets = this.payload.allBuckets
-        || (targetActor ? scanCreatureIntel(targetActor, { is10x: this.payload.is10x !== false, cfg: getIdentifyConfig() }).buckets : {});
+      // Always rescan live targetActor first so edits made to bio/traits appear immediately!
+      const freshIntel = targetActor
+        ? scanCreatureIntel(targetActor, { is10x: this.payload.is10x !== false, cfg: getIdentifyConfig() })
+        : null;
+      const freshBuckets = freshIntel?.buckets || this.payload.allBuckets || {};
+      const freshIdentityAtom = freshIntel?.identityAtom || this.payload.identityAtom || null;
+
+      const emptyCategoryNotes = {
+        weaknesses: "<strong>Weaknesses:</strong> No special vulnerabilities or regeneration bypasses noted.",
+        defenses: "<strong>Defenses:</strong> No special Damage Reduction, Energy Resistances, Spell Resistance, or Immunities.",
+        specials: "<strong>Special Attacks:</strong> No notable special attacks or extraordinary offensive powers.",
+        spells: "<strong>Spells &amp; SLAs:</strong> No spellcasting or spell-like abilities detected.",
+        combat: "<strong>Combat Profile:</strong> Standard baseline combat profile for its kind.",
+        ecology: "<strong>Ecology &amp; Lore:</strong> No unusual templates or additional field notes."
+      };
+
       for (const c of cats) {
-        atoms.push(...(freshBuckets[c] || []));
+        if (c === "identity") {
+          if (freshIdentityAtom) {
+            atoms.push(freshIdentityAtom);
+          } else {
+            const tax = this.payload.taxonomy || {};
+            atoms.push({
+              id: "id_classification",
+              category: "identity",
+              traitType: "IDENTITY",
+              factualState: "TRUE_FACT",
+              formattedClaim: `Identified as <strong>${escHtml(this.payload.targetTokenName)}</strong> (${escHtml(tax.typeLabel || "Creature")}${tax.subtypes?.length ? ` — ${escHtml(tax.subtypes.join(", "))}` : ""}).`,
+              auditData: `GM Identity Reveal`
+            });
+          }
+          continue;
+        }
+        const bucketAtoms = freshBuckets[c] || [];
+        if (bucketAtoms.length > 0) {
+          atoms.push(...bucketAtoms);
+        } else {
+          atoms.push({
+            id: `gm_empty_${c}`,
+            category: c,
+            traitType: c.toUpperCase(),
+            factualState: "TRUE_FACT",
+            formattedClaim: emptyCategoryNotes[c] || `<strong>${escHtml(c)}:</strong> None noted.`,
+            auditData: `Verified none present on actor (${c})`
+          });
+        }
       }
       if (customNote) {
         atoms.push({
@@ -965,22 +1057,38 @@ export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
       }
 
       await MonsterKnowledgeEngine.dispatchResults({
-        sourceActor: targetActor,
+        sourceActor: null,
         targetToken: { name: this.payload.targetTokenName, texture: { src: this.payload.targetTokenImg } },
         targetActor,
+        intel: freshIntel,
         speciesKey: this.payload.speciesKey,
         outcome: "success",
         margin: this.payload.margin,
         targetDc: this.payload.targetDc,
-        taxonomy: this.payload.taxonomy,
+        taxonomy: freshIntel?.taxonomy || this.payload.taxonomy,
         chosenCategories: cats,
         atoms,
+        is10x: this.payload.is10x !== false,
         isGmReveal: true,
         broadcastPublic: true
       });
-      ui.notifications.info(`Revealed ${atoms.length} fact${atoms.length === 1 ? "" : "s"} to the party and saved to Creature Dossier.`);
-      root.querySelector("#gma-custom-lore").value = "";
-      root.querySelectorAll(".gma-reveal-cat").forEach(cb => { cb.checked = false; });
+
+      // Update live Audit Dialog state so newly revealed truth replaces stale "(False Info)" markers!
+      this.payload.atoms = [...(this.payload.atoms || []), ...atoms];
+      if (freshIntel) {
+        this.payload.allBuckets = freshIntel.buckets;
+        this.payload.identityAtom = freshIntel.identityAtom;
+        this.payload.taxonomy = {
+          type: freshIntel.taxonomy.type,
+          typeLabel: freshIntel.taxonomy.typeLabel,
+          detectedSource: freshIntel.taxonomy.detectedSource,
+          subtypes: freshIntel.taxonomy.subtypes || [],
+          rarity: freshIntel.taxonomy.rarity,
+          cr: freshIntel.taxonomy.cr
+        };
+      }
+      ui.notifications.info(`Revealed ${atoms.length} fact${atoms.length === 1 ? "" : "s"} to the party and updated Creature Dossier.`);
+      this.render();
     });
 
     root.querySelector(".btn-whisper-chat")?.addEventListener("click", async () => {
