@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.2.0` · `Vitals 1.9.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.9.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -234,7 +234,11 @@ Every skill-governed subsystem in `D200 Skills` reads from a unified `{ keys, ke
 - **Monster Creator:** 7-step GM wizard with **zero forced rounding to 10s**, bottom-up transparent CR breakdown (HD, creature type, abilities, templates, class levels, and equipped magic gear), live token editing, live benchmarking against real PC actors, and export to world or custom bestiary compendiums.
 - **Fight Estimator:** Drag-and-drop enemy/party builder comparing combined CR, XP, action economy, hit/save probabilities, and KO risk against live PCs or a simulated party.
 - **Procedural Gear Forge & Hoard Builder:** Single-item forging and level-scaled treasure hoards with GM-tunable sliders for High-Power D200 Modifiers (`20%` default, OFF by default), Special Materials (`25%`), Flaws (`15%`), Boons (`15%`), Curses, Mythic, and Artifacts.
-- **Monster Knowledge (Identify & Audit):** Maps target creature type to the proper PF1e Knowledge skill (`kdu`, `kna`, `kar`, `klo`, `kpl`, `kre`), executes Blind GM Rolls (default ON), reveals accurate traits on success, synthesizes plausible procedural misinformation on failure by `>= idMisinfoStep` (`5` in 1x / `50` in D200), and opens/stores a truth-vs-claim **GM Knowledge Audit**.
+- **Monster Knowledge (Identify, Category Recall, Party Dossiers & GM Audit):**
+  - **PF1e v12 Deep Taxonomy & Trait Scanner (`monster-knowledge-scanner.mjs`):** 5-layer taxonomy resolution (`actor.race.system.creatureTypes` -> racial HD `class` -> traits feats -> legacy field -> name keywords) mapping all 13 official PF1e creature types cleanly (`Undead -> Religion`, `Construct/Dragon/Magical Beast -> Arcana`, `Aberration/Ooze -> Dungeoneering`, `Animal/Fey/Monstrous Humanoid/Plant/Vermin -> Nature`, `Humanoid -> Local`, `Outsider -> Planes`) with full GM per-type Skill Overrides. Deeply parses PF1e v12 structured DR (`{ amount, types, operator }`), Energy Resistances (`eres`), Immunities (`di`/`ci`), Vulnerabilities (`dv`), SR, Fast Healing/Regeneration + bypasses, Special Attacks/Qualities, Spells & SLAs, D200 Core Combat Modifiers (`% DR`, Conversions, Fortification, Penetration, Leech), and clean stripped description snippets with automatic `<section class="secret">` redaction.
+  - **Calibrated Rarity DCs, Untrained Cap & Monster Lore:** Base DC scales by rarity (`Common 50` / `Standard 100` / `Rare 150` + `CR * idDcPerCr`, default `10` in D200 / `1` in 1x). Enforces the PF1e Untrained Knowledge Cap (`<= DC 100` unless Bardic Knowledge / Lore Master / Loremaster), auto-detects Inquisitor **Monster Lore** (`+WIS`), and optionally enforces **1 Attempt per Creature** per character.
+  - **Interactive Player Category Recall & CR-Aware Misinformation:** Passing checks award `1 + floor((Roll - DC) / step)` interactive category picks across **Weaknesses**, **Defenses & Immunities**, **Special Attacks**, **Spells & SLAs**, **Combat Profile**, and **Ecology & Lore** (or auto-prioritized reveal if toggled off). Failing by `>= idMisinfoStep` synthesizes CR-calibrated fake stats seamlessly under Blind GM Rolls.
+  - **Persistent Shared Party Creature Dossiers (`MonsterDossierApp`) & Dark GM Audit (`MonsterKnowledgeAuditDialog`):** Automatically records unlocked intel into the shared world `identifiedDossiers` registry via the GM client hook on Identify cards (safe for non-GM permissions). Players browse known species from any Identify card or **Party Monster Dossiers**; GMs audit truth-vs-claim, 1-click reveal additional categories, append custom GM lore, or reset retry locks.
 - **Homebrew Importer & Data Vault:** Form, JSON, table-paste, and compendium importer for custom archetypes, FCBs, and crafting rules, plus persistent world compendium vault management.
 
 ---
@@ -299,7 +303,7 @@ To preserve existing world data across module splits, all D200 suite settings an
 | `pf1-altsheet-reworked` | `hudVisibility_*` | World Setting | Core + Companions | Per-button HUD visibility (`all`/`gm`/`disabled`) |
 | `pf1-altsheet-reworked` | `characterCreatorConfig` | World Setting | Player Tools | Creator rules, packs, bans, roll limits, welcome slides |
 | `pf1-altsheet-reworked` | `workshopGmConfig`, `harvestGmConfig`, `customRecipes`, `merchantShops`, `workshopStationConfig` | World Setting | D200 Skills | Workshop, harvest, recipes, stations, shops |
-| `pf1-altsheet-reworked` | `forgeSettings`, `forgeCompendiums`, `gmToolsConfig`, `idEnforceBlind`, `idAutomateMisinfo`, `idMisinfoStep` | World Setting | GM Tools | Forge defaults, Identify/Misinfo, Monster Creator scale |
+| `pf1-altsheet-reworked` | `forgeSettings`, `forgeCompendiums`, `gmToolsConfig`, `idEnforceBlind`, `idAutomateMisinfo`, `idMisinfoStep`, `idPlayerCategoryChoice`, `idEnforceUntrainedCap`, `idLimitOneAttemptPerCreature`, `idDcPerCr`, `idSnippetMaxChars`, `identifySkillOverrides`, `identifiedDossiers` | World Setting | GM Tools | Forge defaults, Identify/Misinfo/Overrides, Party Dossiers, Monster Creator scale |
 | `pf1-altsheet-reworked` | `customArchetypes`, `customFavoredClassBonuses`, `customProperties` | World Setting | Core / GM Tools | Shared homebrew registries |
 | `pf1-altsheet-reworked` | `item.flags.*.damageConversions`, `varianceProfile`, `disable10x*`, `fumbleRange`, `customCraftEffects` | Item Flag | Core / Skills | Per-item D200 combat mods, variance, overrides, craft bonuses |
 | `pf1-vital-anatomy` | `vitalAnatomyConfig` | World Setting | Vitals | All Vitals rules, themes, colors, lighting, armor/item trauma, global triggers |

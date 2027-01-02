@@ -191,6 +191,14 @@ Where to see your active modifiers on your sheet:
 - **Custom Campaign Skills:** Your GM can remap which PF1e skills or custom `Profession (...)` / `Craft (...)` names govern any Workshop trade, creature type, resource node, or salvage/disenchant check — the exact allowed skills are always shown live inside each Workshop, Harvest, and Resource Node window.
 - **Merchant Shops:** Click **Shops** on the HUD to browse local vendors. Curio stock is limited and pre-rolled with independent variance — inspect items to hunt for hidden **Superior** or **Masterpiece** rolls!
 
+### Identifying Monsters & Party Creature Dossiers
+- **How to Identify:** Target a creature token on the canvas and click **Identify** on the bottom HUD. The system automatically selects the matching Pathfinder Knowledge skill for that creature type (`Religion` for Undead, `Arcana` for Dragons/Constructs/Magical Beasts, `Dungeoneering` for Aberrations/Oozes, `Nature` for Animals/Fey/Plants/Vermin, `Planes` for Outsiders, `Local` for Humanoids — or your GM's campaign override).
+- **DCs & Bonus Picks:** Base DC is **`100 + (CR × 10)`** for standard creatures (`50 + CR×10` for common, `150 + CR×10` for rare/unique). Meeting the DC unlocks **`1` Tactical Category**, plus **`+1` additional category for every `50` points** (`5` in 1x) you beat the DC by!
+- **Interactive Category Recall:** When you succeed, pick exactly what your character remembers from **Weaknesses & Vulnerabilities**, **Defenses & Immunities** (including D200 `% DR`, conversions, and resistances), **Special Attacks**, **Spells & SLAs**, **Combat Profile**, or **Ecology & Lore** (including clean description snippets).
+- **Untrained Knowledge Cap & Class Features:** Following Pathfinder rules, untrained Knowledge checks cannot beat a DC higher than **`100`** (`10` in 1x) unless your character has **Bardic Knowledge** or **Lore Master**. Inquisitors automatically gain their **Monster Lore** (`+WIS`) bonus.
+- **Retry Lock & Misinformation:** By default, each character gets **1 identification attempt per creature species** (until the GM resets it or new lore is found). Under Blind GM Rolls, failing badly may feed your character plausible but wrong battle assumptions — trust your scholar carefully!
+- **Shared Party Creature Dossier:** Every fact your party successfully uncovers is saved permanently into the shared **Party Creature Dossier**. Click the **Dossier** button on any Identify chat card at any time to review previously discovered monster weaknesses, defenses, lore snippets, and GM notes.
+
 ---
 
 ## 6. Vitals (Body Regions, Called Shots & Worn Gear)
@@ -220,3 +228,4 @@ Where to see your active modifiers on your sheet:
 | **Limb Trauma Thresholds** | Minor ramps `100% -> 25%` Current Max · Crippled `0 HP` · Ruined `-100%` Base Max |
 | **Critical Aim (`-1x` on Called Shot Crit)** | Trade `-1x` Crit Mult on a confirmed Called Shot crit -> temporary **Critical Affliction** (`1d4` rds) + **+1 Critical Wound** (`+5%` dmg taken & `-10` Vitals saves on that region; `3` total = **Critical Shock**, `5` = **Critical Overload**) |
 | **Limb Trauma Save** | `DC 100 + |Negative Limb HP|` · Fail deals `1d20` limb damage · Healing auto-passes round |
+| **Monster Identify** | `DC = Rarity (50/100/150) + CR×10` · `+1` category pick per `50` over DC · Untrained cap `DC 100` |

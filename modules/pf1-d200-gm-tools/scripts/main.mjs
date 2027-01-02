@@ -6,7 +6,15 @@
  */
 
 import { GranularForgeApp } from "./gear-forge.mjs";
-import { MonsterKnowledgeEngine, MonsterKnowledgeAuditDialog } from "./monster-knowledge.mjs";
+import {
+  MonsterKnowledgeEngine,
+  MonsterKnowledgeAuditDialog,
+  MonsterRecallPickerApp,
+  MonsterDossierApp,
+  scanCreatureIntel,
+  extractTaxonomy,
+  computeIdentifyDc
+} from "./monster-knowledge.mjs";
 import {
   MonsterCreatorApp,
   openMonsterCreator,
@@ -113,6 +121,13 @@ function _registerHudAndServices() {
     label: "Data Vault & Compendiums",
     order: 70,
     onClick: () => openGmHomebrewImporter({ tab: "vault" })
+  });
+
+  core.registerGmSuiteItem({
+    id: "monster-dossiers",
+    label: "Party Monster Dossiers",
+    order: 75,
+    onClick: () => new MonsterDossierApp().render({ force: true })
   });
 
   core.registerGmSuiteItem({
@@ -225,6 +240,8 @@ Hooks.once("ready", () => {
 
   game.aeris = game.aeris || {};
   game.aeris.MonsterKnowledgeEngine = MonsterKnowledgeEngine;
+  game.aeris.MonsterDossierApp = MonsterDossierApp;
+  game.aeris.openMonsterDossier = (opts) => new MonsterDossierApp(opts).render({ force: true });
   game.aeris.identifyMonster = (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token);
   game.aeris.GranularForgeApp = GranularForgeApp;
   game.aeris.openForge = () => new GranularForgeApp().render({ force: true });
@@ -243,6 +260,12 @@ Hooks.once("ready", () => {
     openGmToolsSettingsDialog,
     MonsterKnowledgeEngine,
     MonsterKnowledgeAuditDialog,
+    MonsterRecallPickerApp,
+    MonsterDossierApp,
+    openMonsterDossier: (opts) => new MonsterDossierApp(opts).render({ force: true }),
+    scanCreatureIntel,
+    extractTaxonomy,
+    computeIdentifyDc,
     identifyMonster: (actor, token) => MonsterKnowledgeEngine.identifyTarget(actor, token),
     GranularForgeApp,
     openForge: () => new GranularForgeApp().render({ force: true }),

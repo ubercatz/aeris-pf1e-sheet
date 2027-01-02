@@ -1,145 +1,188 @@
 /**
- * @file scripts/monster-knowledge.mjs
- * Automated PF1e Monster Identification & Misinformation Engine (Foundry v14 + PF1e v12)
- * Module: pf1-altsheet-reworked
+ * @file modules/pf1-d200-gm-tools/scripts/monster-knowledge.mjs
+ * Automated PF1e v12 + D200 Monster Identification, Interactive Category Recall,
+ * Persistent Party Creature Dossier, CR-Aware Misinformation & Dark-Themed GM Audit.
  */
+
+import {
+  CREATURE_TYPE_META,
+  CREATURE_TYPE_SKILLS,
+  KNOWLEDGE_SKILL_LABELS,
+  INTEL_CATEGORIES,
+  ELEMENT_POOL,
+  DR_BYPASS_POOL,
+  STANDARD_TEMPLATES,
+  LORE_REPOSITORY,
+  ARCHETYPE_MISINFO_POOL,
+  normalizeTraitArray,
+  cleanDescriptionSnippet,
+  extractSize,
+  extractTemplates,
+  extractSubtypes,
+  extractTaxonomy,
+  computeIdentifyDc,
+  extractDrEntries,
+  extractEnergyResistances,
+  extractSenses,
+  extractSpeeds,
+  extractD200CombatModifiers,
+  evaluateIdentifierCapabilities,
+  scanCreatureIntel,
+  generateCategoryMisinformation,
+  generateMisinfoIdentityAtom
+} from "./monster-knowledge-scanner.mjs";
+
+export {
+  CREATURE_TYPE_META,
+  CREATURE_TYPE_SKILLS,
+  KNOWLEDGE_SKILL_LABELS,
+  INTEL_CATEGORIES,
+  ELEMENT_POOL,
+  DR_BYPASS_POOL,
+  STANDARD_TEMPLATES,
+  LORE_REPOSITORY,
+  ARCHETYPE_MISINFO_POOL,
+  normalizeTraitArray,
+  cleanDescriptionSnippet,
+  extractSize,
+  extractTemplates,
+  extractSubtypes,
+  extractTaxonomy,
+  computeIdentifyDc,
+  extractDrEntries,
+  extractEnergyResistances,
+  extractSenses,
+  extractSpeeds,
+  extractD200CombatModifiers,
+  evaluateIdentifierCapabilities,
+  scanCreatureIntel,
+  generateCategoryMisinformation,
+  generateMisinfoIdentityAtom
+};
 
 export const MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2 } = foundry.applications.api;
 
-export const CREATURE_TYPE_SKILLS = {
-  aberration: "kdu",
-  animal: "kna",
-  construct: "kar",
-  dragon: "kar",
-  fey: "kna",
-  humanoid: "klo",
-  magicalbeast: "kar",
-  monstrous_humanoid: "kna",
-  ooze: "kdu",
-  outsider: "kpl",
-  plant: "kna",
-  undead: "kre",
-  vermin: "kna"
-};
+function escHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/"/g, "&quot;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
 
-export const ELEMENT_POOL = ["acid", "cold", "electricity", "fire", "sonic"];
-
-export const DR_BYPASS_POOL = [
-  "adamantine", "cold iron", "silver",
-  "bludgeoning", "piercing", "slashing",
-  "good", "evil", "lawful", "chaotic", "magic"
-];
-
-export const STANDARD_TEMPLATES = {
-  advanced: "An exceptionally formidable alpha specimen displaying unnatural speed, tougher hide, and heightened lethal instinct.",
-  giant: "An abnormally overgrown specimen possessing enormous reach, elevated mass, and crushing physical power.",
-  celestial: "A sanctified planar specimen resistant to acid, cold, and electricity, warding mortal magic with divine spell resistance.",
-  fiendish: "Carries an abyssal taint; possesses cold and fire resistance, darkvision, and spell resistance.",
-  skeleton: "Stripped of mortal organs; entirely impervious to cold and turning aside non-bludgeoning weaponry.",
-  zombie: "A lumbering undead chassis; deadened to physical pain and bypassed only by clean slashing blows.",
-  lich: "An undead arcanist bound to a phylactery; immune to cold and electricity, protected by spell resistance and damage reduction.",
-  vampire: "An aristocratic blood-drinker; fast healing, dominated gaze attack, gaseous retreat, and vulnerability to sunlight."
-};
-
-export const ARCHETYPE_MISINFO_POOL = {
-  undead: [
-    "Inflicts temporary negative levels on direct unarmed contact.",
-    "Projects an unnatural fear aura within 30 feet that unnerves attackers.",
-    "Bypasses physical armor entirely with incorporeal touch attacks.",
-    "Paralyzes mortal targets on a successful claw or slam strike."
-  ],
-  aberration: [
-    "Projects a psychic confusion gaze that disorients targets on eye contact.",
-    "Exudes a reactive caustic slime that degrades weapons upon physical impact.",
-    "Possesses barbed tentacular appendages that immediately grab and constrict.",
-    "Emits a disorienting sonic screech that disrupts nearby spellcasting."
-  ],
-  outsider: [
-    "Maintains constant supernatural truesight, seeing through magical illusions.",
-    "Capably blinks through the ethereal plane at will via short-range jaunts.",
-    "Delivers a virulent extraplanar poison that drains physical constitution.",
-    "Protected by ancient planar warding that completely shunts aside mortal spells."
-  ],
-  magicalbeast: [
-    "Breathes a sweeping line of concentrated elemental energy when provoked.",
-    "Exudes petrifying fumes capable of gradually turning flesh to stone.",
-    "Tramples underfoot any creature smaller than its physical frame.",
-    "Bleeds caustic fluid that corrodes metal and burns exposed flesh."
-  ],
-  construct: [
-    "Repairs structural damage rapidly through ambient arcane conductivity.",
-    "Detonates violently with jagged shrapnel when reduced to zero structural integrity.",
-    "Absorbs specific elemental spells to accelerate its physical strike speed.",
-    "Possesses internal gyroscopic locks immune to tripping and combat maneuvers."
-  ],
-  dragon: [
-    "Enveloped in an oppressive aura of dragonfear that induces immediate panic.",
-    "Can crush multiple medium opponents beneath its massive frame.",
-    "Possesses specialized scales that reflect targeted ray spells back at the caster.",
-    "Breathes a cloud of paralyzing spores in addition to elemental ruin."
-  ],
-  humanoid: [
-    "Carries concealed alchemical blinding flash powder to deter pursuit.",
-    "Coats its weaponry in debilitating paralytic venom.",
-    "Fights with fanatical zeal; gains ferocity and continues fighting past zero hit points.",
-    "Highly superstitious; panics and retreats if presented with fresh wolfsbane or religious icons."
-  ],
-  default: [
-    "Averse to direct natural sunlight, suffering severe visual degradation.",
-    "Unable to cross running water under its own power.",
-    "Compulsively halts to inspect intricate geometric figures or count scattered grains.",
-    "Easily fascinated or distracted by bright alchemical flashes and polished mirrors."
-  ]
-};
-
-export const PHANTOM_TEMPLATES = [
-  {
-    name: "Fiendish Infusion",
-    claim: "This specimen carries an abyssal taint, granting darkvision, fire and cold resistance, and spell resistance.",
-    audit: "Phantom Template: Fiendish"
-  },
-  {
-    name: "Celestial Blessing",
-    claim: "A blessed or sanctified specimen, resistant to acid, cold, and electricity with divine spell resistance.",
-    audit: "Phantom Template: Celestial"
-  },
-  {
-    name: "Apex Alpha (Advanced)",
-    claim: "An exceptionally formidable alpha specimen displaying unnatural speed, thicker hide, and heightened lethal instinct.",
-    audit: "Phantom Template: Advanced"
-  },
-  {
-    name: "Gravebound Skeleton",
-    claim: "Stripped of mortal organs; entirely impervious to cold and turning aside non-bludgeoning weaponry.",
-    audit: "Phantom Template: Skeleton"
-  },
-  {
-    name: "Rotting Zombie",
-    claim: "A lumbering undead chassis; deadened to physical pain and bypassed only by clean slashing blows.",
-    audit: "Phantom Template: Zombie"
+function getSafeSetting(key, fallback) {
+  try {
+    const val = game.settings.get(MODULE_ID, key);
+    return val !== undefined ? val : fallback;
+  } catch (e) {
+    return fallback;
   }
-];
+}
 
-export const LORE_REPOSITORY = {
-  goblinoid: "Harbors an intense superstition against written words (believing writing steals words from one's head) and possesses a rabid hatred of horses and dogs.",
-  orc: "Adheres to a ruthless culture where physical strength is paramount; possesses natural light sensitivity in direct sunlight.",
-  kobold: "Skilled sappers and trap architects; revere true dragons with fanatical religious devotion and prefer ambush tactics.",
-  undead: "Driven by necrotic compulsion or undying malice toward living organisms; immune to all mental influence, sleep, and natural disease.",
-  aberration: "Possesses an alien physiology and bizarre sensory faculties incomprehensible to mortal biology.",
-  fey: "Capricious and unpredictable; deeply bound to ancient primordial pacts and inherently resistant to non-cold-iron metals.",
-  dragon: "Apex magical predators; possess immense pride, sharp territorial instincts, and complete immunity to sleep and paralysis."
-};
+function getIdentifyConfig() {
+  const gmCfg = getSafeSetting("gmToolsConfig", {}) || {};
+  return {
+    idEnforceBlind: getSafeSetting("idEnforceBlind", true) !== false,
+    idAutomateMisinfo: getSafeSetting("idAutomateMisinfo", true) !== false,
+    idMisinfoStep: Math.max(1, Number(getSafeSetting("idMisinfoStep", 5)) || 5),
+    autoOpenAuditOnIdentify: gmCfg.autoOpenAuditOnIdentify !== false,
+    idPlayerCategoryChoice: gmCfg.idPlayerCategoryChoice !== false,
+    idEnforceUntrainedCap: gmCfg.idEnforceUntrainedCap !== false,
+    idLimitOneAttemptPerCreature: Boolean(gmCfg.idLimitOneAttemptPerCreature),
+    idCommonBaseDc: Number(gmCfg.idCommonBaseDc ?? 5),
+    idStandardBaseDc: Number(gmCfg.idStandardBaseDc ?? 10),
+    idRareBaseDc: Number(gmCfg.idRareBaseDc ?? 15),
+    idDcPerCr: Math.max(5, Math.min(25, Number(gmCfg.idDcPerCr ?? 10))),
+    idSnippetMaxChars: Math.max(90, Math.min(360, Number(gmCfg.idSnippetMaxChars ?? 190))),
+    identifySkillOverrides: { ...(gmCfg.identifySkillOverrides || {}) }
+  };
+}
 
-const NON_SUBTYPE_TAGS = new Set([
-  "uncommon", "rare", "common", "unique", "mythic", "10x scaled", "scaled", "boss", "minion"
-]);
+export function formatCrDisplay(cr) {
+  const n = Number(cr);
+  if (!Number.isFinite(n)) return "1";
+  if (Math.abs(n - 1 / 3) < 0.05 || n === 0.3375) return "1/3";
+  if (Math.abs(n - 1 / 2) < 0.05) return "1/2";
+  if (Math.abs(n - 1 / 4) < 0.05) return "1/4";
+  if (Math.abs(n - 1 / 8) < 0.05) return "1/8";
+  return String(Math.round(n * 10) / 10);
+}
+
+export function makeSpeciesKey(targetActor, taxonomy) {
+  const cleanName = String(targetActor?.name || "unknown").trim().toLowerCase().replace(/\s+#?\d+$/, "");
+  return `${cleanName}::${taxonomy?.type || "humanoid"}`;
+}
+
+// ─── PERSISTENT PARTY CREATURE DOSSIER STORAGE ──────────────────────────────
+
+export function getIdentifiedDossiers() {
+  const saved = getSafeSetting("identifiedDossiers", {});
+  return (saved && typeof saved === "object") ? foundry.utils.deepClone(saved) : {};
+}
+
+export async function recordDossierEntry(payload) {
+  if (!game.user?.isGM) return;
+  if (!payload?.speciesKey) return;
+  try {
+    const dossiers = getIdentifiedDossiers();
+    const existing = dossiers[payload.speciesKey] || {
+      speciesKey: payload.speciesKey,
+      name: payload.targetTokenName || "Unknown Creature",
+      img: payload.targetTokenImg || "icons/svg/mystery-man.svg",
+      typeLabel: payload.taxonomy?.typeLabel || "Creature",
+      subtypes: payload.taxonomy?.subtypes || [],
+      crDisplay: payload.crDisplay || "?",
+      entries: [],
+      updatedAt: Date.now()
+    };
+
+    if (payload.outcome === "success" || payload.isGmReveal) {
+      existing.name = payload.targetTokenName || existing.name;
+      existing.typeLabel = payload.taxonomy?.typeLabel || existing.typeLabel;
+      existing.subtypes = payload.taxonomy?.subtypes || existing.subtypes;
+    }
+
+    const seenClaims = new Set(existing.entries.map(e => `${e.traitType}|${e.formattedClaim}`));
+    for (const a of (payload.atoms || [])) {
+      if (a.category === "failure") continue;
+      const sig = `${a.traitType}|${a.formattedClaim}`;
+      if (seenClaims.has(sig)) continue;
+      seenClaims.add(sig);
+      existing.entries.push({
+        id: a.id || foundry.utils.randomID(8),
+        category: a.category || "ecology",
+        traitType: a.traitType || "LORE",
+        factualState: a.factualState || "TRUE_FACT",
+        formattedClaim: a.formattedClaim,
+        auditData: a.auditData || "",
+        sourceActor: payload.sourceActorName || "Party",
+        addedAt: Date.now()
+      });
+    }
+    existing.updatedAt = Date.now();
+    dossiers[payload.speciesKey] = existing;
+    await game.settings.set(MODULE_ID, "identifiedDossiers", dossiers);
+  } catch (err) {
+    console.warn(`[${MODULE_ID}] Could not save creature dossier:`, err);
+  }
+}
+
+// ─── MONSTER KNOWLEDGE ENGINE ───────────────────────────────────────────────
 
 export class MonsterKnowledgeEngine {
   static lastAuditPayload = null;
 
   static registerSettings() {
-    game.settings.register(MODULE_ID, "idEnforceBlind", {
+    const reg = (key, cfg) => {
+      try {
+        if (!game.settings.settings.has(`${MODULE_ID}.${key}`)) {
+          game.settings.register(MODULE_ID, key, cfg);
+        }
+      } catch (e) {}
+    };
+
+    reg("idEnforceBlind", {
       name: "Enforce Blind Knowledge Rolls",
       hint: "Forces monster identification checks to execute as Blind GM Rolls, keeping the roll margin and raw total hidden from players.",
       scope: "world",
@@ -148,47 +191,127 @@ export class MonsterKnowledgeEngine {
       default: true
     });
 
-    game.settings.register(MODULE_ID, "idAutomateMisinfo", {
+    reg("idAutomateMisinfo", {
       name: "Automate Procedural Misinformation",
-      hint: "Procedurally synthesizes believable falsehoods when a check fails by 5 or more.",
+      hint: "Procedurally synthesizes believable CR-scaled falsehoods when a check fails by the misinformation margin or more.",
       scope: "world",
       config: true,
       type: Boolean,
       default: true
     });
 
-    game.settings.register(MODULE_ID, "idMisinfoStep", {
+    reg("idMisinfoStep", {
       name: "Misinformation Penalty Threshold",
-      hint: "The margin below DC required to trigger critical failure misinformation (Pathfinder default is -5).",
+      hint: "The margin below DC required to trigger critical failure misinformation (Pathfinder default is 5 / 50 in D200).",
       scope: "world",
       config: true,
       type: Number,
       default: 5
     });
+
+    reg("identifiedDossiers", {
+      name: "Identified Creature Dossiers",
+      scope: "world",
+      config: false,
+      type: Object,
+      default: {}
+    });
   }
 
   static normalizeTraitArray(val) {
-    if (!val) return [];
-    if (val instanceof Set) return Array.from(val);
-    if (Array.isArray(val)) return val;
-    if (typeof val === "object") {
-      const out = [];
-      if (val.value !== undefined) out.push(...this.normalizeTraitArray(val.value));
-      if (val.standard !== undefined) out.push(...this.normalizeTraitArray(val.standard));
-      if (val.base !== undefined) out.push(...this.normalizeTraitArray(val.base));
-      if (val.custom !== undefined) out.push(...this.normalizeTraitArray(val.custom));
-      if (out.length > 0) return out;
-      return Object.values(val);
-    }
-    if (typeof val === "string") return val.split(/[,;]/).map(s => s.trim()).filter(Boolean);
-    return [val];
+    return normalizeTraitArray(val);
   }
 
   static cleanHtml(html) {
-    if (!html) return "";
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    const text = doc.body.textContent || "";
-    return text.replace(/\s+/g, " ").trim();
+    return cleanDescriptionSnippet(html, 400);
+  }
+
+  static extractSize(actor) {
+    return extractSize(actor);
+  }
+
+  static extractTemplates(actor) {
+    return extractTemplates(actor);
+  }
+
+  static extractSubtypes(actor) {
+    return extractSubtypes(actor);
+  }
+
+  static extractSenses(actor) {
+    return extractSenses(actor);
+  }
+
+  static extractSpeeds(actor) {
+    return extractSpeeds(actor);
+  }
+
+  static extractTaxonomy(actor, cfg = null) {
+    return extractTaxonomy(actor, cfg || getIdentifyConfig());
+  }
+
+  /**
+   * Pure evaluation helper for unit testing and live identification.
+   */
+  static evaluateIdentifyRoll({ intel, rollTotal, is10x = true, cfg = getIdentifyConfig() }) {
+    const targetDc = intel.targetDc;
+    const margin = Math.round(rollTotal) - targetDc;
+    const step = Math.max(1, Number(cfg.idMisinfoStep ?? 5)) * (is10x ? 10 : 1);
+    const marginDivisor = 5 * (is10x ? 10 : 1);
+
+    if (margin >= 0) {
+      const picksAllowed = Math.min(INTEL_CATEGORIES.length, 1 + Math.floor(margin / marginDivisor));
+      return { outcome: "success", margin, targetDc, picksAllowed };
+    }
+    if (margin > -step) {
+      return { outcome: "failure", margin, targetDc, picksAllowed: 0 };
+    }
+    const falsePicks = Math.min(INTEL_CATEGORIES.length, Math.max(1, 1 + Math.floor((Math.abs(margin) - step) / marginDivisor)));
+    return { outcome: "misinformation", margin, targetDc, picksAllowed: falsePicks };
+  }
+
+  /**
+   * Compiles final atoms from chosen category IDs (either True Intel or CR-scaled Misinformation).
+   */
+  static compileAtomsForCategories(intel, selectedCategoryIds, outcome, { is10x = true, cfg = getIdentifyConfig() } = {}) {
+    if (outcome === "failure") {
+      return [{
+        id: "failure_generic",
+        category: "failure",
+        traitType: "NONE",
+        factualState: "TRUE_FACT",
+        formattedClaim: "You search your memory, but cannot recall any concrete facts about this creature.",
+        auditData: `Missed DC ${intel.targetDc} within safe failure margin.`
+      }];
+    }
+
+    if (outcome === "misinformation") {
+      if (!cfg.idAutomateMisinfo) {
+        return [{
+          id: "misinfo_manual_prompt",
+          category: "misinformation",
+          traitType: "MANUAL",
+          factualState: "MISINFORMATION",
+          formattedClaim: "[The GM will provide custom folkloric misinformation.]",
+          auditData: "Procedural misinformation disabled; manual GM prompt shown."
+        }];
+      }
+      const atoms = [generateMisinfoIdentityAtom(intel)];
+      const cats = (selectedCategoryIds && selectedCategoryIds.length) ? selectedCategoryIds : ["weaknesses"];
+      for (const catId of cats) {
+        atoms.push(...generateCategoryMisinformation(intel, catId, { is10x }));
+      }
+      return atoms;
+    }
+
+    // Success: always includes Identity + Description Snippet, plus all chosen category buckets
+    const atoms = [intel.identityAtom];
+    const cats = (selectedCategoryIds && selectedCategoryIds.length) ? selectedCategoryIds : ["weaknesses"];
+    for (const catId of cats) {
+      const bucket = intel.buckets[catId] || [];
+      atoms.push(...bucket);
+    }
+    return atoms;
   }
 
   static async identifyTarget(sourceActor = null, targetToken = null) {
@@ -215,28 +338,47 @@ export class MonsterKnowledgeEngine {
     }
 
     if (!token || !token.actor) {
-      ui.notifications.warn("Please target an enemy creature (press 'T' while hovering over it) before identifying.");
+      ui.notifications.warn("Please target a creature token (press 'T' while hovering over it) before identifying.");
       return;
     }
 
     if (token.actor.id === actor.id) {
-      ui.notifications.warn("You cannot identify yourself! Please target an enemy creature.");
+      ui.notifications.warn("You cannot identify yourself! Target another creature first.");
       return;
     }
 
+    const cfg = getIdentifyConfig();
+    const is10x = getSafeSetting("enable10xGranularity", true) !== false && !actor.flags?.[MODULE_ID]?.disable10x;
     const targetActor = token.actor;
-    const taxonomy = this.extractTaxonomy(targetActor);
-    const templates = this.extractTemplates(targetActor);
-    const hasTemplates = templates.length > 0;
+    const intel = scanCreatureIntel(targetActor, { is10x, cfg });
+    const { taxonomy, targetDc } = intel;
+    const speciesKey = makeSpeciesKey(targetActor, taxonomy);
 
-    const is10x = Boolean(game.settings.get(MODULE_ID, "enable10xGranularity"));
-    const isRare = targetActor.getFlag(MODULE_ID, "isRareMonster") || taxonomy.tags.has("rare") || taxonomy.tags.has("uncommon") || hasTemplates;
-    const baseDcMod = isRare ? 15 : 10;
-    const targetDc = is10x ? Math.round((baseDcMod + taxonomy.cr) * 10) : Math.round(baseDcMod + taxonomy.cr);
+    // 1. Optional 1-Attempt-Per-Creature Retry Lock (GMs can always override)
+    if (cfg.idLimitOneAttemptPerCreature && !game.user.isGM) {
+      const priorMap = actor.getFlag?.(MODULE_ID, "idAttemptedSpecies") || {};
+      if (priorMap[speciesKey]) {
+        ui.notifications.warn(`${actor.name} has already attempted to identify this creature type (${taxonomy.typeLabel}). Opening the Party Dossier instead.`);
+        new MonsterDossierApp({ selectedKey: speciesKey }).render({ force: true });
+        return;
+      }
+    }
+
+    // 2. PF1e Untrained Knowledge Cap check (DC > 100 in D200 / 10 in 1x unless Bardic Knowledge)
+    const caps = evaluateIdentifierCapabilities(actor, taxonomy, targetDc, { is10x, cfg });
+    if (caps.blockedUntrained && !game.user.isGM) {
+      ui.notifications.warn(
+        `${actor.name} is untrained in ${taxonomy.skillLabel} and cannot recall details above DC ${caps.untrainedCap} (without Bardic Knowledge or Lore training).`
+      );
+      return;
+    }
+
+    if (caps.bonuses.length > 0 && !cfg.idEnforceBlind) {
+      ui.notifications.info(`Identify Bonuses Detected: ${caps.bonuses.map(b => b.value ? `${b.label} (+${b.value})` : b.label).join(", ")}`);
+    }
 
     const skillKey = taxonomy.skillKey;
-    const enforceBlind = game.settings.get(MODULE_ID, "idEnforceBlind");
-    const rollOptions = enforceBlind ? { rollMode: CONST.DICE_ROLL_MODES.BLIND } : {};
+    const rollOptions = cfg.idEnforceBlind ? { rollMode: CONST.DICE_ROLL_MODES.BLIND } : {};
 
     const msgCountBefore = game.messages?.size || 0;
     const rawRoll = await actor.rollSkill(skillKey, rollOptions);
@@ -266,8 +408,6 @@ export class MonsterKnowledgeEngine {
     };
 
     let rollTotal = extractTotal(rawRoll);
-
-    // Fallback for PF1e v12.1 rollSkill returning a ChatMessage wrapper or empty handle: read latest actor skill roll message
     if (isNaN(rollTotal) && game.messages?.contents?.length > msgCountBefore) {
       const recent = game.messages.contents.slice(msgCountBefore).reverse();
       for (const m of recent) {
@@ -279,738 +419,171 @@ export class MonsterKnowledgeEngine {
     }
 
     if (isNaN(rollTotal)) {
-      console.error("D200 Master | Failed to read roll total from rollSkill:", rawRoll);
+      console.error("D200 GM Tools | Failed to read roll total from rollSkill:", rawRoll);
       return;
     }
 
-    const margin = rollTotal - targetDc;
-    const step = game.settings.get(MODULE_ID, "idMisinfoStep") * (is10x ? 10 : 1);
-    const marginDivisor = 5 * (is10x ? 10 : 1);
+    // Add automatic Inquisitor Monster Lore bonus if detected (when not already baked into roll)
+    const monsterLoreBonus = caps.bonuses.find(b => b.label.startsWith("Monster Lore"))?.value || 0;
+    const effectiveTotal = rollTotal + monsterLoreBonus;
 
-    let outcome = "failure";
-    let atoms = [];
-
-    if (margin >= 0) {
-      outcome = "success";
-      const unlockedCount = 1 + Math.floor(margin / marginDivisor);
-      atoms = this.generateTrueAtoms(targetActor, unlockedCount, taxonomy, templates);
-    } else if (margin > -step) {
-      outcome = "failure";
-      atoms = [{
-        id: "failure_generic",
-        category: "failure",
-        traitType: "NONE",
-        factualState: "TRUE_FACT",
-        formattedClaim: "You search your memory, but fail to recall any distinctive details about this creature.",
-        auditData: `Margin: ${margin} (Failed by less than ${step})`
-      }];
-    } else {
-      outcome = "misinformation";
-      const falseCount = Math.max(1, 1 + Math.floor((Math.abs(margin) - step) / marginDivisor));
-      const autoMisinfo = game.settings.get(MODULE_ID, "idAutomateMisinfo");
-
-      if (autoMisinfo) {
-        atoms = this.generateMisinformationAtoms(targetActor, falseCount, taxonomy, templates);
-      } else {
-        atoms = [{
-          id: "misinfo_manual_prompt",
-          category: "misinformation",
-          traitType: "MANUAL",
-          factualState: "MISINFORMATION",
-          formattedClaim: "[The GM will provide custom folkloric misinformation.]",
-          auditData: `Margin: ${margin} (Misinformation triggered)`
-        }];
-      }
+    // Record attempt on player's own actor flag
+    if (cfg.idLimitOneAttemptPerCreature && actor.setFlag) {
+      try {
+        const priorMap = { ...(actor.getFlag(MODULE_ID, "idAttemptedSpecies") || {}) };
+        priorMap[speciesKey] = Date.now();
+        await actor.setFlag(MODULE_ID, "idAttemptedSpecies", priorMap);
+      } catch (e) {}
     }
 
-    Hooks.call("pf1MonsterIdentification", {
-      sourceActor: actor,
-      targetToken: token,
-      outcome,
-      margin,
-      targetDc,
-      atoms
-    });
+    const evalRes = this.evaluateIdentifyRoll({ intel, rollTotal: effectiveTotal, is10x, cfg });
+    const { outcome, margin, picksAllowed } = evalRes;
 
-    await this.dispatchResults({
-      sourceActor: actor,
-      targetToken: token,
-      outcome,
-      margin,
-      targetDc,
-      taxonomy,
-      atoms
-    });
-  }
-
-  static extractSize(actor) {
-    const raw = actor.system.traits?.size;
-    if (raw === undefined || raw === null) return "";
-    let val = raw;
-    if (typeof raw === "object") {
-      val = raw.base ?? raw.value ?? raw.total ?? raw.label ?? "";
-    }
-    val = String(val).toLowerCase().trim();
-
-    const sizeMap = {
-      "0": "Fine", fine: "Fine",
-      "1": "Diminutive", dim: "Diminutive", diminutive: "Diminutive",
-      "2": "Tiny", tiny: "Tiny",
-      "3": "Small", sm: "Small", small: "Small",
-      "4": "Medium", med: "Medium", medium: "Medium",
-      "5": "Large", lg: "Large", large: "Large",
-      "6": "Huge", huge: "Huge",
-      "7": "Gargantuan", grg: "Gargantuan", gargantuan: "Gargantuan",
-      "8": "Colossal", col: "Colossal", colossal: "Colossal"
-    };
-
-    return sizeMap[val] || (val ? val.charAt(0).toUpperCase() + val.slice(1) : "");
-  }
-
-  static extractTemplates(actor) {
-    const templates = [];
-    const seenNames = new Set();
-
-    const record = (name, desc = "") => {
-      if (!name || typeof name !== "string") return;
-      const cleanName = name.trim();
-      const lower = cleanName.toLowerCase();
-      if (!cleanName || seenNames.has(lower)) return;
-      seenNames.add(lower);
-      templates.push({
-        name: cleanName,
-        description: this.cleanHtml(desc)
+    const finalizeWithCategories = async (chosenCats) => {
+      const atoms = this.compileAtomsForCategories(intel, chosenCats, outcome, { is10x, cfg });
+      Hooks.call("pf1MonsterIdentification", {
+        sourceActor: actor,
+        targetToken: token,
+        outcome,
+        margin,
+        targetDc,
+        chosenCategories: chosenCats,
+        atoms
+      });
+      await this.dispatchResults({
+        sourceActor: actor,
+        targetToken: token,
+        targetActor,
+        intel,
+        speciesKey,
+        outcome,
+        margin,
+        targetDc,
+        taxonomy,
+        chosenCategories: chosenCats,
+        atoms,
+        is10x,
+        monsterLoreBonus
       });
     };
 
-    if (actor.itemTypes?.template) {
-      actor.itemTypes.template.forEach(i => record(i.name, i.system?.description?.value));
+    // Interactive Category Recall Picker (both on Success AND seamlessly on Blind Misinformation!)
+    const shouldShowPicker = cfg.idPlayerCategoryChoice
+      && picksAllowed > 0
+      && (outcome === "success" || (outcome === "misinformation" && cfg.idAutomateMisinfo));
+
+    if (shouldShowPicker) {
+      new MonsterRecallPickerApp({
+        sourceActor: actor,
+        targetToken: token,
+        intel,
+        outcome,
+        picksAllowed,
+        isBlind: cfg.idEnforceBlind,
+        onConfirm: finalizeWithCategories
+      }).render({ force: true });
+      return;
     }
 
-    actor.items?.forEach(i => {
-      const sType = (i.system?.subType || i.system?.featType || "").toLowerCase();
-      if (i.type === "template" || sType === "template") {
-        record(i.name, i.system?.description?.value);
-      }
-      const itemTags = this.normalizeTraitArray(i.system?.tags);
-      if (itemTags.some(t => String(t).toLowerCase().includes("template"))) {
-        record(i.name, i.system?.description?.value);
-      }
-    });
-
-    const directTemplates = actor.system?.details?.templates || actor.system?.traits?.templates || actor.system?.details?.template;
-    if (Array.isArray(directTemplates) || directTemplates instanceof Set) {
-      Array.from(directTemplates).forEach(t => typeof t === "object" ? record(t.name, t.description) : record(t));
-    } else if (typeof directTemplates === "string") {
-      directTemplates.split(/[,;]/).forEach(t => record(t));
-    }
-
-    return templates;
+    // Auto-Prioritized Tactical Reveal (or clean Failure)
+    const defaultPriorityOrder = ["weaknesses", "defenses", "specials", "spells", "combat", "ecology"];
+    const autoCats = picksAllowed > 0 ? defaultPriorityOrder.slice(0, picksAllowed) : [];
+    await finalizeWithCategories(autoCats);
   }
 
-  static extractSubtypes(actor) {
-    const rawSet = new Set();
-    const scan = (v) => {
-      if (!v) return;
-      if (Array.isArray(v) || v instanceof Set) {
-        for (const item of v) scan(item);
-      } else if (typeof v === "object") {
-        if (v.value) scan(v.value);
-        if (v.custom) scan(v.custom);
-        if (v.total) scan(v.total);
-      } else if (typeof v === "string") {
-        v.split(/[,;/|]/).map(s => s.trim()).filter(Boolean).forEach(s => {
-          const lower = s.toLowerCase();
-          if (!NON_SUBTYPE_TAGS.has(lower)) rawSet.add(lower);
-        });
-      }
-    };
-
-    scan(actor.system?.traits?.st);
-    scan(actor.system?.traits?.subTypes);
-    scan(actor.system?.traits?.subtypes);
-    scan(actor.system?.details?.subType);
-    scan(actor.system?.details?.subtypes);
-
-    const raceItem = actor.race || actor.items?.find(i => i.type === "race");
-    if (raceItem) {
-      scan(raceItem.system?.subType);
-      scan(raceItem.system?.subTypes);
-      scan(raceItem.system?.subtypes);
-      scan(raceItem.system?.st);
-      if (raceItem.name && typeof raceItem.name === "string") {
-        const rName = raceItem.name.toLowerCase().trim();
-        if (rName.includes("goblin") && !rawSet.has("goblinoid")) rawSet.add("goblinoid");
-      }
-    }
-
-    const fullName = `${actor.name || ""} ${actor.token?.name || ""}`.toLowerCase();
-    const commonChecks = ["goblin", "orc", "kobold", "elf", "dwarf", "gnome", "halfling", "giant", "aquatic"];
-    for (const c of commonChecks) {
-      if (fullName.includes(c)) {
-        rawSet.add(c === "goblin" ? "goblinoid" : c);
-      }
-    }
-
-    return [...rawSet].map(s => s.charAt(0).toUpperCase() + s.slice(1));
-  }
-
-  static extractSenses(actor) {
-    const senses = actor.system.traits?.senses;
-    if (!senses) return "";
-    if (typeof senses === "string") return senses.trim();
-
-    const num = (v) => (typeof v === "object" && v !== null) ? (v.total ?? v.value ?? 0) : (Number(v) || 0);
-    const parts = [];
-
-    if (num(senses.dv) > 0) parts.push(`Darkvision ${num(senses.dv)} ft.`);
-    if (senses.ll?.enabled) parts.push("Low-Light Vision");
-    if (num(senses.bs) > 0) parts.push(`Blindsight ${num(senses.bs)} ft.`);
-    if (num(senses.bse) > 0) parts.push(`Blindsense ${num(senses.bse)} ft.`);
-    if (num(senses.ts) > 0) parts.push(`Tremorsense ${num(senses.ts)} ft.`);
-    if (num(senses.sc) > 0) parts.push(`Scent ${num(senses.sc)} ft.`);
-    if (num(senses.ls) > 0) parts.push(`Lifesense ${num(senses.ls)} ft.`);
-    if (num(senses.ths) > 0) parts.push(`Thoughtsense ${num(senses.ths)} ft.`);
-    if (num(senses.tr) > 0) parts.push(`True Seeing ${num(senses.tr)} ft.`);
-    if (senses.si) parts.push("See Invisibility");
-    if (senses.sid) parts.push("See in Darkness");
-
-    if (senses.custom && typeof senses.custom === "string" && senses.custom.trim()) {
-      parts.push(senses.custom.trim());
-    }
-    if (senses.value && typeof senses.value === "string" && senses.value.trim()) {
-      parts.push(senses.value.trim());
-    }
-
-    return [...new Set(parts)].join(", ");
-  }
-
-  static extractSpeeds(actor) {
-    const speedObj = actor.system.attributes?.speed;
-    if (!speedObj) return "";
-    const speeds = [];
-
-    const land = speedObj.land?.total ?? speedObj.land?.base;
-    if (land) speeds.push(`Land ${land} ft.`);
-    const fly = speedObj.fly?.total ?? speedObj.fly?.base;
-    if (fly) speeds.push(`Fly ${fly} ft.`);
-    const swim = speedObj.swim?.total ?? speedObj.swim?.base;
-    if (swim) speeds.push(`Swim ${swim} ft.`);
-    const climb = speedObj.climb?.total ?? speedObj.climb?.base;
-    if (climb) speeds.push(`Climb ${climb} ft.`);
-    const burrow = speedObj.burrow?.total ?? speedObj.burrow?.base;
-    if (burrow) speeds.push(`Burrow ${burrow} ft.`);
-
-    return speeds.join(", ");
-  }
-
-  static extractTaxonomy(actor) {
-    const rawType = (actor.system.traits?.creatureType || "humanoid").toLowerCase().replace(/[^a-z]/g, "");
-    const skillKey = CREATURE_TYPE_SKILLS[rawType] || "kna";
-    const subtypes = this.extractSubtypes(actor);
-
-    const rawTags = this.normalizeTraitArray(actor.system.tags);
-    const tags = new Set(rawTags.map(t => String(t).toLowerCase().trim()));
-    const cr = Number(actor.system.details?.cr?.total ?? actor.system.details?.cr?.base ?? 1);
-
-    return {
-      type: rawType,
-      skillKey,
-      subtypes,
-      tags,
-      cr: isNaN(cr) ? 1 : cr
-    };
-  }
-
-  static generateTrueAtoms(actor, count, taxonomy, templates) {
-    const sizeStr = this.extractSize(actor);
-    const sizeCategory = sizeStr ? ` ${sizeStr.toUpperCase()}` : "";
-    const typeLabel = taxonomy.type.toUpperCase();
-    const formattedSubtypes = taxonomy.subtypes.join(", ");
-    const subTypeStr = formattedSubtypes ? ` (${formattedSubtypes})` : "";
-
-    const lockedFirstAtom = {
-      id: "id_classification",
-      category: "identity",
-      traitType: "IDENTITY",
-      factualState: "TRUE_FACT",
-      formattedClaim: `Classified as a${sizeCategory} creature of the <strong>${typeLabel}${subTypeStr}</strong> classification.`,
-      auditData: `Type: ${taxonomy.type}, Subtypes: [${taxonomy.subtypes.join(", ")}], Size: ${sizeStr || "unspecified"}`
-    };
-
-    if (count <= 1) return [lockedFirstAtom];
-
-    const candidatePool = [];
-    const is10x = Boolean(game.settings.get(MODULE_ID, "enable10xGranularity"));
-
-    if (templates.length > 0) {
-      templates.forEach((t, idx) => {
-        const lowerName = t.name.toLowerCase();
-        let desc = STANDARD_TEMPLATES[lowerName] || t.description;
-        if (desc && desc.length > 250) desc = desc.slice(0, 247) + "...";
-
-        const claimText = desc
-          ? `Altered by the <strong>${t.name}</strong> template: ${desc}`
-          : `Distinguished as an abnormal specimen possessing the <strong>${t.name}</strong> template.`;
-
-        candidatePool.push({
-          id: `id_template_${idx}`,
-          category: "template",
-          traitType: "TEMPLATE",
-          factualState: "TRUE_FACT",
-          formattedClaim: claimText,
-          auditData: `Template: ${t.name}`
-        });
-      });
-    }
-
-    const ac = actor.system.attributes?.ac;
-    if (ac) {
-      const normal = ac.normal?.total ?? 10;
-      const touch = ac.touch?.total ?? 10;
-      const flat = ac.flatFooted?.total ?? 10;
-
-      const spread = is10x ? 8 : 1;
-      const step = is10x ? 5 : 1;
-      const lowAc = Math.floor((normal - spread) / step) * step;
-      const highAc = Math.ceil((normal + spread) / step) * step;
-
-      let tier = "Moderate";
-      const normalizedAc = is10x ? normal / 10 : normal;
-      if (normalizedAc < 12) tier = "Lightly Protected";
-      else if (normalizedAc <= 15) tier = "Moderate";
-      else if (normalizedAc <= 19) tier = "Heavily Armored";
-      else if (normalizedAc <= 24) tier = "Fortified Shielding";
-      else tier = "Impenetrable Bastion";
-
-      let tacticalNote = "";
-      if (touch <= (normal - (is10x ? 25 : 3))) {
-        tacticalNote = " Relies heavily on physical shielding or thick hide; touch attacks easily bypass its armor.";
-      } else if (touch >= (normal - (is10x ? 5 : 1))) {
-        tacticalNote = " Exceptionally nimble; touch attacks struggle to find an opening.";
-      }
-
-      candidatePool.push({
-        id: "def_ac_profile",
-        category: "defense",
-        traitType: "ARMOR_PROFILE",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Armor Assessment: <strong>${tier}</strong> (estimated AC bracket <strong>${lowAc}–${highAc}</strong>).${tacticalNote}`,
-        auditData: `AC: ${normal} (Touch: ${touch}, Flat-Footed: ${flat})`
-      });
-    }
-
-    const hpObj = actor.system.attributes?.hp;
-    const maxHp = Number(hpObj?.max ?? hpObj?.value);
-    if (!isNaN(maxHp) && maxHp > 0) {
-      const hpStep = is10x ? 5 : 1;
-      const lowHp = Math.max(1, Math.floor((maxHp * 0.85) / hpStep) * hpStep);
-      const highHp = Math.ceil((maxHp * 1.15) / hpStep) * hpStep;
-
-      let vitTier = "Average Durability";
-      const normalizedHp = is10x ? maxHp / 10 : maxHp;
-      if (normalizedHp < 15) vitTier = "Fragile / Low Endurance";
-      else if (normalizedHp <= 40) vitTier = "Moderate Durability";
-      else if (normalizedHp <= 85) vitTier = "Sturdy / Resilient";
-      else if (normalizedHp <= 160) vitTier = "Massive Reserves";
-      else vitTier = "Colossal Vitality";
-
-      candidatePool.push({
-        id: "def_vitality_profile",
-        category: "defense",
-        traitType: "VITALITY_PROFILE",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Vitality Assessment: <strong>${vitTier}</strong> (estimated durability between <strong>${lowHp}–${highHp} HP</strong>).`,
-        auditData: `Exact Max HP: ${maxHp}`
-      });
-    }
-
-    const senseStr = this.extractSenses(actor);
-    const speedStr = this.extractSpeeds(actor);
-    const infoParts = [];
-    if (senseStr) infoParts.push(`Senses: ${senseStr}`);
-    if (speedStr) infoParts.push(`Speed: ${speedStr}`);
-    if (infoParts.length > 0) {
-      candidatePool.push({
-        id: "id_senses",
-        category: "identity",
-        traitType: "SENSES_MOBILITY",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Locomotion & Awareness: <strong>${infoParts.join(" | ")}</strong>.`,
-        auditData: `${infoParts.join(" | ")}`
-      });
-    }
-
-    const saves = actor.system.attributes?.savingThrows || {};
-    const f = saves.fort?.total ?? 0;
-    const r = saves.ref?.total ?? 0;
-    const w = saves.will?.total ?? 0;
-    let lowestSave = "Fortitude";
-    if (r < f && r <= w) lowestSave = "Reflex";
-    else if (w < f && w < r) lowestSave = "Will";
-
-    candidatePool.push({
-      id: "weak_save",
-      category: "weakness",
-      traitType: "SAVE_WEAKNESS",
-      factualState: "TRUE_FACT",
-      formattedClaim: `Tactical deficiency noted: Its <strong>${lowestSave}</strong> save is its most exploitable defense.`,
-      auditData: `Saves: Fort +${f}, Ref +${r}, Will +${w}`
-    });
-
-    const drList = this.normalizeTraitArray(actor.system.traits?.dr);
-    if (drList.length > 0) {
-      candidatePool.push({
-        id: "def_dr",
-        category: "defense",
-        traitType: "DR",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Possesses Damage Reduction penetrated only by <strong>${drList.map(d => (typeof d === "object" ? d.operator : d)).filter(Boolean).join(" or ") || "specific armaments"}</strong>.`,
-        auditData: `DR: ${drList.map(d => (typeof d === "object" ? `${d.amount}/${d.operator || "—"}` : d)).join(", ")}`
-      });
-    }
-
-    const eres = this.normalizeTraitArray(actor.system.traits?.eres);
-    if (eres.length > 0) {
-      const resLabels = eres.map(r => typeof r === "object" ? (r.name || r.operator || r.type) : r).filter(Boolean);
-      if (resLabels.length > 0) {
-        candidatePool.push({
-          id: "def_eres",
-          category: "defense",
-          traitType: "ENERGY_RESIST",
-          factualState: "TRUE_FACT",
-          formattedClaim: `Naturally resistant to <strong>${resLabels.join(", ")}</strong> damage.`,
-          auditData: `Resistances: ${resLabels.join(", ")}`
-        });
-      }
-    }
-
-    const di = this.normalizeTraitArray(actor.system.traits?.di);
-    if (di.length > 0) {
-      const immLabels = di.map(d => typeof d === "object" ? (d.name || d.operator || d.type) : d).filter(Boolean);
-      if (immLabels.length > 0) {
-        candidatePool.push({
-          id: "def_di",
-          category: "defense",
-          traitType: "ENERGY_IMMUNITY",
-          factualState: "TRUE_FACT",
-          formattedClaim: `Completely immune to <strong>${immLabels.join(", ")}</strong> effects.`,
-          auditData: `Immunities: ${immLabels.join(", ")}`
-        });
-      }
-    }
-
-    if (drList.length === 0 && eres.length === 0 && di.length === 0) {
-      candidatePool.push({
-        id: "def_mundane_resilience",
-        category: "defense",
-        traitType: "DEFENSIVE_ABSENCE",
-        factualState: "TRUE_FACT",
-        formattedClaim: "Possesses no supernatural Damage Reduction or elemental immunities; fully vulnerable to standard weapon strikes.",
-        auditData: "Target possesses no DR, ER, or DI."
-      });
-    }
-
-    const dv = this.normalizeTraitArray(actor.system.traits?.dv);
-    if (dv.length > 0) {
-      const vulnLabels = dv.map(d => typeof d === "object" ? (d.name || d.operator || d.type) : d).filter(Boolean);
-      if (vulnLabels.length > 0) {
-        candidatePool.push({
-          id: "weak_vuln",
-          category: "weakness",
-          traitType: "ENERGY_VULN",
-          factualState: "TRUE_FACT",
-          formattedClaim: `Suffers crippling vulnerability (+50% damage) to <strong>${vulnLabels.join(", ")}</strong> damage.`,
-          auditData: `Vulnerabilities: ${vulnLabels.join(", ")}`
-        });
-      }
-    }
-
-    const weapons = actor.items.filter(i => i.type === "weapon" && i.system?.equipped);
-    if (weapons.length > 0) {
-      candidatePool.push({
-        id: "off_arsenal",
-        category: "offense",
-        traitType: "WEAPONRY",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Combat Arsenal: Equipped with <strong>${weapons.slice(0, 3).map(w => w.name).join(", ")}</strong>.`,
-        auditData: `Equipped Weapons: ${weapons.map(w => w.name).join(", ")}`
-      });
-    }
-
-    const feats = actor.items.filter(i => i.type === "feat" && (i.system?.subType || "") !== "template");
-    if (feats.length > 0) {
-      const featSample = feats.slice(0, 3).map(f => f.name).join(", ");
-      candidatePool.push({
-        id: "feat_tactics",
-        category: "tactics",
-        traitType: "NOTABLE_FEATS",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Combat Capabilities: Trained in <strong>${featSample}</strong>.`,
-        auditData: `Feats: ${featSample}`
-      });
-    }
-
-    const trainedSkills = Object.entries(actor.system.skills || {})
-      .filter(([k, s]) => (s.ranks ?? s.rank ?? 0) > 0 || Math.abs(s.mod ?? 0) > 0)
-      .sort((a, b) => (b[1].mod ?? 0) - (a[1].mod ?? 0))
-      .slice(0, 2);
-
-    if (trainedSkills.length > 0) {
-      const skillText = trainedSkills.map(([k, s]) => {
-        const name = s.name || pf1.config?.skills?.[k] || k;
-        return `${name} (+${s.mod ?? 0})`;
-      }).join(", ");
-
-      candidatePool.push({
-        id: "skill_proficiency",
-        category: "skills",
-        traitType: "SKILL_PROFICIENCY",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Exceptional Proficiencies: Highly trained in <strong>${skillText}</strong>.`,
-        auditData: `Skills: ${skillText}`
-      });
-    }
-
-    const matchedLoreKey = taxonomy.subtypes.map(s => s.toLowerCase()).find(s => LORE_REPOSITORY[s]) || (LORE_REPOSITORY[taxonomy.type] ? taxonomy.type : null);
-    if (matchedLoreKey && LORE_REPOSITORY[matchedLoreKey]) {
-      candidatePool.push({
-        id: "ecology_lore",
-        category: "ecology",
-        traitType: "BEHAVIORAL_LORE",
-        factualState: "TRUE_FACT",
-        formattedClaim: `Behavior & Ecology: ${LORE_REPOSITORY[matchedLoreKey]}`,
-        auditData: `Lore matched to key: ${matchedLoreKey}`
-      });
-    }
-
-    for (let i = candidatePool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [candidatePool[i], candidatePool[j]] = [candidatePool[j], candidatePool[i]];
-    }
-
-    const selected = [lockedFirstAtom];
-    for (const cand of candidatePool) {
-      if (selected.length >= count) break;
-      selected.push(cand);
-    }
-
-    return selected;
-  }
-
-  static generateMisinformationAtoms(actor, count, taxonomy, templates) {
-    const candidatePool = [];
-    const is10x = Boolean(game.settings.get(MODULE_ID, "enable10xGranularity"));
-
-    const cleanElement = (entry) => {
-      if (!entry) return "";
-      if (typeof entry === "string") return entry.toLowerCase().trim();
-      if (typeof entry === "object") return String(entry.operator || entry.name || entry.type || entry.value || "").toLowerCase().trim();
-      return "";
-    };
-
-    if (templates.length > 0) {
-      candidatePool.push({
-        id: "mis_template_sickly",
-        category: "template",
-        traitType: "TEMPLATE",
-        factualState: "MISINFORMATION",
-        formattedClaim: "Displays severe malnourishment and stunted growth; treat as a sickly juvenile with reduced physical defenses.",
-        auditData: `Told PC: Sickly juvenile. True Templates: [${templates.map(t => t.name).join(", ")}]`
-      });
-    }
-
-    const phantom = PHANTOM_TEMPLATES[Math.floor(Math.random() * PHANTOM_TEMPLATES.length)];
-    candidatePool.push({
-      id: "mis_phantom_template",
-      category: "template",
-      traitType: "TEMPLATE",
-      factualState: "MISINFORMATION",
-      formattedClaim: phantom.claim,
-      auditData: `${phantom.audit} (Creature has no such template)`
-    });
-
-    candidatePool.push({
-      id: "mis_ac_fragile",
-      category: "defense",
-      traitType: "ARMOR_PROFILE",
-      factualState: "MISINFORMATION",
-      formattedClaim: is10x
-        ? "Armor Assessment: <strong>Lightly Protected</strong> (estimated AC bracket <strong>85–105</strong>); weapons will easily find clean purchase."
-        : "Armor Assessment: <strong>Lightly Protected</strong> (estimated AC bracket <strong>9–11</strong>); weapons will easily find clean purchase.",
-      auditData: `Told PC: Frail AC bracket. True AC: ${actor.system.attributes?.ac?.normal?.total ?? "Unknown"}`
-    });
-
-    candidatePool.push({
-      id: "mis_hp_massive",
-      category: "defense",
-      traitType: "VITALITY_PROFILE",
-      factualState: "MISINFORMATION",
-      formattedClaim: is10x
-        ? "Vitality Assessment: <strong>Massive Reserves</strong> (estimated durability between <strong>140–180 HP</strong>); prepare for prolonged attrition."
-        : "Vitality Assessment: <strong>Massive Reserves</strong> (estimated durability between <strong>35–50 HP</strong>); prepare for prolonged attrition.",
-      auditData: `Told PC: Massive HP reserve. True HP: ${actor.system.attributes?.hp?.max ?? "Unknown"}`
-    });
-
-    const rawDi = this.normalizeTraitArray(actor.system.traits?.di);
-    const rawDv = this.normalizeTraitArray(actor.system.traits?.dv);
-    const rawRes = this.normalizeTraitArray(actor.system.traits?.eres);
-
-    const trueDi = rawDi.map(cleanElement).filter(Boolean);
-    const trueDv = rawDv.map(cleanElement).filter(Boolean);
-    const trueRes = rawRes.map(cleanElement).filter(Boolean);
-    const neutralElements = ELEMENT_POOL.filter(e => !trueDi.includes(e) && !trueDv.includes(e) && !trueRes.includes(e));
-
-    const elementA = neutralElements[0] || "fire";
-    const elementB = neutralElements[1] || "cold";
-
-    candidatePool.push({
-      id: `mis_vuln_${elementA}`,
-      category: "weakness",
-      traitType: "ENERGY_VULN",
-      factualState: "MISINFORMATION",
-      formattedClaim: `Suffers crippling vulnerability (+50% damage) to <strong>${elementA.toUpperCase()}</strong> damage.`,
-      auditData: `Told PC: Vulnerable to ${elementA}. True Immunities: [${trueDi.join(", ")}], Vulnerabilities: [${trueDv.join(", ")}]`
-    });
-
-    candidatePool.push({
-      id: `mis_resist_${elementB}`,
-      category: "defense",
-      traitType: "ENERGY_RESIST",
-      factualState: "MISINFORMATION",
-      formattedClaim: `Its anatomy naturally absorbs and completely negates <strong>${elementB.toUpperCase()}</strong> damage.`,
-      auditData: `Told PC: Resists ${elementB}. True Resistances: [${trueRes.join(", ")}]`
-    });
-
-    const trueDr = this.normalizeTraitArray(actor.system.traits?.dr);
-    const trueBypasses = trueDr.map(d => String(typeof d === "object" ? (d.operator || "") : d).toLowerCase());
-    const falseBypasses = DR_BYPASS_POOL.filter(m => !trueBypasses.includes(m));
-    const falseMaterial = falseBypasses[Math.floor(Math.random() * falseBypasses.length)] || "cold iron";
-
-    candidatePool.push({
-      id: "mis_dr_bypass",
-      category: "defense",
-      traitType: "DR",
-      factualState: "MISINFORMATION",
-      formattedClaim: `Possesses supernatural Damage Reduction penetrated only by weapons forged from <strong>${falseMaterial.toUpperCase()}</strong>.`,
-      auditData: `Told PC: DR bypassed by ${falseMaterial}. True DR: ${trueDr.map(d => (typeof d === "object" ? `${d.amount}/${d.operator}` : d)).join(", ") || "None"}`
-    });
-
-    const saves = actor.system.attributes?.savingThrows || {};
-    const savePairs = [
-      { name: "Fortitude", val: saves.fort?.total ?? 0 },
-      { name: "Reflex", val: saves.ref?.total ?? 0 },
-      { name: "Will", val: saves.will?.total ?? 0 }
-    ].sort((a, b) => b.val - a.val);
-
-    const falseWeakness = savePairs[0].name;
-    const lowestSaveName = savePairs[2]?.name || "Will";
-    const lowestSaveVal = savePairs[2]?.val ?? 0;
-
-    candidatePool.push({
-      id: "mis_save_defect",
-      category: "weakness",
-      traitType: "SAVE_WEAKNESS",
-      factualState: "MISINFORMATION",
-      formattedClaim: `Tactical deficiency noted: Its <strong>${falseWeakness.toUpperCase()}</strong> save is by far its weakest defense.`,
-      auditData: `Told PC to target ${falseWeakness} (+${savePairs[0].val}). Lowest save is actually ${lowestSaveName} (+${lowestSaveVal})`
-    });
-
-    candidatePool.push({
-      id: "mis_tactical_flank",
-      category: "tactics",
-      traitType: "TACTICAL_FLAW",
-      factualState: "MISINFORMATION",
-      formattedClaim: "Displays sluggish spatial awareness; it is completely unable to defend against flanking maneuvers.",
-      auditData: "Told PC: Cannot handle flanking. (False claim)"
-    });
-
-    const typeKey = ARCHETYPE_MISINFO_POOL[taxonomy.type] ? taxonomy.type : "default";
-    const archetypeList = ARCHETYPE_MISINFO_POOL[typeKey] || ARCHETYPE_MISINFO_POOL.default;
-    archetypeList.forEach((text, i) => {
-      candidatePool.push({
-        id: `mis_archetype_${i}`,
-        category: "offense",
-        traitType: "SPECIAL_ATTACK",
-        factualState: "MISINFORMATION",
-        formattedClaim: text,
-        auditData: `Attributed Archetype Feature (${typeKey}) to ${actor.name}`
-      });
-    });
-
-    const folkMyths = [
-      "Averse to crossing running water under its own power.",
-      "Compulsively halts to inspect intricate geometric patterns or count spilled grains.",
-      "Terrified of direct natural sunlight or bright alchemical flares; easily blinded.",
-      "Repelled by the strong scent of crushed garlic, rock salt, or holy water."
-    ];
-    folkMyths.forEach((myth, idx) => {
-      candidatePool.push({
-        id: `mis_myth_${idx}`,
-        category: "ecology",
-        traitType: "BEHAVIORAL_LORE",
-        factualState: "MISINFORMATION",
-        formattedClaim: `Folkloric Superstition: ${myth}`,
-        auditData: `False Folk Myth attributed to ${actor.name}`
-      });
-    });
-
-    for (let i = candidatePool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [candidatePool[i], candidatePool[j]] = [candidatePool[j], candidatePool[i]];
-    }
-
-    return candidatePool.slice(0, Math.max(1, count));
-  }
-
-  static async dispatchResults({ sourceActor, targetToken, outcome, margin, targetDc, taxonomy, atoms }) {
-    const rawSkillName = sourceActor.system.skills[taxonomy.skillKey]?.name
-      || (pf1.config?.skills?.[taxonomy.skillKey] ? game.i18n.localize(pf1.config.skills[taxonomy.skillKey]) : null)
+  static async dispatchResults({
+    sourceActor,
+    targetToken,
+    targetActor,
+    intel,
+    speciesKey,
+    outcome,
+    margin,
+    targetDc,
+    taxonomy,
+    chosenCategories = [],
+    atoms,
+    is10x = true,
+    monsterLoreBonus = 0,
+    isGmReveal = false,
+    broadcastPublic = false
+  }) {
+    const rawSkillName = sourceActor?.system?.skills?.[taxonomy.skillKey]?.name
+      || taxonomy.skillLabel
+      || KNOWLEDGE_SKILL_LABELS[taxonomy.skillKey]
       || "Knowledge";
 
-    let crDisplay = String(taxonomy.cr);
-    if (Math.abs(taxonomy.cr - 1 / 3) < 0.05 || taxonomy.cr === 0.3375) crDisplay = "1/3";
-    else if (Math.abs(taxonomy.cr - 1 / 2) < 0.05) crDisplay = "1/2";
-    else if (Math.abs(taxonomy.cr - 1 / 4) < 0.05) crDisplay = "1/4";
-    else if (Math.abs(taxonomy.cr - 1 / 8) < 0.05) crDisplay = "1/8";
+    const crDisplay = formatCrDisplay(taxonomy.cr);
+    const headerTitle = (outcome === "success" || isGmReveal)
+      ? (targetToken?.name || targetActor?.name || "Identified Creature")
+      : (outcome === "misinformation" ? (targetToken?.name || "Recalled Creature") : "Unidentified Creature");
 
-    const headerTitle = outcome === "success" ? (targetToken.name || "Identified Creature") : "Unidentified Creature";
-    const targetImg = targetToken.document?.texture?.src
-      || targetToken.texture?.src
-      || targetToken.actor?.img
+    const targetImg = targetToken?.document?.texture?.src
+      || targetToken?.texture?.src
+      || targetActor?.img
       || "icons/svg/mystery-man.svg";
 
+    const borderCol = isGmReveal ? "#d4af37" : outcome === "failure" ? "#7f8c8d" : "#2ecc71";
+    const subline = isGmReveal
+      ? `<strong>Gamemaster</strong> reveals additional field intelligence:`
+      : `<strong>${escHtml(sourceActor?.name || "Character")}</strong> recalls the following via <em>${escHtml(rawSkillName)}</em>${monsterLoreBonus > 0 ? ` (+${monsterLoreBonus} Monster Lore)` : ""}:`;
+
     const playerCardHtml = `
-      <div class="pf1 chat-card monster-id-card aeris-knowledge-card">
-        <header class="card-header flexrow" style="display:flex; align-items:center; gap:8px; border-bottom:1px solid #747d8c; padding-bottom:4px; margin-bottom:6px;">
-          <img src="${targetImg}" width="32" height="32" style="border-radius:4px;" />
-          <h3 style="margin:0; font-size:1.1em;">${headerTitle}</h3>
+      <div class="pf1 chat-card monster-id-card aeris-knowledge-card" style="border-left:4px solid ${borderCol}; padding:6px 8px;">
+        <header class="card-header flexrow" style="display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid rgba(255,255,255,0.16); padding-bottom:5px; margin-bottom:6px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <img src="${escHtml(targetImg)}" width="34" height="34" style="border-radius:4px; border:1px solid rgba(212,175,55,0.45);" />
+            <div>
+              <h3 style="margin:0; font-size:1.05em;">${escHtml(headerTitle)}</h3>
+              <div style="font-size:0.78em; opacity:0.8;">${escHtml(taxonomy.typeLabel)}${taxonomy.subtypes?.length && (outcome === "success" || isGmReveal) ? ` (${escHtml(taxonomy.subtypes.join(", "))})` : ""}</div>
+            </div>
+          </div>
+          <button type="button" class="aeris-open-dossier-btn" data-species="${escHtml(speciesKey)}" style="width:auto; font-size:0.76em; padding:2px 7px; cursor:pointer;">Dossier</button>
         </header>
-        <div class="card-content" style="font-size:0.9em; line-height:1.4;">
-          <p style="margin-bottom:4px;"><strong>${sourceActor.name}</strong> recalls the following lore via <em>${rawSkillName}</em>:</p>
-          <ul style="padding-left:18px; margin:4px 0;">
-            ${atoms.map(a => `<li style="margin-bottom:3px;">${a.formattedClaim}</li>`).join("")}
+        <div class="card-content" style="font-size:0.88em; line-height:1.42;">
+          <p style="margin:0 0 5px 0;">${subline}</p>
+          <ul style="padding-left:16px; margin:4px 0;">
+            ${atoms.map(a => `<li style="margin-bottom:4px;">${a.formattedClaim}</li>`).join("")}
           </ul>
         </div>
       </div>
     `;
 
     const gmPayload = {
-      sourceActorName: sourceActor.name,
-      targetTokenName: targetToken.name || "Target",
+      speciesKey,
+      targetActorId: targetActor?.id || targetToken?.actor?.id || null,
+      sourceActorId: sourceActor?.id || null,
+      sourceActorName: sourceActor?.name || "GM",
+      targetTokenName: targetToken?.name || targetActor?.name || "Target",
       targetTokenImg: targetImg,
       skillName: rawSkillName,
+      taxonomy: {
+        type: taxonomy.type,
+        typeLabel: taxonomy.typeLabel,
+        detectedSource: taxonomy.detectedSource,
+        subtypes: taxonomy.subtypes || [],
+        rarity: taxonomy.rarity,
+        cr: taxonomy.cr
+      },
       targetDc,
       crDisplay,
       outcome,
       margin,
-      atoms
+      is10x,
+      isGmReveal,
+      chosenCategories,
+      atoms,
+      allBuckets: intel?.buckets || null
     };
 
     MonsterKnowledgeEngine.lastAuditPayload = gmPayload;
 
+    if (game.user?.isGM) {
+      await recordDossierEntry(gmPayload);
+    }
+
     const gmRecipients = ChatMessage.getWhisperRecipients("GM").map(u => u.id);
-    const whisperList = [...new Set([game.user.id, ...gmRecipients])];
+    const whisperList = broadcastPublic ? [] : [...new Set([game.user.id, ...gmRecipients])];
 
     await ChatMessage.create({
       speaker: ChatMessage.getSpeaker({ actor: sourceActor }),
@@ -1023,72 +596,88 @@ export class MonsterKnowledgeEngine {
       }
     });
 
-    if (game.user.isGM) {
-      new MonsterKnowledgeAuditDialog(gmPayload).render({ force: true });
+    if (game.user?.isGM && !isGmReveal) {
+      const cfg = getIdentifyConfig();
+      if (cfg.autoOpenAuditOnIdentify) {
+        new MonsterKnowledgeAuditDialog(gmPayload).render({ force: true });
+      }
     }
   }
 }
 
-export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
-  constructor(payload, options = {}) {
+// ─── INTERACTIVE PLAYER CATEGORY RECALL PICKER (APPLICATIONV2) ──────────────
+
+export class MonsterRecallPickerApp extends ApplicationV2 {
+  constructor({ sourceActor, targetToken, intel, outcome, picksAllowed, isBlind = true, onConfirm }, options = {}) {
     super(options);
-    this.payload = payload;
+    this.sourceActor = sourceActor;
+    this.targetToken = targetToken;
+    this.intel = intel;
+    this.outcome = outcome;
+    this.picksAllowed = Math.max(1, Math.min(INTEL_CATEGORIES.length, picksAllowed || 1));
+    this.isBlind = isBlind;
+    this.onConfirm = onConfirm;
+    this.selectedCats = new Set(["weaknesses"]);
+    this._confirmed = false;
   }
 
   static DEFAULT_OPTIONS = {
-    id: "pf1ar-monster-audit-popup",
+    id: "aeris-monster-recall-picker",
     window: {
-      title: "Monster Identification Audit",
-      icon: "fas fa-book-skull",
+      title: "Monster Identification — Choose Recalled Lore",
+      icon: "fas fa-search",
       resizable: true
     },
-    position: {
-      width: 480,
-      height: "auto"
-    },
-    classes: ["pf1ar-audit-window"]
+    position: { width: 580, height: "auto" },
+    classes: ["aeris-workshop-app", "aeris-settings-dialog"]
   };
 
   async _renderHTML() {
-    const { sourceActorName, targetTokenName, targetTokenImg, skillName, targetDc, crDisplay, outcome, margin, atoms } = this.payload;
-    const statusColor = outcome === "success" ? "#27ae60" : outcome === "failure" ? "#f39c12" : "#c0392b";
-
-    const rows = atoms.map(a => `
-      <div style="border-bottom: 1px solid rgba(0,0,0,0.1); padding: 5px 0;">
-        <div style="display:flex; justify-content:space-between; margin-bottom:2px;">
-          <span style="font-weight:bold; font-size:0.8em; color:${a.factualState === "MISINFORMATION" ? "#c0392b" : "#27ae60"};">[${a.factualState}] ${a.traitType}</span>
-        </div>
-        <div style="font-size:0.85em; margin-bottom:2px;"><strong>Claim:</strong> ${a.formattedClaim}</div>
-        <div style="font-size:0.75em; color:#555; background:rgba(0,0,0,0.03); padding:2px 4px; border-radius:3px;"><strong>Truth:</strong> ${a.auditData}</div>
-      </div>
-    `).join("");
-
     const wrapper = document.createElement("div");
-    wrapper.style.cssText = "padding: 8px; font-family: var(--font-primary);";
-    wrapper.innerHTML = `
-      <header style="display:flex; align-items:center; gap:10px; border-bottom:2px solid ${statusColor}; padding-bottom:6px; margin-bottom:8px;">
-        <img src="${targetTokenImg}" width="40" height="40" style="border-radius:4px; border:1px solid #777;" />
-        <div>
-          <h3 style="margin:0; font-size:1.15em;">${targetTokenName}</h3>
-          <span style="font-size:0.8em; color:#666;">CR ${crDisplay} | Tested by ${sourceActorName} (${skillName})</span>
-        </div>
-        <div style="margin-left:auto; text-align:right;">
-          <div style="font-weight:bold; font-size:0.9em; color:${statusColor};">${outcome.toUpperCase()}</div>
-          <div style="font-size:0.75em; color:#555;">DC ${targetDc} | Margin: ${margin >= 0 ? `+${margin}` : margin}</div>
-        </div>
-      </header>
+    wrapper.className = "aeris-app-shell";
+    const targetImg = this.targetToken?.document?.texture?.src || this.targetToken?.actor?.img || "icons/svg/mystery-man.svg";
+    const headerAtom = this.outcome === "misinformation"
+      ? generateMisinfoIdentityAtom(this.intel)
+      : this.intel.identityAtom;
+    const titleName = this.outcome === "success"
+      ? (this.targetToken?.name || this.intel.actorName)
+      : (this.targetToken?.name || "Recalled Creature");
 
-      <div style="max-height: 380px; overflow-y:auto; margin-bottom:10px; padding-right:4px;">
-        <strong style="font-size:0.85em; text-transform:uppercase; color:#333;">Recalled Traits Verification</strong>
-        ${rows || '<div style="color:#777; font-style:italic; padding:6px 0;">No knowledge recalled.</div>'}
+    wrapper.innerHTML = `
+      <div class="aeris-card" style="display:flex; align-items:flex-start; gap:10px; margin-bottom:10px;">
+        <img src="${escHtml(targetImg)}" width="48" height="48" style="border-radius:6px; border:1px solid var(--aeris-accent); flex-shrink:0;" />
+        <div style="flex:1; min-width:0;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:1.08em; color:var(--aeris-accent-strong);">${escHtml(titleName)}</strong>
+            <span class="aeris-price-badge">${escHtml(this.intel.taxonomy.skillLabel)}</span>
+          </div>
+          <div style="font-size:0.84em; margin-top:4px; line-height:1.4; color:var(--aeris-text);">${headerAtom.formattedClaim}</div>
+        </div>
       </div>
 
-      <div style="display:flex; justify-content:flex-end; gap:6px; border-top:1px solid #ddd; padding-top:6px;">
-        <button type="button" class="btn-whisper-chat" style="font-size:0.8em; padding:4px 8px; cursor:pointer;">
-          <i class="fas fa-comment"></i> Log Audit to Chat
-        </button>
-        <button type="button" class="btn-close-audit" style="font-size:0.8em; padding:4px 8px; cursor:pointer;">
-          Close
+      <div class="aeris-card" style="margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <span class="aeris-section-title" style="margin:0;">Select Knowledge Categories to Recall</span>
+          <span id="mrp-counter" style="font-size:0.82em; font-weight:700; color:var(--aeris-accent-strong);">
+            ${this.selectedCats.size} / ${this.picksAllowed} Selected
+          </span>
+        </div>
+        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+          ${INTEL_CATEGORIES.map(cat => {
+            const isSel = this.selectedCats.has(cat.id);
+            return `
+              <button type="button" class="mrp-cat-btn aeris-btn-mini" data-cat="${cat.id}" style="display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:9px 10px; height:auto; white-space:normal; line-height:1.3; text-align:left; ${isSel ? "border-color:var(--aeris-accent); background:rgba(212,175,55,0.18);" : ""}">
+                <strong style="font-size:0.92em; color:${isSel ? "var(--aeris-accent-strong)" : "var(--aeris-text)"};">${escHtml(cat.label)}</strong>
+                <span style="font-size:0.78em; color:var(--aeris-text-muted);">${escHtml(cat.shortDesc)}</span>
+              </button>
+            `;
+          }).join("")}
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" id="mrp-confirm-btn" class="aeris-btn-primary" ${this.selectedCats.size === 0 ? "disabled" : ""} style="padding:9px 18px;">
+          Confirm Recalled Intel (${this.selectedCats.size}/${this.picksAllowed})
         </button>
       </div>
     `;
@@ -1100,64 +689,365 @@ export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
   }
 
   _onRender() {
-    this.element.querySelector(".btn-close-audit")?.addEventListener("click", () => this.close());
-    this.element.querySelector(".btn-whisper-chat")?.addEventListener("click", async () => {
-      const { sourceActorName, targetTokenName, skillName, targetDc, crDisplay, outcome, margin, atoms } = this.payload;
-      const statusColor = outcome === "success" ? "#27ae60" : outcome === "failure" ? "#f39c12" : "#c0392b";
+    const root = this.element;
+    if (!root) return;
+    root.querySelectorAll(".mrp-cat-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.cat;
+        if (this.selectedCats.has(id)) {
+          this.selectedCats.delete(id);
+        } else {
+          if (this.selectedCats.size >= this.picksAllowed) {
+            // Replace oldest selection cleanly if at cap
+            const oldest = this.selectedCats.values().next().value;
+            this.selectedCats.delete(oldest);
+          }
+          this.selectedCats.add(id);
+        }
+        this.render();
+      });
+    });
 
-      const auditRows = atoms.map(a => `
-        <div style="border-bottom:1px solid rgba(0,0,0,0.06); padding:2px 0; font-size:0.8em;">
-          <strong style="color:${a.factualState === "MISINFORMATION" ? "#c0392b" : "#27ae60"};">[${a.factualState}]</strong>
-          <strong>${a.traitType}:</strong> ${a.auditData}
+    root.querySelector("#mrp-confirm-btn")?.addEventListener("click", async () => {
+      if (this._confirmed) return;
+      this._confirmed = true;
+      const chosen = Array.from(this.selectedCats);
+      await this.close();
+      if (typeof this.onConfirm === "function") await this.onConfirm(chosen);
+    });
+  }
+}
+
+// ─── PERSISTENT PARTY CREATURE DOSSIER VIEWER (APPLICATIONV2) ───────────────
+
+export class MonsterDossierApp extends ApplicationV2 {
+  constructor({ selectedKey = null } = {}, options = {}) {
+    super(options);
+    this.selectedKey = selectedKey;
+    this.searchTerm = "";
+  }
+
+  static DEFAULT_OPTIONS = {
+    id: "aeris-monster-dossier",
+    window: {
+      title: "Party Creature Dossier — Recalled Field Intel",
+      icon: "fas fa-book-open",
+      resizable: true
+    },
+    position: { width: 780, height: 560 },
+    classes: ["aeris-workshop-app"]
+  };
+
+  async _renderHTML() {
+    const wrapper = document.createElement("div");
+    wrapper.className = "aeris-app-shell";
+    const dossiers = getIdentifiedDossiers();
+    const list = Object.values(dossiers).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const q = this.searchTerm.trim().toLowerCase();
+    const filtered = q ? list.filter(d => `${d.name} ${d.typeLabel}`.toLowerCase().includes(q)) : list;
+
+    if (!this.selectedKey && filtered.length > 0) this.selectedKey = filtered[0].speciesKey;
+    const active = dossiers[this.selectedKey] || filtered[0] || null;
+    const isGM = Boolean(game.user?.isGM);
+
+    wrapper.innerHTML = `
+      <div class="aeris-columns" style="flex:1; min-height:0;">
+        <div class="aeris-col aeris-panel" style="flex:0.85;">
+          <div class="aeris-section-title">Identified Creatures (${list.length})</div>
+          <input type="text" id="md-search" value="${escHtml(this.searchTerm)}" placeholder="Filter creatures or types..." style="margin-bottom:6px;" />
+          <div class="aeris-list">
+            ${filtered.map(d => `
+              <div class="aeris-list-row md-select-row ${active?.speciesKey === d.speciesKey ? "selected" : ""}" data-key="${escHtml(d.speciesKey)}">
+                <img src="${escHtml(d.img || "icons/svg/mystery-man.svg")}" width="28" height="28" style="border-radius:4px;" />
+                <div class="aeris-row-main">
+                  <span class="aeris-row-title">${escHtml(d.name)}</span>
+                  <span class="aeris-row-sub">${escHtml(d.typeLabel)} · ${d.entries?.length || 0} facts</span>
+                </div>
+              </div>
+            `).join("") || '<div class="aeris-empty-state">No creatures identified yet this campaign. Target a creature and click Identify!</div>'}
+          </div>
+        </div>
+
+        <div class="aeris-col aeris-col-scroll aeris-panel" style="flex:1.45;">
+          ${active ? `
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding-bottom:8px; border-bottom:1px solid var(--aeris-border); margin-bottom:8px;">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <img src="${escHtml(active.img || "icons/svg/mystery-man.svg")}" width="44" height="44" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
+                <div>
+                  <strong style="font-size:1.15em; color:var(--aeris-accent-strong);">${escHtml(active.name)}</strong>
+                  <div style="font-size:0.82em; color:var(--aeris-text-muted);">${escHtml(active.typeLabel)}${active.subtypes?.length ? ` (${escHtml(active.subtypes.join(", "))})` : ""}${isGM ? ` · CR ${escHtml(active.crDisplay)}` : ""}</div>
+                </div>
+              </div>
+              ${isGM ? `<button type="button" id="md-delete-entry-btn" class="aeris-btn-mini" style="color:var(--aeris-danger);">Remove Entry</button>` : ""}
+            </div>
+            <div style="display:flex; flex-direction:column; gap:6px; font-size:0.86em;">
+              ${(active.entries || []).map(e => `
+                <div class="aeris-card" style="padding:7px 9px; border-left:3px solid ${isGM && e.factualState === "MISINFORMATION" ? "var(--aeris-danger)" : "var(--aeris-accent)"};">
+                  <div style="display:flex; justify-content:space-between; font-size:0.76em; color:var(--aeris-text-muted); margin-bottom:2px;">
+                    <span>${escHtml(e.traitType)} · Recalled by ${escHtml(e.sourceActor || "Party")}</span>
+                    ${isGM ? `<strong style="color:${e.factualState === "MISINFORMATION" ? "var(--aeris-danger)" : "var(--aeris-success)"};">${escHtml(e.factualState)}</strong>` : ""}
+                  </div>
+                  <div style="line-height:1.4;">${e.formattedClaim}</div>
+                  ${isGM && e.auditData ? `<div style="font-size:0.78em; color:var(--aeris-text-muted); margin-top:3px;">GM Truth: ${escHtml(e.auditData)}</div>` : ""}
+                </div>
+              `).join("") || '<div class="aeris-empty-state">No recorded notes yet.</div>'}
+            </div>
+          ` : '<div class="aeris-empty-state" style="margin-top:60px;">Select an identified creature on the left to review its Field Dossier.</div>'}
+        </div>
+      </div>
+    `;
+    return wrapper;
+  }
+
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
+
+  _onRender() {
+    const root = this.element;
+    if (!root) return;
+    root.querySelector("#md-search")?.addEventListener("input", e => {
+      this.searchTerm = e.target.value;
+      this.render();
+    });
+    root.querySelectorAll(".md-select-row").forEach(row => {
+      row.addEventListener("click", () => {
+        this.selectedKey = row.dataset.key;
+        this.render();
+      });
+    });
+    root.querySelector("#md-delete-entry-btn")?.addEventListener("click", async () => {
+      if (!game.user?.isGM || !this.selectedKey) return;
+      const dossiers = getIdentifiedDossiers();
+      delete dossiers[this.selectedKey];
+      await game.settings.set(MODULE_ID, "identifiedDossiers", dossiers);
+      this.selectedKey = null;
+      ui.notifications.info("Removed creature from Party Dossier.");
+      this.render();
+    });
+  }
+}
+
+// ─── SLEEK DARK-THEMED GM KNOWLEDGE AUDIT & LIVE INTEL MANAGER ──────────────
+
+export class MonsterKnowledgeAuditDialog extends ApplicationV2 {
+  constructor(payload, options = {}) {
+    super(options);
+    this.payload = payload;
+  }
+
+  static DEFAULT_OPTIONS = {
+    id: "pf1ar-monster-audit-popup",
+    window: {
+      title: "GM Monster Identification Audit & Intel Manager",
+      icon: "fas fa-book-skull",
+      resizable: true
+    },
+    position: { width: 620, height: 660 },
+    classes: ["aeris-workshop-app", "aeris-settings-dialog"]
+  };
+
+  async _renderHTML() {
+    const p = this.payload;
+    const statusColor = p.outcome === "success" ? "#2ecc71" : p.outcome === "failure" ? "#f39c12" : "#e74c3c";
+    const tax = p.taxonomy || {};
+    const alreadyRevealedCats = new Set(p.chosenCategories || []);
+
+    const rows = (p.atoms || []).map(a => `
+      <div style="border-bottom:1px solid var(--aeris-border); padding:6px 0;">
+        <div style="display:flex; justify-content:space-between; margin-bottom:2px; font-size:0.78em;">
+          <strong style="color:${a.factualState === "MISINFORMATION" ? "#e74c3c" : "#2ecc71"};">[${escHtml(a.factualState)}] ${escHtml(a.traitType)}</strong>
+          <span style="color:var(--aeris-text-muted);">${escHtml(a.category || "")}</span>
+        </div>
+        <div style="font-size:0.84em; margin-bottom:3px; line-height:1.38;"><strong>Shown to Player:</strong> ${a.formattedClaim}</div>
+        <div style="font-size:0.76em; color:var(--aeris-text-muted); background:rgba(0,0,0,0.22); padding:3px 6px; border-radius:4px;"><strong>GM Ground Truth:</strong> ${escHtml(a.auditData)}</div>
+      </div>
+    `).join("");
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "aeris-app-shell";
+    wrapper.innerHTML = `
+      <div class="aeris-card" style="display:flex; align-items:center; justify-content:space-between; gap:10px; border-left:4px solid ${statusColor};">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <img src="${escHtml(p.targetTokenImg)}" width="44" height="44" style="border-radius:6px; border:1px solid var(--aeris-accent);" />
+          <div>
+            <strong style="font-size:1.1em; color:var(--aeris-accent-strong);">${escHtml(p.targetTokenName)}</strong>
+            <div style="font-size:0.8em; color:var(--aeris-text-muted);">
+              ${escHtml(tax.typeLabel || "Creature")}${tax.subtypes?.length ? ` (${escHtml(tax.subtypes.join(", "))})` : ""} · CR ${escHtml(p.crDisplay)} · Rarity: <strong>${escHtml(String(tax.rarity || "standard").toUpperCase())}</strong>
+            </div>
+            <div style="font-size:0.78em; color:var(--aeris-text-muted);">
+              Tested by <strong>${escHtml(p.sourceActorName)}</strong> via <strong>${escHtml(p.skillName)}</strong>${tax.detectedSource ? ` · Type source: <code>${escHtml(tax.detectedSource)}</code>` : ""}
+            </div>
+          </div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-weight:700; font-size:0.96em; color:${statusColor};">${escHtml(String(p.outcome || "").toUpperCase())}</div>
+          <div style="font-size:0.78em; color:var(--aeris-text-muted);">DC ${p.targetDc} · Margin: ${p.margin >= 0 ? `+${p.margin}` : p.margin}</div>
+        </div>
+      </div>
+
+      <div class="aeris-card aeris-col-scroll" style="flex:1; min-height:150px;">
+        <div class="aeris-section-title" style="margin-bottom:4px;">Recalled Claims vs. Ground Truth</div>
+        ${rows || '<div style="color:var(--aeris-text-muted); font-style:italic; padding:6px 0;">No knowledge recalled.</div>'}
+      </div>
+
+      <div class="aeris-card">
+        <div class="aeris-section-title" style="margin-bottom:6px;">GM Live Reveal — Push Extra Intel or Custom Lore to Party</div>
+        <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; margin-bottom:8px; font-size:0.8em;">
+          ${INTEL_CATEGORIES.map(cat => `
+            <label style="display:flex; align-items:center; gap:5px; padding:4px 6px; background:#11141c; border:1px solid var(--aeris-border); border-radius:4px; cursor:pointer;">
+              <input type="checkbox" class="gma-reveal-cat" value="${cat.id}" />
+              <span>${escHtml(cat.label.split("&")[0].trim())}${alreadyRevealedCats.has(cat.id) ? " (Shown)" : ""}</span>
+            </label>
+          `).join("")}
+        </div>
+        <input type="text" id="gma-custom-lore" placeholder="Optional custom GM lore / tactical hint to reveal..." style="width:100%; margin-bottom:8px;" />
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div style="display:flex; gap:6px;">
+            <button type="button" id="gma-open-dossier-btn" class="aeris-btn-mini">Open Party Dossier</button>
+            <button type="button" id="gma-reset-retry-btn" class="aeris-btn-mini">Reset Retry Lock</button>
+            <button type="button" class="btn-whisper-chat aeris-btn-mini">Log Audit to Chat</button>
+          </div>
+          <button type="button" id="gma-push-reveal-btn" class="aeris-btn-primary" style="padding:6px 14px;">Reveal Selected to Party</button>
+        </div>
+      </div>
+    `;
+    return wrapper;
+  }
+
+  _replaceHTML(result, content) {
+    content.replaceChildren(result);
+  }
+
+  _onRender() {
+    const root = this.element;
+    if (!root) return;
+
+    root.querySelector("#gma-open-dossier-btn")?.addEventListener("click", () => {
+      new MonsterDossierApp({ selectedKey: this.payload.speciesKey }).render({ force: true });
+    });
+
+    root.querySelector("#gma-reset-retry-btn")?.addEventListener("click", async () => {
+      const srcActor = this.payload.sourceActorId ? game.actors.get(this.payload.sourceActorId) : null;
+      if (srcActor && this.payload.speciesKey) {
+        const map = { ...(srcActor.getFlag(MODULE_ID, "idAttemptedSpecies") || {}) };
+        delete map[this.payload.speciesKey];
+        await srcActor.setFlag(MODULE_ID, "idAttemptedSpecies", map);
+        ui.notifications.info(`Reset Identify retry lock on ${srcActor.name} for ${this.payload.targetTokenName}.`);
+      } else {
+        ui.notifications.info("No actor retry lock found to reset.");
+      }
+    });
+
+    root.querySelector("#gma-push-reveal-btn")?.addEventListener("click", async () => {
+      const cats = Array.from(root.querySelectorAll(".gma-reveal-cat:checked")).map(cb => cb.value);
+      const customNote = String(root.querySelector("#gma-custom-lore")?.value || "").trim();
+      if (!cats.length && !customNote) {
+        return ui.notifications.warn("Check at least one category or type a custom GM lore note to reveal.");
+      }
+
+      const atoms = [];
+      const targetActor = this.payload.targetActorId ? game.actors.get(this.payload.targetActorId) : null;
+      const freshBuckets = this.payload.allBuckets
+        || (targetActor ? scanCreatureIntel(targetActor, { is10x: this.payload.is10x !== false, cfg: getIdentifyConfig() }).buckets : {});
+      for (const c of cats) {
+        atoms.push(...(freshBuckets[c] || []));
+      }
+      if (customNote) {
+        atoms.push({
+          id: `gm_note_${foundry.utils.randomID(6)}`,
+          category: "ecology",
+          traitType: "GM_LORE",
+          factualState: "TRUE_FACT",
+          formattedClaim: `<strong>Field Intel:</strong> ${escHtml(customNote)}`,
+          auditData: "Custom GM Reveal"
+        });
+      }
+
+      await MonsterKnowledgeEngine.dispatchResults({
+        sourceActor: targetActor,
+        targetToken: { name: this.payload.targetTokenName, texture: { src: this.payload.targetTokenImg } },
+        targetActor,
+        speciesKey: this.payload.speciesKey,
+        outcome: "success",
+        margin: this.payload.margin,
+        targetDc: this.payload.targetDc,
+        taxonomy: this.payload.taxonomy,
+        chosenCategories: cats,
+        atoms,
+        isGmReveal: true,
+        broadcastPublic: true
+      });
+      ui.notifications.info(`Revealed ${atoms.length} fact${atoms.length === 1 ? "" : "s"} to the party and saved to Creature Dossier.`);
+      root.querySelector("#gma-custom-lore").value = "";
+      root.querySelectorAll(".gma-reveal-cat").forEach(cb => { cb.checked = false; });
+    });
+
+    root.querySelector(".btn-whisper-chat")?.addEventListener("click", async () => {
+      const p = this.payload;
+      const statusColor = p.outcome === "success" ? "#27ae60" : p.outcome === "failure" ? "#f39c12" : "#c0392b";
+      const auditRows = (p.atoms || []).map(a => `
+        <div style="border-bottom:1px solid rgba(0,0,0,0.08); padding:2px 0; font-size:0.8em;">
+          <strong style="color:${a.factualState === "MISINFORMATION" ? "#c0392b" : "#27ae60"};">[${escHtml(a.factualState)}]</strong>
+          <strong>${escHtml(a.traitType)}:</strong> ${escHtml(a.auditData)}
         </div>
       `).join("");
-
-      const gmCardHtml = `
-        <div class="pf1 chat-card aeris-gm-audit" style="border-left:4px solid ${statusColor}; padding-left:8px;">
-          <header style="border-bottom:1px solid #ccc; margin-bottom:4px;">
-            <strong style="font-size:0.95em;">[GM Knowledge Audit] ${targetTokenName}</strong>
-          </header>
-          <div style="font-size:0.85em; line-height:1.3;">
-            <div><strong>Actor:</strong> ${sourceActorName} | <strong>Skill:</strong> ${skillName}</div>
-            <div><strong>Target DC:</strong> ${targetDc} (CR ${crDisplay}) | <strong>Margin:</strong> ${margin >= 0 ? `+${margin}` : margin}</div>
-            <div><strong>Engine State:</strong> <span style="color:${statusColor}; font-weight:bold;">${outcome.toUpperCase()}</span></div>
-          </div>
-          <div style="margin-top:6px; background:rgba(0,0,0,0.02); border:1px solid #ddd; border-radius:4px; padding:4px;">
+      await ChatMessage.create({
+        content: `
+          <div class="pf1 chat-card aeris-gm-audit" style="border-left:4px solid ${statusColor}; padding:6px 8px;">
+            <strong>[GM Knowledge Audit] ${escHtml(p.targetTokenName)}</strong>
+            <div style="font-size:0.84em; margin:3px 0;">
+              <strong>Actor:</strong> ${escHtml(p.sourceActorName)} | <strong>Skill:</strong> ${escHtml(p.skillName)} | <strong>DC:</strong> ${p.targetDc} (CR ${escHtml(p.crDisplay)}) | <strong>Margin:</strong> ${p.margin >= 0 ? `+${p.margin}` : p.margin}
+            </div>
             ${auditRows}
           </div>
-        </div>
-      `;
-
-      await ChatMessage.create({
-        content: gmCardHtml,
+        `,
         whisper: ChatMessage.getWhisperRecipients("GM").map(u => u.id)
       });
-
       ui.notifications.info("Audit card logged to GM chat.");
     });
   }
 }
 
 MonsterKnowledgeEngine.MonsterKnowledgeAuditDialog = MonsterKnowledgeAuditDialog;
+MonsterKnowledgeEngine.MonsterRecallPickerApp = MonsterRecallPickerApp;
+MonsterKnowledgeEngine.MonsterDossierApp = MonsterDossierApp;
 
 Hooks.once("init", () => {
   MonsterKnowledgeEngine.registerSettings();
 });
 
+// Auto-persist player Identify reveals into World Dossier & open GM Audit when enabled
 Hooks.on("createChatMessage", (message) => {
-  if (!game.user.isGM) return;
-  if (message.author?.id === game.user.id) return;
+  if (!game.user?.isGM) return;
+  const auditPayload = message.getFlag?.(MODULE_ID, "auditPayload");
+  if (!auditPayload) return;
 
-  const auditPayload = message.getFlag(MODULE_ID, "auditPayload");
-  if (auditPayload) {
-    MonsterKnowledgeEngine.lastAuditPayload = auditPayload;
-    let autoOpen = true;
-    try {
-      const gmCfg = game.settings.get(MODULE_ID, "gmToolsConfig");
-      if (gmCfg && gmCfg.autoOpenAuditOnIdentify === false) autoOpen = false;
-    } catch (e) {}
-    if (autoOpen) {
-      new MonsterKnowledgeAuditDialog(auditPayload).render({ force: true });
-    }
+  MonsterKnowledgeEngine.lastAuditPayload = auditPayload;
+  recordDossierEntry(auditPayload).catch(() => {});
+
+  if (message.author?.id === game.user.id) return;
+  if (auditPayload.isGmReveal) return;
+
+  const cfg = getIdentifyConfig();
+  if (cfg.autoOpenAuditOnIdentify) {
+    new MonsterKnowledgeAuditDialog(auditPayload).render({ force: true });
   }
 });
+
+// Bind clickable "Dossier" button on every Identify chat card (Foundry v14 native HTML hook)
+function _bindDossierChatButtons(_message, html) {
+  const root = html instanceof HTMLElement ? html : html?.[0];
+  if (!root) return;
+  root.querySelectorAll(".aeris-open-dossier-btn").forEach(btn => {
+    if (btn.dataset.bound) return;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      new MonsterDossierApp({ selectedKey: btn.dataset.species || null }).render({ force: true });
+    });
+  });
+}
+
+Hooks.on("renderChatMessageHTML", _bindDossierChatButtons);
+Hooks.on("renderChatMessage", _bindDossierChatButtons);

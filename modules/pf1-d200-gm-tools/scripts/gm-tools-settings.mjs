@@ -5,21 +5,35 @@
  */
 
 import { SettingsHelpKit } from "./core-bridge.mjs";
+import { CREATURE_TYPE_META, KNOWLEDGE_SKILL_LABELS } from "./monster-knowledge-scanner.mjs";
 
 const CORE_MODULE_ID = "pf1-altsheet-reworked";
 const { ApplicationV2 } = foundry.applications.api;
 
 export const DEFAULT_GM_TOOLS_CONFIG = {
   autoOpenAuditOnIdentify: true,
-  monsterCreatorDefaultScale: "auto" // "auto" | "d200" | "1x"
+  monsterCreatorDefaultScale: "auto", // "auto" | "d200" | "1x"
+  idPlayerCategoryChoice: true,
+  idEnforceUntrainedCap: true,
+  idLimitOneAttemptPerCreature: false,
+  idCommonBaseDc: 5,
+  idStandardBaseDc: 10,
+  idRareBaseDc: 15,
+  idDcPerCr: 10,
+  idSnippetMaxChars: 190,
+  identifySkillOverrides: {}
 };
 
 export function getGmToolsConfig() {
   try {
     const saved = game.settings.get(CORE_MODULE_ID, "gmToolsConfig") || {};
-    return { ...DEFAULT_GM_TOOLS_CONFIG, ...saved };
+    return {
+      ...DEFAULT_GM_TOOLS_CONFIG,
+      ...saved,
+      identifySkillOverrides: { ...(saved.identifySkillOverrides || {}) }
+    };
   } catch (e) {
-    return { ...DEFAULT_GM_TOOLS_CONFIG };
+    return { ...DEFAULT_GM_TOOLS_CONFIG, identifySkillOverrides: {} };
   }
 }
 
@@ -171,6 +185,60 @@ export const GM_TOOLS_SETTING_DOCS = {
     defaultLabel: "On",
     category: "Identify & Bestiary"
   },
+  idPlayerCategoryChoice: {
+    label: "Interactive Player Category Recall",
+    shortHint: "Lets players choose which tactical categories they recall (Weaknesses, Defenses, Special Attacks, Spells, Combat Profile, Ecology) instead of random bullets.",
+    description: "Matches Pathfinder 1e's 'ask useful questions' flow: succeeding unlocks Identity + Description Snippet plus 1 category pick per +50 (+5 in 1x) over DC. Under Blind Rolls, Misinformation opens the exact same picker so there is zero metagaming tell.",
+    example: "A player beating the DC by +100 chooses Weaknesses, Defenses & Immunities, and Special Attacks directly.",
+    impact: "Turn OFF for 1-click Auto-Prioritized Tactical Reveal without opening the picker dialog.",
+    defaultLabel: "On",
+    category: "Identify & Bestiary"
+  },
+  idEnforceUntrainedCap: {
+    label: "Enforce PF1e Untrained Knowledge Cap (DC 100)",
+    shortHint: "Characters with 0 ranks in the required Knowledge skill cannot identify creatures above DC 100 (10 in 1x) unless they have Bardic Knowledge / Lore Master.",
+    description: "Preserves classic Pathfinder 1e Knowledge rules so trained scholars shine while untrained characters can still identify common low-CR creatures (DC <= 100). Bardic Knowledge, Lore Master, Dilettante, and Breadth of Experience bypass this cap automatically.",
+    example: "A fighter with 0 Knowledge (Religion) can recall common skeletons (DC 60) but cannot identify a CR 12 Lich (DC 270).",
+    impact: "Turn OFF if you want untrained characters able to attempt high-DC monster Knowledge checks.",
+    defaultLabel: "On",
+    category: "Identify & Bestiary"
+  },
+  idLimitOneAttemptPerCreature: {
+    label: "Limit to 1 Identify Attempt per Creature Species",
+    shortHint: "Matches Pathfinder's no-retry rule: each character gets 1 Knowledge roll per creature species unless the GM resets the lock.",
+    description: "Prevents players from clicking Identify repeatedly until they roll high. Once a character has rolled for a creature species, clicking Identify again opens the Party Creature Dossier instead. GMs can reset the retry lock anytime from the GM Knowledge Audit.",
+    example: "Turn ON for strict PF1e tabletop discipline; keep OFF for relaxed playtesting.",
+    impact: "GMs can always override or reset locks in one click.",
+    defaultLabel: "Off",
+    category: "Identify & Bestiary"
+  },
+  idDcPerCr: {
+    label: "Identify +DC per Creature CR (D200)",
+    shortHint: "How much the Monster Identification DC scales for each point of creature CR (default +10/CR matches classic PF1e 10x).",
+    description: "Controls DC scaling in the formula `RarityBase + (CR x Step)`. Classic PF1e uses +10/CR (+1/CR in 1x). Raise to +12 or +15 if mid/high-level Knowledge specialists breeze past boss DCs.",
+    example: "At +10/CR: CR 10 Standard = DC 200; CR 15 Rare = DC 300. At +14/CR: CR 10 Standard = DC 240; CR 15 Rare = DC 360.",
+    impact: "Auto-scales by 1/10 in Classic 1x mode.",
+    defaultLabel: "+10 / CR",
+    category: "Identify & Bestiary"
+  },
+  idSnippetMaxChars: {
+    label: "Description Snippet Length (Characters)",
+    shortHint: "Maximum length of cleaned biography and special-ability description snippets shown on Identify cards and Dossiers.",
+    description: "Trims creature biographies and special-attack descriptions cleanly at sentence boundaries while stripping Foundry @UUID links, inline rolls, and GM-only secret blocks.",
+    example: "At 190 chars, players get 1–2 punchy sentences per special attack without flooding the chat log.",
+    impact: "Raise toward 300 for verbose lore cards; lower to 120 for compact tactical bullets.",
+    defaultLabel: "190 chars",
+    category: "Identify & Bestiary"
+  },
+  identifySkillOverrides: {
+    label: "Governing Knowledge Skill per Creature Type",
+    shortHint: "Customize which Knowledge (or Lore) skill governs identification for each of the 13 PF1e creature types.",
+    description: "Defaults follow official Pathfinder 1e rules (Undead -> Religion, Dragon/Construct/Magical Beast -> Arcana, Outsider -> Planes, Aberration/Ooze -> Dungeoneering, Animal/Fey/Monstrous Humanoid/Plant/Vermin -> Nature, Humanoid -> Local), and can be remapped per campaign.",
+    example: "Remap Constructs to Knowledge (Engineering) or Animals to Survival if preferred for your world.",
+    impact: "Takes effect immediately on the next Identify click.",
+    defaultLabel: "PF1e Standard Mapping",
+    category: "Identify & Bestiary"
+  },
   monsterCreatorDefaultScale: {
     label: "Monster Creator Default Scale",
     shortHint: "Choose whether the Monster Creator opens in D200 10x, Classic 1x, or automatically follows D200 Core.",
@@ -294,11 +362,14 @@ export class GmToolsSettingsApp extends ApplicationV2 {
         </div>
 
         <div class="d200-settings-pane" data-pane="identify" style="display:none;">
-          <div class="aeris-card" style="display:flex; flex-direction:column; gap:10px;">
-            <div class="aeris-section-title" style="margin-bottom:2px;">Monster Identification &amp; Misinformation</div>
-            <div style="display:grid; grid-template-columns: 1fr; gap:8px;">
+          <div class="aeris-card" style="display:flex; flex-direction:column; gap:10px; margin-bottom:10px;">
+            <div class="aeris-section-title" style="margin-bottom:2px;">Monster Identification, Recall &amp; Misinformation</div>
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
               ${tgl("gmset-idEnforceBlind", "idEnforceBlind", idEnforceBlind, true)}
               ${tgl("gmset-idAutomateMisinfo", "idAutomateMisinfo", idAutomateMisinfo)}
+              ${tgl("gmset-idPlayerChoice", "idPlayerCategoryChoice", gmCfg.idPlayerCategoryChoice !== false, true)}
+              ${tgl("gmset-idUntrainedCap", "idEnforceUntrainedCap", gmCfg.idEnforceUntrainedCap !== false)}
+              ${tgl("gmset-idOneAttempt", "idLimitOneAttemptPerCreature", Boolean(gmCfg.idLimitOneAttemptPerCreature))}
               ${tgl("gmset-autoAudit", "autoOpenAuditOnIdentify", gmCfg.autoOpenAuditOnIdentify !== false)}
             </div>
             <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; padding-top:8px; border-top:1px solid var(--aeris-border);">
@@ -306,11 +377,37 @@ export class GmToolsSettingsApp extends ApplicationV2 {
                 min: 1, max: 15, step: 1,
                 formatDisplay: v => `${Math.round(v)} (${Math.round(v) * 10} in D200)`
               })}
+              ${sld("gmset-idDcPerCr", "idDcPerCr", gmCfg.idDcPerCr ?? 10, {
+                min: 5, max: 25, step: 1, prefix: "+", unit: "/CR"
+              })}
+              ${sld("gmset-idSnippetLen", "idSnippetMaxChars", gmCfg.idSnippetMaxChars ?? 190, {
+                min: 90, max: 360, step: 10, unit: " chars"
+              })}
               ${sel("gmset-monsterScale", "monsterCreatorDefaultScale", gmCfg.monsterCreatorDefaultScale || "auto", [
                 { value: "auto", label: "Auto-Match D200 Core" },
                 { value: "d200", label: "Always D200 10x" },
                 { value: "1x", label: "Always Classic 1x" }
               ])}
+            </div>
+          </div>
+
+          <div class="aeris-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <div class="aeris-section-title" style="margin:0;">Governing Knowledge Skill per Creature Type (13 PF1e Types)</div>
+              ${SettingsHelpKit.renderHelpButton("identifySkillOverrides", D.identifySkillOverrides)}
+            </div>
+            <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:6px; font-size:0.8em;">
+              ${Object.entries(CREATURE_TYPE_META).map(([typeKey, meta]) => {
+                const curSk = (gmCfg.identifySkillOverrides || {})[typeKey] || meta.defaultSkill;
+                return `
+                  <label style="display:flex; flex-direction:column; gap:2px; padding:4px 6px; background:#11141c; border:1px solid var(--aeris-border); border-radius:4px;">
+                    <span style="color:var(--aeris-text-muted); font-size:0.92em;">${meta.label}</span>
+                    <select class="gmset-id-skill-ov" data-ctype="${typeKey}" style="width:100%;">
+                      ${Object.entries(KNOWLEDGE_SKILL_LABELS).map(([skKey, skLbl]) => `<option value="${skKey}" ${curSk === skKey ? "selected" : ""}>${skLbl}</option>`).join("")}
+                    </select>
+                  </label>
+                `;
+              }).join("")}
             </div>
           </div>
         </div>
@@ -387,9 +484,25 @@ export class GmToolsSettingsApp extends ApplicationV2 {
         allowArtifacts: Boolean(root.querySelector("#gmset-allowArtifacts")?.checked)
       };
 
+      const nextIdOverrides = {};
+      root.querySelectorAll(".gmset-id-skill-ov").forEach(selEl => {
+        const ct = selEl.dataset.ctype;
+        const val = selEl.value;
+        if (ct && val && CREATURE_TYPE_META[ct] && val !== CREATURE_TYPE_META[ct].defaultSkill) {
+          nextIdOverrides[ct] = val;
+        }
+      });
+
       const nextGmCfg = {
+        ...DEFAULT_GM_TOOLS_CONFIG,
         autoOpenAuditOnIdentify: Boolean(root.querySelector("#gmset-autoAudit")?.checked),
-        monsterCreatorDefaultScale: root.querySelector("#gmset-monsterScale")?.value || "auto"
+        monsterCreatorDefaultScale: root.querySelector("#gmset-monsterScale")?.value || "auto",
+        idPlayerCategoryChoice: Boolean(root.querySelector("#gmset-idPlayerChoice")?.checked),
+        idEnforceUntrainedCap: Boolean(root.querySelector("#gmset-idUntrainedCap")?.checked),
+        idLimitOneAttemptPerCreature: Boolean(root.querySelector("#gmset-idOneAttempt")?.checked),
+        idDcPerCr: Math.max(5, Math.min(25, parseInt(root.querySelector("#gmset-idDcPerCr")?.value, 10) || 10)),
+        idSnippetMaxChars: Math.max(90, Math.min(360, parseInt(root.querySelector("#gmset-idSnippetLen")?.value, 10) || 190)),
+        identifySkillOverrides: nextIdOverrides
       };
 
       await game.settings.set(CORE_MODULE_ID, "forgeSettings", nextForge);
