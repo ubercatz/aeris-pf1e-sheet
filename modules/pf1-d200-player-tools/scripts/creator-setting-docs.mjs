@@ -88,12 +88,12 @@ export const CREATOR_SETTING_DOCS = {
     category: "General & Gold"
   },
   enableBackgroundSkills: {
-    label: "Enable Background Skills",
-    shortHint: "Grants +20 extra skill points per level (+2 in 1x) under the Pathfinder Unchained Background Skills variant.",
-    description: "Activates Pathfinder Unchained's Background Skills rule, adding dedicated ranks each level for Appraise, Artistry, Craft, Handle Animal, Knowledge (engineering/geography/history/nobility), Linguistics, Lore, Perform, Profession, and Sleight of Hand.",
-    example: "Great for crafting-heavy tables so players can invest in Craft/Profession without hurting Perception or Stealth.",
-    impact: "Applies in both initial character creation and the Level-Up Wizard.",
-    defaultLabel: "Off",
+    label: "Enable Background Skills (Auto-Synced with PF1e)",
+    shortHint: "Automatically activates when PF1e's 'Allow Background Skills' setting is ON (or force ON here), granting +20 dedicated Background ranks/level (+2 in 1x) in a separate enforced pool.",
+    description: "Enforces Pathfinder Unchained's true two-bucket Background Skills rule across the Character Creator and Level-Up Wizard. Background ranks (+20/level in D200, +2 in 1x) can ONLY be spent on BG-tagged skills (Appraise, Artistry, Craft, Handle Animal, Knowledge [Engineering/Geography/History/Nobility], Linguistics, Lore, Perform, Profession, and Sleight of Hand). BG skills draw from the Background pool first and overflow to Adventure ranks if needed, while Adventure skills can never dip into Background ranks. Automatically activates whenever PF1e's own System Setting 'Allow Background Skills' is enabled.",
+    example: "Ideal for D200 Skills crafting/harvesting campaigns so 2+INT classes can invest in Craft, Profession, Appraise, and Knowledge (Engineering) without sacrificing Perception or Spellcraft.",
+    impact: "Applies in both initial Character Creation and the Level-Up Wizard, and unlocks Artistry & Lore specialty creation.",
+    defaultLabel: "Auto (Follows PF1e)",
     category: "General & Gold"
   },
   requireXpToLevelUp: {

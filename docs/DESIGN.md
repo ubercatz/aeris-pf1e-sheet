@@ -2,7 +2,7 @@
 
 **Target Platform:** Foundry VTT `v14.371` + Pathfinder 1e (`pf1`) `v12.1`
 **Repository:** `ubercatz/aeris-pf1e-sheet`
-**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.1.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.10.0`
+**Suite Versions:** `D200 Core 4.6.0` · `D200 Player Tools 1.2.0` · `D200 Skills 1.6.1` · `D200 GM Tools 1.3.0` · `Vitals 1.10.0`
 
 This document is the **single source of truth** for the PF1e D200 Suite. It defines the design pillars, locked mechanical keywords, exact formulas and defaults, module ownership boundaries, data schemas, and engineering standards across all five modules.
 
@@ -153,6 +153,7 @@ flowchart TD
   - True granular Hit Dice (`1d80`, `1d100`, etc.) with GM-capped rerolls (`maxLevelUpHpRerolls`, default `0`) and toggleable XP checks (`requireXpToLevelUp`, default `true`).
   - Independent stat roll/reroll pools per method (4d6 Drop, 2d6+6 Heroic, 3d6, Custom Formula, Standard Array, Point Buy, Manual) with GM-configurable Point Buy Budget (`20` default), Min/Max (`7-18`), reroll cap (`2`), and weak-array threshold (`<= 14`).
   - Granular `+/-1` Point Buy, split Level 4/8/12/16/20 ability score increases (e.g., `+7 DEX / +3 INT`), and granular single-point skill rank allocation.
+  - **Auto-Synced Pathfinder Unchained Background Skills (`background-skills.mjs`):** Automatically activates whenever PF1e's native `pf1.allowBackgroundSkills` system setting is ON (or forced via Creator Rules). Enforces strict two-bucket **Adventure** vs. **Background** pools (`+20`/level D200, `+2`/level 1x): BG-tagged skills (`Appraise`, `Artistry`, `Craft`, `Handle Animal`, `Knowledge [Eng/Geo/His/Nob]`, `Linguistics`, `Lore`, `Perform`, `Profession`, `Sleight of Hand`) draw from Background points first and overflow cleanly into Adventure points, while Adventure skills can never dip into Background points. Includes `All / Adventure / Background` filters, `Artistry`/`Lore` creation, and existing trade subskill advancement in the Level-Up Wizard.
   - **Archetype Conflict & Feat Prerequisite Guards:** Blocks stacking archetypes that replace the same feature and validates feat prerequisites, with one-click **"Ask GM"** override requests.
   - **Real Feature Replacement:** Finalizing or leveling strips replaced base class features and attaches archetype abilities cleanly (backed by `world.aeris-archetype-abilities` compendium).
 - **10 Modular Expansion Content Packs:** Individually toggleable Paizo 1PP (Archetypes, Prestige Classes, Traits, d20PFSRD 1PP Archetypes) and 3PP / Library of Metzofitz packs (Psionics, Path of War, Spheres of Power/Might, Akashic, 3PP Archetypes), plus automatic detection of installed external Foundry compendiums.

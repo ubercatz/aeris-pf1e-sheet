@@ -19,6 +19,13 @@ import {
 } from "./core-bridge.mjs";
 import { CREATOR_SETTING_DOCS } from "./creator-setting-docs.mjs";
 export { CREATOR_SETTING_DOCS };
+import {
+  getBackgroundSkillsStatus,
+  isBackgroundSkill,
+  getSubskillMeta,
+  computeSkillPoolState,
+  getRemainingForSkill
+} from "./background-skills.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import { PAIZO_TRAITS_LIBRARY } from "./packs/pack-paizo-traits.mjs";
 import {
@@ -1803,18 +1810,19 @@ export async function finalizeActorCreationFromPayload(payload, ownerUserId) {
       ? Math.max(0, Math.floor(Number(cs.rankNative || 0)))
       : Math.max(0, Math.floor(Number(cs.rank || 0))) * scale;
     if (!cs.name?.trim()) continue;
-    const grp = cs.group || "craft";
+    const meta = getSubskillMeta(cs.group);
     const ident = cs.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "custom";
     newCustomSkillDocs.push({
-      name: `${grp === "profession" ? "Profession" : grp === "perform" ? "Perform" : "Craft"} (${cs.name.trim()})`,
+      name: `${meta.label} (${cs.name.trim()})`,
       type: "skill",
       img: "icons/tools/smithing/hammer-sledge-steel-grey.webp",
       system: {
-        grouping: grp,
+        grouping: meta.pf1Grouping,
         identifier: ident,
-        ability: grp === "profession" ? "wis" : grp === "perform" ? "cha" : "int",
+        ability: meta.ability,
         rank: rankScaled,
-        rt: grp === "profession"
+        rt: meta.rt,
+        background: meta.isBackground
       }
     });
   }
@@ -2154,6 +2162,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
     this.powerDisciplineFilter = "all";
     this.shopCat = "all";
     this.shopSearch = "";
+    this.skillFilter = "all";
     this.selectedCasterClassName = "";
     this.editingLevelIdx = 0;
 
@@ -2550,12 +2559,16 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const hpThis = Math.max(scale, hdRollNative + finalMods.con + (lvl.favoredBonus === "hp" ? scale : 0));
       totalHpScaled += hpThis;
 
-      const skThis = Math.max(1, Number(effDef.skillsPerLevel ?? 2) + intMod1x)
+      const skThisAdv = Math.max(1, Number(effDef.skillsPerLevel ?? 2) + intMod1x)
         + (lvl.favoredBonus === "skill" ? 1 : 0)
-        + (st.race?.bonusSkillPerLvl ? 1 : 0)
-        + (gmCfg.enableBackgroundSkills ? 2 : 0);
-      totalSkillPoints += skThis;
+        + (st.race?.bonusSkillPerLvl ? 1 : 0);
+      totalSkillPoints += skThisAdv;
     }
+
+    const bgSkillsStatus = getBackgroundSkillsStatus(gmCfg);
+    const adventureSkillPoints1x = totalSkillPoints;
+    const backgroundSkillPoints1x = bgSkillsStatus.active ? (st.levelPlan.length * 2) : 0;
+    totalSkillPoints = adventureSkillPoints1x + backgroundSkillPoints1x;
 
     let bab1x = 0;
     let fort1x = 0;
@@ -2586,9 +2599,16 @@ export class CharacterCreatorApp extends ApplicationV2 {
     }
     hasCaster = casterClasses.length > 0;
 
-    const totalSkillPointsNative = totalSkillPoints * scale;
-    const totalSkillSpentNative = Object.values(st.skillRanksNative || {}).reduce((a, b) => a + Math.max(0, Math.floor(Number(b || 0))), 0)
-      + (st.customSubskills || []).reduce((a, cs) => a + Math.max(0, Math.floor(Number(cs.rankNative ?? (Number(cs.rank || 0) * scale)))), 0);
+    const skillPools = computeSkillPoolState({
+      adventureEarnedNative: adventureSkillPoints1x * scale,
+      backgroundEarnedNative: backgroundSkillPoints1x * scale,
+      backgroundEnabled: bgSkillsStatus.active,
+      coreRanksNative: st.skillRanksNative || {},
+      customSubskills: st.customSubskills || [],
+      scale
+    });
+    const totalSkillPointsNative = skillPools.totalEarnedNative;
+    const totalSkillSpentNative = skillPools.totalSpentNative;
     const totalSkillSpent = totalSkillSpentNative / scale;
 
     const classLevelsByName = {};
@@ -2643,6 +2663,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
       totalSkillPointsNative,
       totalSkillSpent,
       totalSkillSpentNative,
+      bgSkillsStatus,
+      skillPools,
       classLevelsByName,
       maxCasterLevel,
       classSkills,
@@ -2734,7 +2756,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       { num: 2, icon: "📊", label: "Ability Scores", ok: st.statMethod !== "point_buy" || derived.pbRemainingNative >= 0 },
       { num: 3, icon: "🧬", label: "Race / Heritage", ok: Boolean(st.race) },
       { num: 4, icon: "⚔️", label: "Classes (Per-Level)", ok: st.levelPlan.every(l => Boolean(l.classDef)) },
-      { num: 5, icon: "🎯", label: "Skills", ok: derived.totalSkillSpentNative <= derived.totalSkillPointsNative },
+      { num: 5, icon: "🎯", label: "Skills", ok: derived.skillPools.valid },
       { num: 6, icon: "🏅", label: "Feats & Traits", ok: true },
       { num: 7, icon: "✨", label: derived.hasCaster ? (() => {
         const sysSet = new Set(derived.casterClasses.map(c => c.powerSystem || "spells"));
@@ -3368,51 +3390,82 @@ export class CharacterCreatorApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 5: GRANULAR SKILLS (Single-Rank ±1 and ±10 Allocation in D200!) ──
+    // ── STEP 5: GRANULAR SKILLS (Single-Rank ±1 and ±10 Allocation + Two-Bucket Background Skills!) ──
     else if (step === 5) {
       const scale = st.isD200 ? 10 : 1;
       const maxRankNative = st.startingLevel * scale;
-      const totalPtsNative = derived.totalSkillPointsNative;
-      const spentNative = derived.totalSkillSpentNative;
-      const remNative = totalPtsNative - spentNative;
+      const pools = derived.skillPools;
+      const bgActive = pools.backgroundEnabled;
+      const bgSourceTag = derived.bgSkillsStatus?.pf1Enabled ? "Auto via PF1e" : "GM Rules";
+      const totalPtsNative = pools.totalEarnedNative;
+      const remNative = pools.totalRemainingNative;
+      const remAdv = pools.adventureRemainingNative;
+      const remBg = pools.backgroundRemainingNative;
+      const skFilter = bgActive ? (this.skillFilter || "all") : "all";
+      const filteredCoreSkills = CORE_SKILLS.filter(sk => {
+        if (!bgActive || skFilter === "all") return true;
+        const isBg = isBackgroundSkill(sk.id);
+        return skFilter === "background" ? isBg : !isBg;
+      });
       bodyHtml = `
-        <div class="aeris-section-title">
+        <div class="aeris-section-title" style="flex-wrap:wrap; gap:6px;">
           <span>Step 5: Allocate Skill Ranks (Max ${maxRankNative} ranks per skill · Class Skill +${3 * scale}${st.isD200 ? " · True Granular ±1 / ±10!" : ""})</span>
-          <span class="aeris-count-pill" style="color:${remNative < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remNative} / ${totalPtsNative}</span>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            ${bgActive ? `
+              <span class="aeris-count-pill" style="color:${remAdv < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};" title="Adventure ranks can be spent on any skill (and cover Background overflow once Background ranks are spent).">Adventure: ${remAdv} / ${pools.adventureEarnedNative}</span>
+              <span class="aeris-count-pill" style="color:${remBg < 0 ? "var(--aeris-danger)" : "#7ec8e3"}; border-color:#35587a;" title="Background ranks (${bgSourceTag}) can ONLY be spent on BG-tagged skills (Craft, Profession, Perform, Artistry, Lore, Appraise, Handle Animal, Knowledge Eng/Geo/His/Nob, Linguistics, Sleight of Hand).">Background: ${remBg} / ${pools.backgroundEarnedNative} (${bgSourceTag})</span>
+            ` : `
+              <span class="aeris-count-pill" style="color:${remNative < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remNative} / ${totalPtsNative}</span>
+            `}
+          </div>
         </div>
+
+        ${bgActive ? `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px; padding:6px 10px; border-radius:6px; background:rgba(53,88,122,0.16); border:1px solid rgba(126,200,227,0.28); font-size:0.8em;">
+            <span style="color:#bfe3f2;"><strong>Background Skills Active (${bgSourceTag}):</strong> BG-tagged skills draw from your Background pool first, then overflow to Adventure ranks. Adventure skills can only spend Adventure ranks.${pools.backgroundOverflowToAdventureNative > 0 ? ` <em>(${pools.backgroundOverflowToAdventureNative} extra BG ranks covered by Adventure pool)</em>` : ""}</span>
+            <div style="display:flex; gap:4px;">
+              ${[["all", "All Skills"], ["adventure", "Adventure"], ["background", "Background (BG)"]].map(([k, lbl]) => `
+                <button type="button" class="cc-sk-filter-btn aeris-btn-mini" data-filter="${k}" style="padding:2px 8px; ${skFilter === k ? "background:var(--aeris-accent); color:#111; font-weight:700;" : ""}">${lbl}</button>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
 
         <div class="aeris-card" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
           <div style="flex:0.7;">
-            <label class="aeris-field-label">Add Craft / Profession / Perform</label>
+            <label class="aeris-field-label">Add Craft / Profession / Perform${bgActive ? " / Artistry / Lore" : ""}</label>
             <select id="cc-new-sub-group" style="width:100%;">
               <option value="craft">Craft</option>
               <option value="profession">Profession</option>
               <option value="perform">Perform</option>
+              ${bgActive ? `<option value="artistry">Artistry (BG)</option><option value="lore">Lore (BG)</option>` : ""}
             </select>
           </div>
           <div style="flex:1.4;">
             <label class="aeris-field-label">Specialty Name (Connects to Artisan's Workbench!)</label>
-            <input type="text" id="cc-new-sub-name" placeholder="e.g. Weapons, Armorsmith, Alchemy, Bowyer, Alchemy..." style="width:100%;">
+            <input type="text" id="cc-new-sub-name" placeholder="e.g. Weapons, Armorsmith, Alchemy, Bowyer, Herbalist..." style="width:100%;">
           </div>
           <button type="button" id="cc-add-subskill-btn" class="aeris-btn-primary" style="padding:6px 12px;">+ Add Skill</button>
         </div>
 
         ${st.customSubskills.length > 0 ? `
           <div class="aeris-card" style="display:flex; flex-direction:column; gap:4px;">
-            <label class="aeris-field-label">Custom Craft / Profession / Perform Skills</label>
+            <label class="aeris-field-label">Custom Craft / Profession / Perform${bgActive ? " / Artistry / Lore" : ""} Skills</label>
             ${st.customSubskills.map((cs, idx) => {
-              const abKey = cs.group === "profession" ? "wis" : cs.group === "perform" ? "cha" : "int";
+              const meta = getSubskillMeta(cs.group);
+              const abKey = meta.ability;
               const rNat = Math.max(0, Math.floor(Number(cs.rankNative ?? (Number(cs.rank || 0) * scale))));
               const totalBonus = rNat + derived.finalMods[abKey] + (rNat > 0 ? 3 * scale : 0);
+              const remForSub = getRemainingForSkill(pools, meta.isBackground);
               return `
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 0; border-bottom:1px solid rgba(255,255,255,0.05);">
-                  <span><strong>${cs.group === "profession" ? "Profession" : cs.group === "perform" ? "Perform" : "Craft"} (${cs.name})</strong> <span style="color:var(--aeris-text-muted);">(${abKey.toUpperCase()})</span></span>
+                  <span>${bgActive ? '<span style="display:inline-block; padding:0 4px; margin-right:4px; font-size:0.72em; font-weight:700; border-radius:3px; background:#1f3142; color:#7ec8e3; border:1px solid #35587a;">BG</span>' : ""}<strong>${meta.label} (${cs.name})</strong> <span style="color:var(--aeris-text-muted);">(${abKey.toUpperCase()})</span></span>
                   <div style="display:flex; align-items:center; gap:4px;">
                     ${st.isD200 ? `<button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="-10" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">−10</button>` : ""}
                     <button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="-1" ${rNat <= 0 ? "disabled" : ""}>−${st.isD200 ? "1" : ""}</button>
                     <strong style="min-width:30px; text-align:center;">${rNat}</strong>
-                    <button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="1" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""}>+${st.isD200 ? "1" : ""}</button>
-                    ${st.isD200 ? `<button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="10" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">+10</button>` : ""}
+                    <button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="1" ${rNat >= maxRankNative || remForSub <= 0 ? "disabled" : ""}>+${st.isD200 ? "1" : ""}</button>
+                    ${st.isD200 ? `<button type="button" class="cc-sub-step aeris-btn-mini" data-idx="${idx}" data-delta="10" ${rNat >= maxRankNative || remForSub <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">+10</button>` : ""}
                     <span class="aeris-price-badge" style="min-width:48px; text-align:center;">${totalBonus >= 0 ? `+${totalBonus}` : totalBonus}</span>
                     <button type="button" class="cc-sub-del aeris-btn-mini" data-idx="${idx}" style="color:var(--aeris-danger);">✕</button>
                   </div>
@@ -3423,14 +3476,17 @@ export class CharacterCreatorApp extends ApplicationV2 {
         ` : ""}
 
         <div class="aeris-card" style="display:grid; grid-template-columns: repeat(2, 1fr); gap:6px 16px;">
-          ${CORE_SKILLS.map(sk => {
+          ${filteredCoreSkills.map(sk => {
             const rNat = Math.max(0, Math.floor(Number(st.skillRanksNative?.[sk.id] ?? (Number(st.skillRanks?.[sk.id] || 0) * scale))));
             const isCs = derived.classSkills.has(sk.id);
+            const isBg = bgActive && isBackgroundSkill(sk.id);
+            const remForSk = getRemainingForSkill(pools, isBg);
             const bonus = rNat + derived.finalMods[sk.ability] + (isCs && rNat > 0 ? 3 * scale : 0);
-            const skMeta = `${sk.ability.toUpperCase()}-based Skill${isCs ? " · ★ Class Skill (+" + (3 * scale) + " once trained)" : ""}${sk.rt ? " · Trained Only" : ""}`;
+            const skMeta = `${sk.ability.toUpperCase()}-based ${isBg ? "Background Skill" : "Skill"}${isCs ? " · ★ Class Skill (+" + (3 * scale) + " once trained)" : ""}${sk.rt ? " · Trained Only" : ""}`;
             return `
               <div data-preview-title="${sk.name}" data-preview-meta="${skMeta}" data-preview-body="Current Ranks: ${rNat}/${maxRankNative}. Total Bonus: ${bonus >= 0 ? "+" + bonus : bonus} (Ranks ${rNat} + ${sk.ability.toUpperCase()} ${derived.finalMods[sk.ability] >= 0 ? "+" + derived.finalMods[sk.ability] : derived.finalMods[sk.ability]}${isCs && rNat > 0 ? ` + Class Skill +${3 * scale}` : ""})." style="display:flex; align-items:center; justify-content:space-between; gap:6px; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.84em;">
                 <span style="min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                  ${isBg ? '<span style="display:inline-block; padding:0 4px; margin-right:3px; font-size:0.72em; font-weight:700; border-radius:3px; background:#1f3142; color:#7ec8e3; border:1px solid #35587a;" title="Background Skill">BG</span>' : ""}
                   ${isCs ? '<span style="color:var(--aeris-accent-strong); font-weight:700;" title="Class Skill">★</span> ' : ""}
                   <strong>${sk.name}</strong> <span style="color:var(--aeris-text-muted);">(${sk.ability.toUpperCase()})</span>
                 </span>
@@ -3438,8 +3494,8 @@ export class CharacterCreatorApp extends ApplicationV2 {
                   ${st.isD200 ? `<button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="-10" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">−10</button>` : ""}
                   <button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="-1" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 5px;">−</button>
                   <strong style="min-width:26px; text-align:center;">${rNat}</strong>
-                  <button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="1" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""} style="padding:1px 5px;">+</button>
-                  ${st.isD200 ? `<button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="10" ${rNat >= maxRankNative || remNative <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">+10</button>` : ""}
+                  <button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="1" ${rNat >= maxRankNative || remForSk <= 0 ? "disabled" : ""} style="padding:1px 5px;">+</button>
+                  ${st.isD200 ? `<button type="button" class="cc-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="10" ${rNat >= maxRankNative || remForSk <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">+10</button>` : ""}
                   <span class="aeris-price-badge" style="min-width:44px; text-align:center;">${bonus >= 0 ? `+${bonus}` : bonus}</span>
                 </div>
               </div>
@@ -3952,7 +4008,11 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (!st.race) missing.push("Race / Heritage (Step 3)");
       if (!st.levelPlan.every(l => Boolean(l.classDef))) missing.push("Class for every level (Step 4)");
       if (st.statMethod === "point_buy" && derived.pbRemainingNative < 0) missing.push("Point Buy budget exceeded (Step 2)");
-      if (derived.totalSkillSpentNative > derived.totalSkillPointsNative) missing.push("Too many skill ranks spent (Step 5)");
+      if (!derived.skillPools.valid) {
+        missing.push(derived.skillPools.backgroundEnabled && derived.skillPools.adventureRemainingNative < 0
+          ? "Adventure skill rank budget exceeded — Background ranks can only be spent on BG skills (Step 5)"
+          : "Too many skill ranks spent (Step 5)");
+      }
       if (derived.remainingGold < 0 && !isGM) missing.push("Starting Gold budget exceeded (Step 8)");
       if (gmCfg.enforceArchetypeConflicts !== false && !isGM && (derived.archetypeConflicts || []).length > 0) {
         const unapproved = derived.archetypeConflicts.filter(c => {
@@ -4628,14 +4688,18 @@ export class CharacterCreatorApp extends ApplicationV2 {
       root.querySelector("#cc-ccls-castab")?.addEventListener("change", e => { curLvlObj.classDef.castingAbility = e.target.value; });
     }
 
-    // ── Step 5 Listeners (Granular ±1 and ±10 Skill Ranks!) ──
+    // ── Step 5 Listeners (Granular ±1 and ±10 Skill Ranks + Two-Bucket Background Skills!) ──
+    root.querySelectorAll(".cc-sk-filter-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.skillFilter = btn.dataset.filter || "all";
+      this.render();
+    }));
     root.querySelectorAll(".cc-sk-step").forEach(btn => btn.addEventListener("click", () => {
       const id = btn.dataset.id;
       const delta = parseInt(btn.dataset.delta, 10) || 0;
       const scale = this.draft.isD200 ? 10 : 1;
       const maxNat = this.draft.startingLevel * scale;
       const dCur = this._computeDerivedStats(gmCfg);
-      const remNat = dCur.totalSkillPointsNative - dCur.totalSkillSpentNative;
+      const remNat = getRemainingForSkill(dCur.skillPools, isBackgroundSkill(id));
       this.draft.skillRanksNative = this.draft.skillRanksNative || {};
       const curNat = Math.max(0, Math.floor(Number(this.draft.skillRanksNative[id] ?? (Number(this.draft.skillRanks?.[id] || 0) * scale))));
       const applied = delta > 0 ? Math.min(delta, maxNat - curNat, Math.max(0, remNat)) : Math.max(delta, -curNat);
@@ -4650,7 +4714,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       if (!nm) return ui.notifications.warn("Enter a Craft / Profession / Perform specialty name.");
       const scale = this.draft.isD200 ? 10 : 1;
       const dCur = this._computeDerivedStats(gmCfg);
-      const remNat = Math.max(0, dCur.totalSkillPointsNative - dCur.totalSkillSpentNative);
+      const remNat = getRemainingForSkill(dCur.skillPools, isBackgroundSkill(grp));
       const initRank = Math.min(scale, remNat);
       this.draft.customSubskills.push({ group: grp, name: nm, rank: initRank / scale, rankNative: initRank });
       this.render();
@@ -4662,7 +4726,7 @@ export class CharacterCreatorApp extends ApplicationV2 {
       const scale = this.draft.isD200 ? 10 : 1;
       const maxNat = this.draft.startingLevel * scale;
       const dCur = this._computeDerivedStats(gmCfg);
-      const remNat = dCur.totalSkillPointsNative - dCur.totalSkillSpentNative;
+      const remNat = getRemainingForSkill(dCur.skillPools, isBackgroundSkill(cs.group || "craft"));
       const curNat = Math.max(0, Math.floor(Number(cs.rankNative ?? (Number(cs.rank || 0) * scale))));
       const applied = delta > 0 ? Math.min(delta, maxNat - curNat, Math.max(0, remNat)) : Math.max(delta, -curNat);
       cs.rankNative = Math.max(0, Math.min(maxNat, curNat + applied));
@@ -5120,7 +5184,10 @@ export class CharacterCreatorGmRulesApp extends ApplicationV2 {
             ${tgl("allowCustomRace", cfg.allowCustomRace !== false)}
             ${tgl("allowCustomClass", cfg.allowCustomClass !== false)}
             ${tgl("allowCustomFeats", cfg.allowCustomFeats !== false)}
-            ${tgl("enableBackgroundSkills", cfg.enableBackgroundSkills === true)}
+            ${(() => {
+              const bgSt = getBackgroundSkillsStatus(cfg);
+              return `<div>${tgl("enableBackgroundSkills", cfg.enableBackgroundSkills === true)}${bgSt.pf1Enabled ? '<div style="font-size:0.74em; color:#7ec8e3; margin-top:-2px; padding-left:2px;">Auto-active because PF1e System "Allow Background Skills" is ON.</div>' : ""}</div>`;
+            })()}
             ${tgl("requireXpToLevelUp", cfg.requireXpToLevelUp !== false)}
             ${tgl("enforceArchetypeConflicts", cfg.enforceArchetypeConflicts !== false)}
             ${tgl("enforceFeatPrereqs", cfg.enforceFeatPrereqs !== false)}

@@ -21,6 +21,13 @@ import {
 } from "./core-bridge.mjs";
 import { getAlternateFavoredClassOptions } from "./favored-class-bonuses.mjs";
 import {
+  getBackgroundSkillsStatus,
+  isBackgroundSkill,
+  getSubskillMeta,
+  computeSkillPoolState,
+  getRemainingForSkill
+} from "./background-skills.mjs";
+import {
   MODULE_ID,
   getCreatorGmConfig,
   classifyClassEntry,
@@ -324,8 +331,9 @@ export class LevelUpWizardApp extends ApplicationV2 {
       grantExtraAsi: false,
       selectedArchetypeIds: [...detectedPrimaryArchIds],
       selectedOptionIds: [],
-      addedSkillRanksNative: {}, // { skillId: deltaNative (granular ±1 in D200!) }
-      newSubskills: [],          // [{ group, name, rankNative }]
+      addedSkillRanksNative: {},         // { skillId: deltaNative (granular ±1 in D200!) }
+      addedExistingSubskillsNative: {},  // { skillItemId: deltaNative } for existing Craft/Profession/Perform/Artistry/Lore
+      newSubskills: [],                  // [{ group, name, rankNative }]
       addedFeats: [],            // [{ id, pack, name, img, _isPackEntry, isCustom, desc }]
       addedPowers: [],           // [{ id, pack, name, img, casterClass, spellLevel, _isPackEntry, powerSystem }]
       gmApprovedBypasses: { archetypes: [], feats: [] },
@@ -339,6 +347,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
     this.optSearch = "";
     this.featSearch = "";
     this.featSourceFilter = "all";
+    this.skillFilter = "all";
     this.powerSystemTab = "";
     this.powerSearch = "";
     this.powerLevelFilter = "all";
@@ -441,17 +450,36 @@ export class LevelUpWizardApp extends ApplicationV2 {
       return def.isCaster;
     });
 
-    // Build current skill ranks map (native exact scale + 1x)
+    // Build current skill ranks map (native exact scale + 1x) + existing custom subskills
+    const coreSkillIdSet = new Set(CORE_SKILLS.map(s => s.id));
     const currentRanksNative = {};
     const currentRanks1x = {};
+    const existingSubskills = [];
     for (const sk of (this.actor.itemTypes?.skill || [])) {
       const id = String(sk.system?.identifier || "").toLowerCase();
-      if (id) {
-        const rawR = Math.max(0, Math.floor(Number(sk.system?.rank ?? 0)));
+      const rawR = Math.max(0, Math.floor(Number(sk.system?.rank ?? 0)));
+      if (id && coreSkillIdSet.has(id)) {
         currentRanksNative[id] = rawR;
         currentRanks1x[id] = this.isD200 ? (rawR / 10) : rawR;
+      } else {
+        const grp = String(sk.system?.grouping || "").toLowerCase();
+        const isSub = isBackgroundSkill(grp || id, sk) || /^(craft|profession|perform|artistry|lore)\b/i.test(String(sk.name || ""));
+        if (isSub) {
+          existingSubskills.push({
+            itemId: sk.id,
+            name: sk.name,
+            grouping: grp || "craft",
+            ability: sk.system?.ability || getSubskillMeta(grp || "craft").ability,
+            currentRankNative: rawR,
+            isBackground: isBackgroundSkill(grp || id, sk)
+          });
+        } else if (id) {
+          currentRanksNative[id] = rawR;
+          currentRanks1x[id] = this.isD200 ? (rawR / 10) : rawR;
+        }
       }
     }
+    existingSubskills.sort((a, b) => a.name.localeCompare(b.name));
 
     const abilitiesNative = {};
     for (const ab of ABILITIES) {
@@ -481,6 +509,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
       hasExistingCaster,
       currentRanksNative,
       currentRanks1x,
+      existingSubskills,
       hpMax: Number(sys.attributes?.hp?.max ?? 0)
     };
   }
@@ -541,16 +570,33 @@ export class LevelUpWizardApp extends ApplicationV2 {
     const hasEnoughXp = !xpGateEnabled || xpMax <= 0 || xpVal >= xpMax;
     const xpBlockedForUser = !hasEnoughXp && !game.user.isGM;
 
-    const skillPointsEarned1x = effClass
+    const bgSkillsStatus = getBackgroundSkillsStatus(gmCfg);
+    const advSkillPointsEarned1x = effClass
       ? Math.max(1, Number(effClass.skillsPerLevel ?? 2) + effIntMod1x)
         + (this.plan.favoredBonus === "skill" ? 1 : 0)
         + (snap.isHuman ? 1 : 0)
-        + (gmCfg.enableBackgroundSkills ? 2 : 0)
       : 0;
-    const skillPointsEarnedNative = skillPointsEarned1x * scale;
+    const bgSkillPointsEarned1x = (effClass && bgSkillsStatus.active) ? 2 : 0;
+    const skillPointsEarned1x = advSkillPointsEarned1x + bgSkillPointsEarned1x;
 
-    const skillPointsSpentNative = Object.values(this.plan.addedSkillRanksNative || {}).reduce((a, b) => a + Math.max(0, Math.floor(Number(b || 0))), 0)
-      + (this.plan.newSubskills || []).reduce((a, s) => a + Math.max(0, Math.floor(Number(s.rankNative ?? 0))), 0);
+    const existingSubskillAdditions = (snap.existingSubskills || []).map(ex => ({
+      id: ex.itemId,
+      grouping: ex.grouping,
+      name: ex.name,
+      background: ex.isBackground,
+      addNative: Math.max(0, Math.floor(Number(this.plan.addedExistingSubskillsNative?.[ex.itemId] || 0)))
+    }));
+    const skillPools = computeSkillPoolState({
+      adventureEarnedNative: advSkillPointsEarned1x * scale,
+      backgroundEarnedNative: bgSkillPointsEarned1x * scale,
+      backgroundEnabled: bgSkillsStatus.active,
+      coreRanksNative: this.plan.addedSkillRanksNative || {},
+      customSubskills: this.plan.newSubskills || [],
+      existingSubskillAdditions,
+      scale
+    });
+    const skillPointsEarnedNative = skillPools.totalEarnedNative;
+    const skillPointsSpentNative = skillPools.totalSpentNative;
     const skillPointsSpent1x = skillPointsSpentNative / scale;
 
     const postClassLevels = { ...(snap.classLevelsByName || {}) };
@@ -638,6 +684,8 @@ export class LevelUpWizardApp extends ApplicationV2 {
       skillPointsEarnedNative,
       skillPointsSpent1x,
       skillPointsSpentNative,
+      bgSkillsStatus,
+      skillPools,
       getsStandardFeat,
       getsFighterBonus,
       recommendedFeats,
@@ -736,7 +784,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
     const stepsMeta = [
       { num: 1, icon: "📈", label: "Progression & Class", ok: Boolean(effCls) },
       { num: 2, icon: "❤️", label: `HP, FCB${derived.asiActive ? " & ASI" : ""}`, ok: Boolean(effCls && derived.hpRawNative > 0 && (!derived.asiActive || derived.asiRemaining >= 0)) },
-      { num: 3, icon: "🎯", label: `Skills (${derived.skillPointsSpentNative}/${derived.skillPointsEarnedNative})`, ok: derived.skillPointsSpentNative <= derived.skillPointsEarnedNative },
+      { num: 3, icon: "🎯", label: `Skills (${derived.skillPointsSpentNative}/${derived.skillPointsEarnedNative})`, ok: derived.skillPools.valid },
       { num: 4, icon: "🏅", label: `Feats (${this.plan.addedFeats.length}${derived.recommendedFeats ? ` / ${derived.recommendedFeats}` : ""})`, ok: true },
       { num: 5, icon: "✨", label: `Spells & Powers (${this.plan.addedPowers.length})`, ok: true },
       { num: 6, icon: "🎉", label: "Review & Apply", ok: Boolean(effCls) }
@@ -1114,45 +1162,102 @@ export class LevelUpWizardApp extends ApplicationV2 {
       `;
     }
 
-    // ── STEP 3: GRANULAR SKILLS (±1 & ±10 in D200!) ──
+    // ── STEP 3: GRANULAR SKILLS (±1 & ±10 + Two-Bucket Background Skills!) ──
     else if (this.step === 3) {
       const maxRankNat = this.newTotalLevel * scale;
-      const remNat = derived.skillPointsEarnedNative - derived.skillPointsSpentNative;
+      const pools = derived.skillPools;
+      const bgActive = pools.backgroundEnabled;
+      const bgSourceTag = derived.bgSkillsStatus?.pf1Enabled ? "Auto via PF1e" : "GM Rules";
+      const remNat = pools.totalRemainingNative;
+      const remAdv = pools.adventureRemainingNative;
+      const remBg = pools.backgroundRemainingNative;
+      const skFilter = bgActive ? (this.skillFilter || "all") : "all";
+      const filteredCoreSkills = CORE_SKILLS.filter(sk => {
+        if (!bgActive || skFilter === "all") return true;
+        const isBg = isBackgroundSkill(sk.id);
+        return skFilter === "background" ? isBg : !isBg;
+      });
+      const existingSubs = snap.existingSubskills || [];
       bodyHtml = `
-        <div class="aeris-section-title">
+        <div class="aeris-section-title" style="flex-wrap:wrap; gap:6px;">
           <span>Step 3: Allocate New Skill Ranks (Max ${maxRankNat} Ranks / Skill${this.isD200 ? " · True Granular ±1 / ±10!" : ""})</span>
-          <span class="aeris-count-pill" style="color:${remNat < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remNat} / ${derived.skillPointsEarnedNative}</span>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            ${bgActive ? `
+              <span class="aeris-count-pill" style="color:${remAdv < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Adventure: ${remAdv} / ${pools.adventureEarnedNative}</span>
+              <span class="aeris-count-pill" style="color:${remBg < 0 ? "var(--aeris-danger)" : "#7ec8e3"}; border-color:#35587a;">Background: ${remBg} / ${pools.backgroundEarnedNative} (${bgSourceTag})</span>
+            ` : `
+              <span class="aeris-count-pill" style="color:${remNat < 0 ? "var(--aeris-danger)" : "var(--aeris-success)"};">Remaining: ${remNat} / ${derived.skillPointsEarnedNative}</span>
+            `}
+          </div>
         </div>
+
+        ${bgActive ? `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px; padding:6px 10px; border-radius:6px; background:rgba(53,88,122,0.16); border:1px solid rgba(126,200,227,0.28); font-size:0.8em;">
+            <span style="color:#bfe3f2;"><strong>Background Skills Active (${bgSourceTag}):</strong> BG-tagged skills spend Background ranks first, then overflow to Adventure ranks. Adventure skills can only spend Adventure ranks.${pools.backgroundOverflowToAdventureNative > 0 ? ` <em>(${pools.backgroundOverflowToAdventureNative} extra BG ranks covered by Adventure pool)</em>` : ""}</span>
+            <div style="display:flex; gap:4px;">
+              ${[["all", "All Skills"], ["adventure", "Adventure"], ["background", "Background (BG)"]].map(([k, lbl]) => `
+                <button type="button" class="lu-sk-filter-btn aeris-btn-mini" data-filter="${k}" style="padding:2px 8px; ${skFilter === k ? "background:var(--aeris-accent); color:#111; font-weight:700;" : ""}">${lbl}</button>
+              `).join("")}
+            </div>
+          </div>
+        ` : ""}
 
         <div class="aeris-card" style="display:flex; gap:8px; align-items:end; flex-wrap:wrap;">
           <div style="flex:0.7;">
-            <label class="aeris-field-label">Add New Craft / Profession / Perform</label>
+            <label class="aeris-field-label">Add New Craft / Profession / Perform${bgActive ? " / Artistry / Lore" : ""}</label>
             <select id="lu-new-sub-grp" style="width:100%;">
               <option value="craft">Craft</option>
               <option value="profession">Profession</option>
               <option value="perform">Perform</option>
+              ${bgActive ? `<option value="artistry">Artistry (BG)</option><option value="lore">Lore (BG)</option>` : ""}
             </select>
           </div>
           <div style="flex:1.4;">
             <label class="aeris-field-label">Specialty Name (Connects to Artisan's Workbench!)</label>
-            <input type="text" id="lu-new-sub-name" placeholder="e.g. Weapons, Armorsmith, Alchemy, Bowyer..." style="width:100%;">
+            <input type="text" id="lu-new-sub-name" placeholder="e.g. Weapons, Armorsmith, Alchemy, Bowyer, Herbalist..." style="width:100%;">
           </div>
           <button type="button" id="lu-add-sub-btn" class="aeris-btn-primary" style="padding:6px 12px;">+ Add Skill</button>
         </div>
 
+        ${existingSubs.length > 0 ? `
+          <div class="aeris-card">
+            <label class="aeris-field-label" style="margin-bottom:4px;">Existing Craft / Profession / Perform / Artistry / Lore Skills</label>
+            ${existingSubs.map(ex => {
+              const addNat = Math.max(0, Math.floor(Number(this.plan.addedExistingSubskillsNative?.[ex.itemId] || 0)));
+              const nextNat = ex.currentRankNative + addNat;
+              const remForEx = getRemainingForSkill(pools, bgActive && ex.isBackground);
+              return `
+                <div style="display:flex; justify-content:space-between; align-items:center; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.84em;">
+                  <span>${bgActive && ex.isBackground ? '<span style="display:inline-block; padding:0 4px; margin-right:4px; font-size:0.72em; font-weight:700; border-radius:3px; background:#1f3142; color:#7ec8e3; border:1px solid #35587a;">BG</span>' : ""}<strong>${escHtml(ex.name)}</strong> <span style="color:var(--aeris-text-muted);">(${ex.currentRankNative} → <strong style="color:${addNat > 0 ? "var(--aeris-success)" : "var(--aeris-text)"};">${nextNat}</strong>)</span></span>
+                  <div style="display:flex; align-items:center; gap:3px;">
+                    ${this.isD200 ? `<button type="button" class="lu-exsub-step aeris-btn-mini" data-itemid="${ex.itemId}" data-delta="-10" ${addNat <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">−10</button>` : ""}
+                    <button type="button" class="lu-exsub-step aeris-btn-mini" data-itemid="${ex.itemId}" data-delta="-1" ${addNat <= 0 ? "disabled" : ""} style="padding:1px 5px;">−</button>
+                    <strong style="min-width:26px; text-align:center;">+${addNat}</strong>
+                    <button type="button" class="lu-exsub-step aeris-btn-mini" data-itemid="${ex.itemId}" data-delta="1" ${nextNat >= maxRankNat || remForEx <= 0 ? "disabled" : ""} style="padding:1px 5px;">+</button>
+                    ${this.isD200 ? `<button type="button" class="lu-exsub-step aeris-btn-mini" data-itemid="${ex.itemId}" data-delta="10" ${nextNat >= maxRankNat || remForEx <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">+10</button>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        ` : ""}
+
         ${this.plan.newSubskills.length > 0 ? `
           <div class="aeris-card">
+            <label class="aeris-field-label" style="margin-bottom:4px;">New Specialties Added This Level</label>
             ${this.plan.newSubskills.map((s, i) => {
+              const meta = getSubskillMeta(s.group);
               const rNat = Math.max(0, Math.floor(Number(s.rankNative ?? 0)));
+              const remForSub = getRemainingForSkill(pools, bgActive && meta.isBackground);
               return `
                 <div style="display:flex; justify-content:space-between; align-items:center; padding:3px 0;">
-                  <strong>${s.group === "profession" ? "Profession" : s.group === "perform" ? "Perform" : "Craft"} (${escHtml(s.name)})</strong>
+                  <span>${bgActive ? '<span style="display:inline-block; padding:0 4px; margin-right:4px; font-size:0.72em; font-weight:700; border-radius:3px; background:#1f3142; color:#7ec8e3; border:1px solid #35587a;">BG</span>' : ""}<strong>${meta.label} (${escHtml(s.name)})</strong></span>
                   <div style="display:flex; align-items:center; gap:4px;">
                     ${this.isD200 ? `<button type="button" class="lu-sub-step aeris-btn-mini" data-idx="${i}" data-delta="-10" ${rNat <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">−10</button>` : ""}
                     <button type="button" class="lu-sub-step aeris-btn-mini" data-idx="${i}" data-delta="-1" ${rNat <= 0 ? "disabled" : ""}>−</button>
                     <strong style="min-width:30px; text-align:center;">+${rNat}</strong>
-                    <button type="button" class="lu-sub-step aeris-btn-mini" data-idx="${i}" data-delta="1" ${rNat >= maxRankNat || remNat <= 0 ? "disabled" : ""}>+</button>
-                    ${this.isD200 ? `<button type="button" class="lu-sub-step aeris-btn-mini" data-idx="${i}" data-delta="10" ${rNat >= maxRankNat || remNat <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">+10</button>` : ""}
+                    <button type="button" class="lu-sub-step aeris-btn-mini" data-idx="${i}" data-delta="1" ${rNat >= maxRankNat || remForSub <= 0 ? "disabled" : ""}>+</button>
+                    ${this.isD200 ? `<button type="button" class="lu-sub-step aeris-btn-mini" data-idx="${i}" data-delta="10" ${rNat >= maxRankNat || remForSub <= 0 ? "disabled" : ""} style="padding:1px 5px; font-size:0.75em;">+10</button>` : ""}
                     <button type="button" class="lu-sub-del aeris-btn-mini" data-idx="${i}" style="color:var(--aeris-danger);">✕</button>
                   </div>
                 </div>
@@ -1162,20 +1267,22 @@ export class LevelUpWizardApp extends ApplicationV2 {
         ` : ""}
 
         <div class="aeris-card" style="display:grid; grid-template-columns: repeat(2, 1fr); gap:5px 16px;">
-          ${CORE_SKILLS.map(sk => {
+          ${filteredCoreSkills.map(sk => {
             const curNat = snap.currentRanksNative[sk.id] || 0;
             const addNat = Math.max(0, Math.floor(Number(this.plan.addedSkillRanksNative[sk.id] || 0)));
             const nextNat = curNat + addNat;
             const isCs = Boolean(effCls?.classSkills?.[sk.id]);
+            const isBg = bgActive && isBackgroundSkill(sk.id);
+            const remForSk = getRemainingForSkill(pools, isBg);
             return `
-              <div data-preview-title="${sk.name}" data-preview-meta="${sk.ability.toUpperCase()}-based Skill${isCs ? ` · ★ Class Skill (+${3 * scale})` : ""}" data-preview-body="Current Ranks: ${curNat} → Next: ${nextNat} (Max ${maxRankNat})." style="display:flex; justify-content:space-between; align-items:center; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.84em;">
-                <span>${isCs ? '<span style="color:var(--aeris-accent-strong);">★</span> ' : ""}<strong>${sk.name}</strong> <span style="color:var(--aeris-text-muted);">(${curNat} → <strong style="color:${addNat > 0 ? "var(--aeris-success)" : "var(--aeris-text)"};">${nextNat}</strong>)</span></span>
+              <div data-preview-title="${sk.name}" data-preview-meta="${sk.ability.toUpperCase()}-based ${isBg ? "Background Skill" : "Skill"}${isCs ? ` · ★ Class Skill (+${3 * scale})` : ""}" data-preview-body="Current Ranks: ${curNat} → Next: ${nextNat} (Max ${maxRankNat})." style="display:flex; justify-content:space-between; align-items:center; padding:3px 0; border-bottom:1px solid rgba(255,255,255,0.05); font-size:0.84em;">
+                <span>${isBg ? '<span style="display:inline-block; padding:0 4px; margin-right:3px; font-size:0.72em; font-weight:700; border-radius:3px; background:#1f3142; color:#7ec8e3; border:1px solid #35587a;" title="Background Skill">BG</span>' : ""}${isCs ? '<span style="color:var(--aeris-accent-strong);">★</span> ' : ""}<strong>${sk.name}</strong> <span style="color:var(--aeris-text-muted);">(${curNat} → <strong style="color:${addNat > 0 ? "var(--aeris-success)" : "var(--aeris-text)"};">${nextNat}</strong>)</span></span>
                 <div style="display:flex; align-items:center; gap:3px;">
                   ${this.isD200 ? `<button type="button" class="lu-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="-10" ${addNat <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">−10</button>` : ""}
                   <button type="button" class="lu-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="-1" ${addNat <= 0 ? "disabled" : ""} style="padding:1px 5px;">−</button>
                   <strong style="min-width:26px; text-align:center;">+${addNat}</strong>
-                  <button type="button" class="lu-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="1" ${nextNat >= maxRankNat || remNat <= 0 ? "disabled" : ""} style="padding:1px 5px;">+</button>
-                  ${this.isD200 ? `<button type="button" class="lu-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="10" ${nextNat >= maxRankNat || remNat <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">+10</button>` : ""}
+                  <button type="button" class="lu-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="1" ${nextNat >= maxRankNat || remForSk <= 0 ? "disabled" : ""} style="padding:1px 5px;">+</button>
+                  ${this.isD200 ? `<button type="button" class="lu-sk-step aeris-btn-mini" data-id="${sk.id}" data-delta="10" ${nextNat >= maxRankNat || remForSk <= 0 ? "disabled" : ""} style="padding:1px 4px; font-size:0.72em;">+10</button>` : ""}
                 </div>
               </div>
             `;
@@ -1404,7 +1511,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
             <strong style="color:var(--aeris-danger);">⚠️ Cannot Finalize Level ${this.newTotalLevel} Yet:</strong> Need ${derived.xpMax.toLocaleString()} XP (currently ${derived.xpVal.toLocaleString()} XP).
           </div>
         ` : ""}
-        <button type="button" id="lu-apply-btn" class="aeris-btn-primary" style="padding:12px; font-size:1.05em;" ${(!effCls || derived.xpBlockedForUser || derived.skillPointsSpentNative > derived.skillPointsEarnedNative) ? "disabled" : ""}>
+        <button type="button" id="lu-apply-btn" class="aeris-btn-primary" style="padding:12px; font-size:1.05em;" ${(!effCls || derived.xpBlockedForUser || !derived.skillPools.valid) ? "disabled" : ""}>
           ⬆️ Confirm &amp; Apply Level ${this.newTotalLevel} to ${escHtml(actor.name)}
         </button>
       `;
@@ -1714,12 +1821,20 @@ export class LevelUpWizardApp extends ApplicationV2 {
     }
     for (const sub of this.plan.newSubskills) {
       if (!sub.name?.trim()) continue;
+      const meta = getSubskillMeta(sub.group);
       const ident = sub.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "custom";
       embeddedToCreate.push({
-        name: `${sub.group === "profession" ? "Profession" : sub.group === "perform" ? "Perform" : "Craft"} (${sub.name.trim()})`,
+        name: `${meta.label} (${sub.name.trim()})`,
         type: "skill",
         img: "icons/tools/smithing/hammer-sledge-steel-grey.webp",
-        system: { grouping: sub.group || "craft", identifier: ident, ability: sub.group === "profession" ? "wis" : sub.group === "perform" ? "cha" : "int", rank: Math.max(0, Math.floor(Number(sub.rankNative ?? 0))) }
+        system: {
+          grouping: meta.pf1Grouping,
+          identifier: ident,
+          ability: meta.ability,
+          rank: Math.max(0, Math.floor(Number(sub.rankNative ?? 0))),
+          rt: meta.rt,
+          background: meta.isBackground
+        }
       });
     }
 
@@ -1736,13 +1851,21 @@ export class LevelUpWizardApp extends ApplicationV2 {
       }
     }
 
-    // 4. Increment Granular Skill Ranks
+    // 4. Increment Granular Skill Ranks (Core + Existing Subskills)
     const skillUpdates = [];
     const embeddedSkills = this.actor.itemTypes?.skill || [];
     for (const [sId, deltaNative] of Object.entries(this.plan.addedSkillRanksNative || {})) {
       const d = Math.max(0, Math.floor(Number(deltaNative || 0)));
       if (d <= 0) continue;
       const skItem = embeddedSkills.find(s => String(s.system?.identifier || "").toLowerCase() === sId.toLowerCase());
+      if (skItem) {
+        skillUpdates.push({ _id: skItem.id, "system.rank": Number(skItem.system?.rank || 0) + d });
+      }
+    }
+    for (const [itemId, deltaNative] of Object.entries(this.plan.addedExistingSubskillsNative || {})) {
+      const d = Math.max(0, Math.floor(Number(deltaNative || 0)));
+      if (d <= 0) continue;
+      const skItem = embeddedSkills.find(s => s.id === itemId);
       if (skItem) {
         skillUpdates.push({ _id: skItem.id, "system.rank": Number(skItem.system?.rank || 0) + d });
       }
@@ -2028,7 +2151,11 @@ export class LevelUpWizardApp extends ApplicationV2 {
       this.render();
     }));
 
-    // Step 3 (Granular ±1 and ±10 Skill Ranks!)
+    // Step 3 (Granular ±1 and ±10 Skill Ranks + Two-Bucket Background Skills!)
+    root.querySelectorAll(".lu-sk-filter-btn").forEach(btn => btn.addEventListener("click", () => {
+      this.skillFilter = btn.dataset.filter || "all";
+      this.render();
+    }));
     root.querySelectorAll(".lu-sk-step").forEach(btn => btn.addEventListener("click", () => {
       const id = btn.dataset.id;
       const delta = parseInt(btn.dataset.delta, 10) || 0;
@@ -2037,9 +2164,23 @@ export class LevelUpWizardApp extends ApplicationV2 {
       const maxNat = this.newTotalLevel * snap.scale;
       const curNat = snap.currentRanksNative[id] || 0;
       const addNat = Math.max(0, Math.floor(Number(this.plan.addedSkillRanksNative[id] || 0)));
-      const remNat = dCur.skillPointsEarnedNative - dCur.skillPointsSpentNative;
+      const remNat = getRemainingForSkill(dCur.skillPools, isBackgroundSkill(id));
       const applied = delta > 0 ? Math.min(delta, maxNat - (curNat + addNat), Math.max(0, remNat)) : Math.max(delta, -addNat);
       this.plan.addedSkillRanksNative[id] = Math.max(0, addNat + applied);
+      this.render();
+    }));
+    root.querySelectorAll(".lu-exsub-step").forEach(btn => btn.addEventListener("click", () => {
+      const itemId = btn.dataset.itemid;
+      const delta = parseInt(btn.dataset.delta, 10) || 0;
+      const snap = this._getActorSnapshot();
+      const ex = (snap.existingSubskills || []).find(s => s.itemId === itemId);
+      if (!ex) return;
+      const dCur = this._computeLevelDerived(gmCfg, snap);
+      const maxNat = this.newTotalLevel * snap.scale;
+      const addNat = Math.max(0, Math.floor(Number(this.plan.addedExistingSubskillsNative[itemId] || 0)));
+      const remNat = getRemainingForSkill(dCur.skillPools, ex.isBackground);
+      const applied = delta > 0 ? Math.min(delta, maxNat - (ex.currentRankNative + addNat), Math.max(0, remNat)) : Math.max(delta, -addNat);
+      this.plan.addedExistingSubskillsNative[itemId] = Math.max(0, addNat + applied);
       this.render();
     }));
     root.querySelector("#lu-add-sub-btn")?.addEventListener("click", () => {
@@ -2048,7 +2189,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
       if (!nm) return ui.notifications.warn("Enter a Craft / Profession / Perform specialty name.");
       const snap = this._getActorSnapshot();
       const dCur = this._computeLevelDerived(gmCfg, snap);
-      const remNat = Math.max(0, dCur.skillPointsEarnedNative - dCur.skillPointsSpentNative);
+      const remNat = getRemainingForSkill(dCur.skillPools, isBackgroundSkill(grp));
       this.plan.newSubskills.push({ group: grp, name: nm, rankNative: Math.min(snap.scale, remNat) });
       this.render();
     });
@@ -2060,7 +2201,7 @@ export class LevelUpWizardApp extends ApplicationV2 {
       const dCur = this._computeLevelDerived(gmCfg, snap);
       const maxNat = this.newTotalLevel * snap.scale;
       const curNat = Math.max(0, Math.floor(Number(s.rankNative ?? 0)));
-      const remNat = dCur.skillPointsEarnedNative - dCur.skillPointsSpentNative;
+      const remNat = getRemainingForSkill(dCur.skillPools, isBackgroundSkill(s.group || "craft"));
       const applied = delta > 0 ? Math.min(delta, maxNat - curNat, Math.max(0, remNat)) : Math.max(delta, -curNat);
       s.rankNative = Math.max(0, curNat + applied);
       this.render();

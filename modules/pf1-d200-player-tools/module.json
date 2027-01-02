@@ -2,7 +2,7 @@
   "id": "pf1-d200-player-tools",
   "title": "D200 Player Tools",
   "description": "Character Creator, Level-Up Wizard, Favored Class Bonuses, Character Quirks, and 1PP/3PP Content Packs for D200 Core.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "socket": true,
   "authors": [
     {

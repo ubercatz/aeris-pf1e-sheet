@@ -20,7 +20,7 @@ https://raw.githubusercontent.com/ubercatz/aeris-pf1e-sheet/main/modules/pf1-d20
 - **Permission-Bypass Submission Relay:** Players without actor-creation permission can still build characters and submit them over socket or offline queue for GM approval.
 
 ## Basic Rules
-- **Granular Point Allocation:** Ability score increases and skill ranks can be split into any integer amounts in D200 mode (for example, splitting `+10` ASI across multiple stats).
+- **Granular Point Allocation & Auto-Synced Background Skills:** Ability score increases and skill ranks can be split into any integer amounts in D200 mode (for example, splitting `+10` ASI across multiple stats). Enabling PF1e's native **Allow Background Skills** setting (or the Creator Rules toggle) automatically activates true two-bucket **Adventure** and **Background** skill pools (`+20`/level in D200, `+2` in 1x), tagging BG skills (`Craft`, `Profession`, `Perform`, `Artistry`, `Lore`, `Appraise`, `Handle Animal`, `Knowledge [Eng/Geo/His/Nob]`, `Linguistics`, `Sleight of Hand`), spending Background points first (with Adventure overflow allowed, and Background points strictly blocked from Adventure skills), and supporting existing custom trade subskills during Level Up.
 - **Conflict & Prerequisite Enforcement:** Conflicting archetypes (replacing the same class feature) and unmet feat prerequisites are blocked by default. Players can click the permission request button for one-time GM bypasses, or GMs can relax rules globally.
 - **HP Roll Limits:** Level-up HP rolls follow the GM's chosen rule (rolled, average, half+1, max, manual) and restrict rerolls per level. XP requirement checks are toggleable by the GM.
 
